@@ -109,7 +109,6 @@ impl PiHarness {
     /// The models pi offers, as `(id, label)`, from a throwaway `session/new`.
     pub async fn models(&self) -> Result<Vec<(String, String)>, HarnessError> {
         let wiring = HarnessWiring {
-            // `--offline` pi makes no request, so the proxy is never reached.
             proxy_url: "http://127.0.0.1:9".into(),
             mcp_url: None,
             mcp_command: None,
@@ -152,7 +151,6 @@ impl Harness for PiHarness {
         session_id: &str,
         wiring: HarnessWiring,
     ) -> Result<Box<dyn HarnessSession>, HarnessError> {
-        // A model of a provider that needs a saved key (not Codex OAuth) needs that key.
         let required = match wiring.model.as_deref() {
             None => Some(OPENCODE_GO.to_string()),
             Some(model) => model
@@ -184,7 +182,6 @@ fn write_session_files(
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .filter(serde_json::Value::is_object)
         .unwrap_or_else(|| serde_json::json!({}));
-    // The model-wire proxy sees full requests over HTTP/SSE, not cached WebSocket deltas.
     settings["transport"] = serde_json::json!("sse");
     write_private(&settings_path, &settings.to_string())?;
     if let Some(auth) = auth {
@@ -227,7 +224,6 @@ fn models_config(wiring: &HarnessWiring, keys: &BTreeMap<String, String>) -> ser
 
 /// pi's own `mcp.json`: ACP `session/new` refuses HTTP MCP, this file does not.
 fn mcp_config(wiring: &HarnessWiring) -> serde_json::Value {
-    // pi aborts an MCP call after 60 s by default (pig docs, mcp.md); pig writes 600 on its own el entry.
     const TIMEOUT_SECONDS: u64 = 600;
     let server = match (&wiring.mcp_url, &wiring.mcp_command) {
         (Some(url), _) => serde_json::json!({

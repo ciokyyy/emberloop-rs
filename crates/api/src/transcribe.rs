@@ -5,7 +5,8 @@ use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{header::CONTENT_TYPE, HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
-use serde_json::{json, Value};
+use serde::Serialize;
+use serde_json::Value;
 use std::path::Path;
 
 pub const GROQ_URL: &str = "https://api.groq.com/openai/v1/audio/transcriptions";
@@ -21,12 +22,30 @@ pub fn router() -> Router<AppState> {
     )
 }
 
+/// The transcript a voice recording produced.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = Transcript)]
+pub struct Transcript {
+    pub text: String,
+}
+
 /// Raw audio in, `{"text"}` out. The key stays on the daemon.
-async fn transcribe(
+#[utoipa::path(
+    post,
+    path = "/api/transcribe",
+    request_body(content = Vec<u8>, content_type = "application/octet-stream"),
+    responses(
+        (status = 200, description = "Transcribed", body = Transcript),
+        (status = 400, description = "Not an audio type: <content type>"),
+        (status = 409, description = "No Groq key saved, or no transcription on this daemon"),
+        (status = 502, description = "Groq failed")
+    )
+)]
+pub async fn transcribe(
     State(state): State<AppState>,
     headers: HeaderMap,
     audio: Bytes,
-) -> Result<Json<Value>, (StatusCode, String)> {
+) -> Result<Json<Transcript>, (StatusCode, String)> {
     let content_type = headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -71,7 +90,9 @@ async fn transcribe(
     let text = body["text"]
         .as_str()
         .ok_or((StatusCode::BAD_GATEWAY, "Groq sent no text".to_owned()))?;
-    Ok(Json(json!({ "text": text.trim() })))
+    Ok(Json(Transcript {
+        text: text.trim().to_owned(),
+    }))
 }
 
 /// Groq's file extension for a browser audio type; `None` for anything else.

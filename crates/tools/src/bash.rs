@@ -38,8 +38,6 @@ pub async fn run(toolbox: &Toolbox, args: &Value) -> ToolResult<String> {
             )));
         }
     }
-    // A command that belongs to another tool is refused before anything runs, and the reply names
-    // the tool that does it. Reads never match, so their views still feed the seen-line store.
     if let Some(rule) = intercept::blocked(&args.command) {
         return Err(ToolError::msg(format!(
             "Blocked: {}\nCommand not run: {}\nUse the {} tool instead.",
@@ -122,7 +120,6 @@ pub(crate) async fn foreground(
     let waited = tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait()).await;
     let (status, timed_out) = match waited {
         Ok(status) => {
-            // The shell is gone, but a child it detached may still run in its group.
             let status = status?;
             kill_group(pid);
             (Some(status), false)
@@ -290,7 +287,6 @@ fn record(toolbox: &Toolbox, raw: &str, lines: Vec<u32>) {
 mod tests {
     #[tokio::test]
     async fn rtk_rewrite_leaves_rtk_empty_and_missing_rtk_alone() {
-        // rtk is not installed in the check, and these guards hold whether it is or not.
         for command in ["", "  ", "rtk git status", "rtk bypass git diff"] {
             assert_eq!(super::rtk_rewrite(command).await, command);
         }

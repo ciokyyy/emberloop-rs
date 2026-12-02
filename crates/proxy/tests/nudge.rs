@@ -501,9 +501,7 @@ fn the_engine_stays_silent_on_every_reference_silent_frame() {
     assert_eq!(early, KNOWN_EARLY);
 }
 
-/// The engine's first nudge: `(step, tokens, kind)`.
 type EngineFirst = Option<(u64, u64, &'static str)>;
-/// The reference's first injection: `(step, tokens)`.
 type ReferenceFirst = Option<(u64, u64)>;
 
 /// The first nudge of each golden: the engine's beside the reference's. Pins both counts,

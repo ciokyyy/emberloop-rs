@@ -131,7 +131,6 @@ MCP servers are never exposed as top-level harness tools; call them inside `exec
 fn render_config(toolbox: &Toolbox) -> String {
     let mcp_file = display_path(toolbox.config.mcp_file.as_deref());
     let env_file = display_path(toolbox.config.env_file.as_deref());
-    // Intentionally format only the file path; never read secret key files or env secret values.
     let tool_keys_file = display_path(toolbox.config.tool_keys_file.as_deref());
     let prompts_dir = display_path(toolbox.prompts_dir());
     let global_skills = display_path(toolbox.global_skills());

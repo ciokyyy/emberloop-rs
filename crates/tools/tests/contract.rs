@@ -5,6 +5,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
+use emberloop_core::toolset::{self, Advertise, Availability, Entry, Role, Surface};
 use rmcp::model::Tool;
 use serde_json::{Map, Value};
 use tools::{McpServer, ToolConfig, Toolbox};
@@ -326,7 +327,6 @@ fn the_no_rewrite_rule_lives_only_in_the_policy() {
 
 #[test]
 fn the_spawn_schema_advertises_a_goldfish_with_a_persona() {
-    // `spawn` is advertised only where a Session URL exists.
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path().join("project");
     std::fs::create_dir(&root).expect("root");
@@ -349,5 +349,208 @@ fn the_spawn_schema_advertises_a_goldfish_with_a_persona() {
     assert_eq!(
         schema["properties"]["batch"]["type"], "string",
         "spawn has no batch property: {schema}"
+    );
+}
+
+/// Every catalogue row, in table order; the role test below asserts the set.
+const CATALOGUE: [&str; 23] = [
+    "spawn",
+    "steer",
+    "stop",
+    "result",
+    "submit",
+    "read",
+    "grep",
+    "edit",
+    "bash",
+    "background",
+    "write",
+    "find",
+    "todo",
+    "websearch",
+    "ctx_search",
+    "skill_search",
+    "retry_call",
+    "execute",
+    "compress",
+    "decompress",
+    "search_context",
+    "acp_status",
+    "build",
+];
+
+/// Captured from `Toolbox::denied_reason` (5 roles × 23 names) before the catalogue replaced it.
+const LEGACY_DENIED: [(Role, &[&str]); 5] = [
+    (Role::Elephant, &[]),
+    (
+        Role::Reviewer,
+        &["spawn", "steer", "stop", "result", "edit", "build"],
+    ),
+    (
+        Role::Scout,
+        &["spawn", "steer", "stop", "result", "edit", "write", "build"],
+    ),
+    (Role::Worker, &["spawn", "steer", "stop", "result", "build"]),
+    (
+        Role::Goldfish,
+        &[
+            "spawn",
+            "steer",
+            "stop",
+            "result",
+            "edit",
+            "bash",
+            "background",
+            "write",
+            "skill_search",
+            "retry_call",
+            "execute",
+            "compress",
+            "decompress",
+            "search_context",
+            "acp_status",
+            "build",
+        ],
+    ),
+];
+
+fn names(tools: &[Tool]) -> BTreeSet<String> {
+    tools.iter().map(|tool| tool.name.to_string()).collect()
+}
+
+fn expected_advertised(state: Availability) -> BTreeSet<String> {
+    toolset::mcp()
+        .filter(|entry| toolset::available(entry.name, state))
+        .filter(|entry| match entry.advertise {
+            Advertise::Always => true,
+            Advertise::Never => false,
+            Advertise::WhenMissing(other) => !toolset::available(other, state),
+        })
+        .map(|entry| entry.name.to_string())
+        .collect()
+}
+
+#[test]
+fn every_catalogue_entry_has_a_prompt_id() {
+    let mut failures = Vec::new();
+    for entry in toolset::ALL
+        .iter()
+        .filter(|e| e.surface != Surface::Internal)
+    {
+        if !prompts::PROMPT_IDS.contains(&entry.prompt) {
+            failures.push(format!(
+                "{} has no prompt id {:?}",
+                entry.name, entry.prompt
+            ));
+        } else if prompts::default_text(entry.prompt).trim().is_empty() {
+            failures.push(format!("{} has an empty default text", entry.name));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn the_catalogue_role_mask_matches_the_legacy_deny_table() {
+    let mut failures = Vec::new();
+    for (role, denied) in LEGACY_DENIED {
+        for name in CATALOGUE {
+            let allowed = toolset::allows(name, role);
+            let legacy_allowed = !denied.contains(&name);
+            if allowed != legacy_allowed {
+                failures.push(format!(
+                    "{role:?} {name}: catalogue allows={allowed}, denied_reason allowed={legacy_allowed}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn every_catalogue_schema_parses_and_advertises_under_its_rule() {
+    let mut failures = Vec::new();
+    for entry in toolset::mcp() {
+        match toolset::schema_json(entry.name) {
+            None => failures.push(format!("{} has no parsed schema", entry.name)),
+            Some(schema) if schema["type"] != "object" || !schema["properties"].is_object() => {
+                failures.push(format!("{} schema is not an object schema", entry.name));
+            }
+            Some(_) => {}
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+
+    let plain = Availability {
+        role: Role::Elephant,
+        ctx_spill: false,
+        session: false,
+    };
+    let standard = names(&advertised());
+    assert_eq!(standard, expected_advertised(plain));
+    assert!(!standard.contains("todo"), "todo must stay switched off");
+    assert!(
+        !standard.contains("find"),
+        "find hides while execute is there"
+    );
+
+    let goldfish = names(&goldfish_advertised());
+    let goldfish_state = Availability {
+        role: Role::Goldfish,
+        ..plain
+    };
+    assert_eq!(goldfish, expected_advertised(goldfish_state));
+    assert!(
+        goldfish.contains("find"),
+        "a goldfish has no execute: {goldfish:?}"
+    );
+}
+
+#[tokio::test]
+async fn build_is_never_advertised() {
+    let build: &Entry = toolset::get("build").expect("build is a catalogue row");
+    assert_eq!(build.surface, Surface::Internal);
+    assert_eq!(build.advertise, Advertise::Never);
+    assert!(!names(&advertised()).contains("build"));
+    assert!(!toolset::proxy().any(|entry| entry.name == "build"));
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).expect("root");
+    let toolbox = Toolbox::new(ToolConfig::new(&root, dir.path().join("spill"))).expect("toolbox");
+    let error = toolbox
+        .call_inner("build", &Value::Null)
+        .await
+        .expect_err("build needs a Session");
+    assert!(
+        error.to_string().contains("requires a daemon Session"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn a_switched_off_tool_is_refused_on_every_path() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).expect("root");
+    let toolbox = Toolbox::new(ToolConfig::new(&root, dir.path().join("spill"))).expect("toolbox");
+    let args = serde_json::json!({"action": "read"});
+    for error in [
+        toolbox.call("todo", &args).await.expect_err("todo is off"),
+        toolbox
+            .call_inner("todo", &args)
+            .await
+            .expect_err("todo is off"),
+    ] {
+        assert_eq!(error.to_string(), "todo is disabled");
+    }
+}
+
+#[test]
+fn no_crate_keeps_a_second_tool_table() {
+    const GOLDFISH_TABLE: &str = concat!("GOLDFISH", "_TOOLS");
+    let lib = include_str!("../src/lib.rs");
+    assert!(
+        !lib.contains(GOLDFISH_TABLE),
+        "tools/src/lib.rs keeps a goldfish table; `toolset::allows(name, Role::Goldfish)` is the gate"
     );
 }

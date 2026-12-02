@@ -103,7 +103,6 @@ async fn scouts_lose_edit_and_write_and_enforce_readonly_bash_allowlist() {
     }
     assert!(!names.contains(&"find".into()), "scout must omit find");
 
-    // `find` stays reachable directly and through `execute` without being advertised.
     let found = toolbox
         .call(
             "find",
@@ -141,8 +140,16 @@ async fn scouts_lose_edit_and_write_and_enforce_readonly_bash_allowlist() {
         .unwrap();
     assert!(exec_write.contains("edit is unavailable to scout Sessions"));
     assert!(exec_write.contains("write is unavailable to scout Sessions"));
+    let denied_spawn = toolbox
+        .call("spawn", &json!({"role":"worker","text":"x"}))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        denied_spawn.contains("spawn is unavailable to subagent Sessions"),
+        "{denied_spawn}"
+    );
 
-    // Read-only commands succeed directly and via execute.
     for ok_cmd in [
         "ls -la",
         "cat notes.txt",
@@ -168,7 +175,6 @@ async fn scouts_lose_edit_and_write_and_enforce_readonly_bash_allowlist() {
     assert!(exec_bash.contains("hello scout"));
     assert!(exec_bash.contains("BLOCKED:"));
 
-    // Mutating commands, redirects, and arbitrary shell execution fail closed.
     for bad_cmd in [
         "rm notes.txt",
         "touch new.txt",
@@ -214,7 +220,6 @@ async fn scouts_lose_edit_and_write_and_enforce_readonly_bash_allowlist() {
         );
     }
 
-    // Allowed git/cargo/rtk and quoted/glob forms pass validation.
     assert!(
         tools::intercept::scout_blocked("git status --short && git log -n 1 | head -n 1").is_none()
     );

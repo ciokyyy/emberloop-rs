@@ -1,4 +1,5 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+#![recursion_limit = "256"]
 //! Daemon composition root: stores, prompts, API, proxy, tools and the agy
 //! harness. The binary in `main.rs` is a thin CLI over this module.
 
@@ -24,7 +25,7 @@ use harness_pi::PiHarness;
 use prompts::{PromptStore, PromptWatcher};
 use proxy::{ProxyConfig, ProxyState};
 use rust_embed::RustEmbed;
-use store::{DataRoot, Project, ProjectsStore, SessionsStore};
+use store::{DataRoot, ProjectsStore, SessionsStore};
 use tools::{McpServer, ToolConfig, Toolbox};
 
 pub mod binaries;
@@ -34,6 +35,7 @@ pub mod codex;
 pub mod digest;
 pub mod figcraft;
 pub mod idle;
+pub mod launch;
 pub mod login;
 pub mod runner;
 mod titles;
@@ -41,6 +43,8 @@ pub mod todo_reminder;
 pub mod tooldisplay;
 pub mod update;
 mod usage;
+
+pub use launch::{LaunchParams, SessionLaunch};
 
 /// Where the three built-in harness binaries live: the environment override, the data root, or
 /// the bare name the spawn searches on PATH.
@@ -55,14 +59,14 @@ pub(crate) fn resolve_bin_paths(data_root: &std::path::Path) -> BinPaths {
         agy: resolve_bin(
             "EMBERLOOP_AGY_BIN",
             data_root,
-            "agy-acp/1.5.0/agy_acp_server.par",
+            "agy-acp/1.5.2/agy_acp_server.par",
             "agy",
         ),
-        pi: resolve_bin("EMBERLOOP_PI_BIN", data_root, "pi/v0.12.16/pi", "pi"),
+        pi: resolve_bin("EMBERLOOP_PI_BIN", data_root, "pi/v0.12.40/pi", "pi"),
         claude: resolve_bin(
             "EMBERLOOP_CLAUDE_BIN",
             data_root,
-            "claude/2.1.327/claude",
+            "claude/2.1.332/claude",
             "claude",
         ),
     }
@@ -151,7 +155,6 @@ impl api::models::Source for ClaudeSource {
     async fn fetch(&self) -> Result<Vec<api::models::ModelEntry>, api::models::CatalogueError> {
         const ALL: &[&str] = &["low", "medium", "high", "xhigh", "max"];
         const LEGACY: &[&str] = &["low", "medium", "high", "max"];
-        // shortcut: snapshot of CLI 2.1.327 initialize.models, use discovery when the CLI catalogue changes.
         Ok([
             ("opus", "Claude Opus 5.5", ALL),
             ("sonnet", "Claude Sonnet 5.5", ALL),
@@ -270,7 +273,6 @@ pub struct Config {
     pub global_skills: PathBuf,
     pub upstream: Option<String>,
     pub allow_remote: bool,
-    /// Idle time before a Session's harness and tool server are closed.
     pub idle_timeout: std::time::Duration,
     /// `--base-url` value, saved to settings.json once when it holds none.
     pub base_url: Option<String>,
@@ -628,8 +630,6 @@ impl Daemon {
                     update::resume_prompt(&pending),
                 ));
             }
-            // A Session the swap cut off mid-turn gets a bare `continue`, no update notice, so
-            // its history gains only one short turn after the cached prefix.
             for session in &pending.also {
                 resume.push((Arc::clone(&runner), session.clone(), "continue".to_string()));
             }
@@ -637,8 +637,7 @@ impl Daemon {
         });
         app_state = app_state.with_driver(runner).with_provider_login(login);
         api::persist::spawn_persister(app_state.clone());
-        api::subagents::watch_errors(app_state.clone());
-        api::subagents::watch_submits(app_state.clone());
+        let _ = app_state.supervisor.start(app_state.clone());
         api::push::watch(app_state.clone());
 
         spawn_archival_sweep(data_root.clone(), sessions.clone());
@@ -693,42 +692,41 @@ impl Daemon {
             .fallback(static_asset)
     }
 
-    pub async fn toolbox_for(&self, session_id: &str) -> anyhow::Result<Option<Toolbox>> {
+    /// The one launch value both adapters use: the harness wiring and the Toolbox.
+    pub async fn session_launch(&self, session_id: &str) -> anyhow::Result<Option<SessionLaunch>> {
         let Some(meta) = self.sessions.get(session_id).await else {
             return Ok(None);
         };
         let Some(project) = self.projects.get(&meta.project_id).await else {
             return Ok(None);
         };
-        let toolbox = Toolbox::new(ToolConfig {
-            env_file: Some(self.config.config_root.join("env")),
-            tool_keys_file: Some(self.config.config_root.join("tool-keys.json")),
-            mcp_file: Some(self.config.config_root.join("mcp.json")),
-            project_tools: Some(
-                project
-                    .tools
-                    .iter()
-                    .filter(|tool| tool.enabled)
-                    .map(|tool| tool.name.clone())
-                    .collect(),
-            ),
-            global_skills: Some(self.config.global_skills.clone()),
-            prompts_dir: Some(self.config.config_root.join("prompts")),
-            session_url: Some(format!(
-                "http://{}:{}/api/sessions/{session_id}",
-                self.config.host, self.config.port
-            )),
-            reviewer: meta.reviewer.as_ref().is_some_and(|r| r.is_reviewer()),
-            subagent_role: meta.reviewer.as_ref().map(|r| r.role.clone()),
-            image_input: self
-                .app_state
-                .models
-                .image_input(&meta.model)
-                .await
-                .unwrap_or(true),
-            ctx_spill_enabled: self.app_state.settings.read().await.ctx_spill_enabled,
-            ..ToolConfig::new(project.root, self.data_root.session_spill_dir(session_id))
-        })?;
+        let image_input = self
+            .app_state
+            .models
+            .image_input(&meta.model)
+            .await
+            .unwrap_or(true);
+        let ctx_spill_enabled = self.app_state.settings.read().await.ctx_spill_enabled;
+        let base_url = format!("http://{}:{}", self.config.host, self.config.port);
+        let proxy_token = self.token_for(session_id);
+        Ok(Some(SessionLaunch::build(LaunchParams {
+            data_root: &self.data_root,
+            project: &project,
+            meta: &meta,
+            image_input,
+            ctx_spill_enabled,
+            config_root: Some(self.config.config_root.as_path()),
+            global_skills: Some(self.config.global_skills.as_path()),
+            base_url: &base_url,
+            proxy_token: &proxy_token,
+        })))
+    }
+
+    pub async fn toolbox_for(&self, session_id: &str) -> anyhow::Result<Option<Toolbox>> {
+        let Some(launch) = self.session_launch(session_id).await? else {
+            return Ok(None);
+        };
+        let toolbox = Toolbox::new(launch.tool_config())?;
         toolbox.flush_notices().await?;
         Ok(Some(toolbox))
     }
@@ -740,90 +738,6 @@ impl Daemon {
         Ok(Some(
             McpServer::new(Arc::new(toolbox)).with_descriptions(tool_descriptions(&self.prompts)),
         ))
-    }
-
-    pub async fn harness_wiring(&self, session_id: &str) -> anyhow::Result<Option<HarnessWiring>> {
-        let Some(meta) = self.sessions.get(session_id).await else {
-            return Ok(None);
-        };
-        let Some(project) = self.projects.get(&meta.project_id).await else {
-            return Ok(None);
-        };
-        let token = self.token_for(session_id);
-        let proxy_url = format!(
-            "http://{}:{}/proxy/{token}",
-            self.config.host, self.config.port
-        );
-        let spill = self.data_root.session_spill_dir(session_id);
-        let mcp_command = daemon_exe().map(|exe| {
-            mcp_argv(
-                &exe,
-                Some(&self.config.config_root),
-                Some(&self.config.global_skills),
-                &project,
-                &spill,
-            )
-        });
-        Ok(Some(HarnessWiring {
-            proxy_url,
-            mcp_url: None,
-            mcp_command,
-            env: {
-                let mut env = vec![
-                    (
-                        "EMBERLOOP_SESSION_URL".into(),
-                        format!(
-                            "http://{}:{}/api/sessions/{session_id}",
-                            self.config.host, self.config.port
-                        ),
-                    ),
-                    (
-                        "EMBERLOOP_IMAGE_INPUT".into(),
-                        if self
-                            .app_state
-                            .models
-                            .image_input(&meta.model)
-                            .await
-                            .unwrap_or(true)
-                        {
-                            "1"
-                        } else {
-                            "0"
-                        }
-                        .into(),
-                    ),
-                    (
-                        "EMBERLOOP_CTX_SPILL".into(),
-                        if self.app_state.settings.read().await.ctx_spill_enabled {
-                            "1"
-                        } else {
-                            "0"
-                        }
-                        .into(),
-                    ),
-                ];
-                Self::push_subagent_env(&mut env, &meta);
-                env
-            },
-            model: Some(meta.model.clone()),
-            thought_level: meta.thought_level.clone(),
-            resume_token: None,
-            workdir: None,
-        }))
-    }
-
-    pub(crate) fn push_subagent_env(env: &mut Vec<(String, String)>, meta: &store::SessionMeta) {
-        let is_reviewer = meta.reviewer.as_ref().is_some_and(|r| r.is_reviewer());
-        let role = meta
-            .reviewer
-            .as_ref()
-            .map(|r| r.role.clone())
-            .unwrap_or_default();
-        env.push((
-            "EMBERLOOP_REVIEWER".into(),
-            if is_reviewer { "1" } else { "0" }.into(),
-        ));
-        env.push(("EMBERLOOP_SUBAGENT_ROLE".into(), role));
     }
 
     pub async fn serve(self) -> anyhow::Result<()> {
@@ -839,7 +753,7 @@ impl Daemon {
         warn_if_remote(&self.config);
         let recovery = self.app_state.clone();
         tokio::spawn(async move {
-            if let Err(error) = api::subagents::recover(&recovery).await {
+            if let Err(error) = recovery.supervisor.recover(&recovery).await {
                 tracing::error!(?error, "could not recover reviewer report delivery");
             }
         });
@@ -865,42 +779,6 @@ pub fn daemon_exe() -> Option<PathBuf> {
     std::env::current_exe().ok().map(strip_deleted)
 }
 
-/// The argv that runs this Session's `emberloop-daemon mcp` tool process.
-pub(crate) fn mcp_argv(
-    exe: &std::path::Path,
-    config_root: Option<&std::path::Path>,
-    global_skills: Option<&std::path::Path>,
-    project: &Project,
-    spill: &std::path::Path,
-) -> Vec<String> {
-    let mut argv = vec![exe.display().to_string()];
-    if let Some(config_root) = config_root {
-        argv.push("--config-root".to_string());
-        argv.push(config_root.display().to_string());
-    }
-    argv.extend([
-        "mcp".to_string(),
-        "--root".to_string(),
-        project.root.display().to_string(),
-        "--spill".to_string(),
-        spill.display().to_string(),
-    ]);
-    if let Some(global) = global_skills {
-        argv.push("--global-skills".to_string());
-        argv.push(global.display().to_string());
-    }
-    argv.extend([
-        "--project-tools".to_string(),
-        project
-            .tools
-            .iter()
-            .filter(|tool| tool.enabled)
-            .map(|tool| tool.name.clone())
-            .collect::<Vec<_>>()
-            .join(","),
-    ]);
-    argv
-}
 fn strip_deleted(path: PathBuf) -> PathBuf {
     let text = path.to_string_lossy();
     match text.strip_suffix(" (deleted)") {
@@ -984,8 +862,6 @@ pub async fn run_mcp(
         .map_err(|error| anyhow::anyhow!("{error}"))
 }
 
-/// The tool config of an MCP process. The Session's HOME is a harness pi-home, so the runtime env
-/// file and the tool keys hang off the config root instead.
 pub fn mcp_tool_config(
     root: PathBuf,
     spill: PathBuf,
@@ -1067,9 +943,6 @@ fn random_secret() -> Vec<u8> {
 
 async fn static_asset(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
-    // `api/` is never part of the app: an unknown API path is a 404, not the shell. Every other path
-    // falls back to the shell, which is how a deep link like `/p/<project>/s/<session>` survives a
-    // refresh.
     if path.starts_with("api/") {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -1155,7 +1028,6 @@ fn update_notice(session_id: &str, pending: &update::PendingUpdate) -> SessionEv
     )
 }
 
-/// What `emberloop update` was asked to do.
 #[derive(Debug, Clone)]
 pub struct UpdateRequest {
     pub manifest_url: String,
@@ -1177,7 +1049,6 @@ pub async fn run_update(request: UpdateRequest) -> anyhow::Result<()> {
             .map(PathBuf::from)
             .as_deref(),
     );
-    // Inside a Session `HOME` is a harness pi-home, so the Session's data root is the install root.
     let root = inside
         .as_ref()
         .map(|found| found.data_root.clone())
@@ -1317,47 +1188,6 @@ mod exe_tests {
         );
         let live = PathBuf::from("/work/target/debug/emberloop-daemon");
         assert_eq!(strip_deleted(live.clone()), live);
-    }
-
-    #[test]
-    fn the_mcp_argv_names_the_projects_enabled_tools() {
-        let project = Project {
-            id: "p".into(),
-            name: "P".into(),
-            root: PathBuf::from("/work/p"),
-            tools: vec![
-                store::ProjectTool {
-                    name: "photocraft".into(),
-                    url: String::new(),
-                    enabled: true,
-                },
-                store::ProjectTool {
-                    name: "docs".into(),
-                    url: String::new(),
-                    enabled: false,
-                },
-            ],
-        };
-        let argv = mcp_argv(
-            std::path::Path::new("/bin/emberloop-daemon"),
-            None,
-            None,
-            &project,
-            std::path::Path::new("/data/spill"),
-        );
-        assert_eq!(
-            argv,
-            [
-                "/bin/emberloop-daemon",
-                "mcp",
-                "--root",
-                "/work/p",
-                "--spill",
-                "/data/spill",
-                "--project-tools",
-                "photocraft",
-            ]
-        );
     }
 
     #[tokio::test]

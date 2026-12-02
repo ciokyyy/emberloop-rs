@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use crate::wire::{extract_core_contents, WireKind};
 
-/// The last turn is a tool result for `submit` that the api accepted.
+/// The last part of the last turn is a tool result for `submit` that the api accepted.
 ///
 /// The harness calls the tool through a bridge that sends its own name and the real one in
 /// `args.ToolName`, and a newer harness names it `mcp__el__submit`, so both count as `submit`.
@@ -27,18 +27,18 @@ pub fn accepted(wire: WireKind, request: &Value) -> bool {
         .filter_map(|part| part.get("functionCall"))
         .filter_map(|call| Some((call.get("id")?.as_str()?, call)))
         .collect();
-    parts.is_some_and(|parts| {
-        parts
-            .iter()
-            .filter_map(|part| part.get("functionResponse"))
-            .any(|result| {
-                let call = result
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .and_then(|id| calls.get(id).copied());
-                is_submit(result, call) && is_accepted(result)
-            })
-    })
+    let Some(result) = parts
+        .and_then(|parts| parts.last())
+        .and_then(|part| part.get("functionResponse"))
+    else {
+        return false;
+    };
+    // A follow-up prompt can share this turn with the tool result; only a submit that ends it is final.
+    let call = result
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| calls.get(id).copied());
+    is_submit(result, call) && is_accepted(result)
 }
 
 fn is_submit(result: &Value, call: Option<&Value>) -> bool {
@@ -276,6 +276,27 @@ mod tests {
             WireKind::Google,
             &submit_turns(accepted_result(), "bash")
         ));
+    }
+
+    #[test]
+    fn a_prompt_sharing_the_submit_turn_keeps_the_round() {
+        let request = json!({
+            "messages": [
+                { "role": "user", "content": [{ "type": "text", "text": "review it" }] },
+                { "role": "assistant", "content": [{
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "mcp__el__submit",
+                    "input": { "status": "done", "report": "r", "summary": "s" }
+                }]},
+                { "role": "user", "content": [
+                    { "type": "tool_result", "tool_use_id": "toolu_1",
+                      "content": "{\"id\":\"submit_ab\",\"status\":\"done\"}" },
+                    { "type": "text", "text": "review it again" }
+                ]}
+            ]
+        });
+        assert!(!accepted(WireKind::Anthropic, &request));
     }
 
     #[test]

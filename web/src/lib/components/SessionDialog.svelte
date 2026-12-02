@@ -25,7 +25,6 @@
   let error = $state('');
   const selected = $derived(models.find((item) => item.id === picked));
   const efforts = $derived(selected?.efforts ?? []);
-  // The models sit in the dialog itself: a list opens under the composer, not one popup inside another.
   const groups = $derived(modelGroups(models, search));
 
   $effect(() => {

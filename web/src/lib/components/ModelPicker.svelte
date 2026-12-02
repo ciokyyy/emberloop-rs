@@ -17,7 +17,6 @@
   let open = $state(false);
   const selected = $derived(models.find((model) => model.id === value));
   const groups = $derived(modelGroups(models, search));
-  // Headings and items in one flat list, so the virtualizer windows both.
   type Row = { key: string; label: string; model?: Model };
   const rows = $derived<Row[]>(groups.flatMap(([group, items]) => [
     { key: `h:${group}`, label: group },
@@ -32,14 +31,11 @@
     overscan: 6,
     getItemKey: (index) => rows[index]?.key ?? index
   });
-  // The viewport mounts only while open; re-sync the virtualizer count when rows or open change.
   $effect(() => {
     void open;
     get(virtualizer).setOptions({ count: rows.length });
   });
 
-  // Bits-ui moves the highlight over rows the window has not rendered; scroll the window to the row it lands on.
-  // A pointer sets the same highlight, and following it would drag a touch scroll back to the row under the finger.
   function viewportAction(node: HTMLElement) {
     viewport = node;
     let byPointer = false;

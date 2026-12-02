@@ -8,10 +8,8 @@ use serde_json::Value;
 /// The server name whose calls get a `project` argument.
 pub const SERVER: &str = "graph";
 
-/// The codebase-memory-mcp executable, native build.
 const BINARY: &str = "codebase-memory-mcp";
 
-/// Whether an entry is the daemon's `npx -y codebase-memory-mcp@<version>` fallback.
 pub fn is_npx_fallback(command: Option<&str>, args: &[String]) -> bool {
     let is_npx = command.is_some_and(|command| {
         Path::new(command)
@@ -33,7 +31,6 @@ pub fn default_bin_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// The native binary in the first of `dirs` that holds one.
 pub fn native_binary(dirs: &[PathBuf]) -> Option<PathBuf> {
     dirs.iter()
         .map(|dir| dir.join(BINARY))

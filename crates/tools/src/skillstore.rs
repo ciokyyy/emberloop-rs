@@ -6,8 +6,7 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde_json::json;
-
+use crate::skillview::SkillUsageLine;
 use crate::tag::content_hash;
 use crate::{ToolError, ToolResult, Toolbox};
 
@@ -74,17 +73,20 @@ fn prune(dir: &Path) -> io::Result<()> {
 }
 
 /// Appends one line to `<root>/.usage.jsonl`: when, which skill, which op and the result.
+/// Serialized from `skillview::SkillUsageLine`, the shape the spec publishes.
 pub fn log_usage(root: &Path, name: &str, op: &str, result: &str) -> io::Result<()> {
     fs::create_dir_all(root)?;
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
         .open(root.join(USAGE_LOG))?;
-    writeln!(
-        file,
-        "{}",
-        json!({"time": now_secs(), "name": name, "op": op, "result": result})
-    )
+    let line = SkillUsageLine {
+        time: now_secs(),
+        name: name.to_string(),
+        op: op.to_string(),
+        result: result.to_string(),
+    };
+    writeln!(file, "{}", serde_json::to_string(&line)?)
 }
 
 /// Logs a `view` when a read names a SKILL.md directly under a skill root. The path is taken as
@@ -150,4 +152,33 @@ pub fn support_path(dir: &Path, rel: &str) -> ToolResult<PathBuf> {
         }
     }
     Ok(dir.join(rel))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::skillview::SkillUsageLine;
+    use serde_json::Value;
+
+    /// The log line is the schema: it is serialized from `SkillUsageLine`, so the web type and the
+    /// writer cannot drift.
+    #[test]
+    fn log_usage_writes_the_schema_shape() {
+        let tmp = tempfile::tempdir().unwrap();
+        log_usage(tmp.path(), "deploy", "patch", "ok").unwrap();
+        let text = fs::read_to_string(tmp.path().join(USAGE_LOG)).unwrap();
+        let line: Value = serde_json::from_str(text.trim()).unwrap();
+        let time = line["time"].as_u64().expect("time is a number");
+        assert!(time > 0);
+        assert_eq!(
+            line,
+            serde_json::to_value(SkillUsageLine {
+                time,
+                name: "deploy".to_string(),
+                op: "patch".to_string(),
+                result: "ok".to_string(),
+            })
+            .unwrap()
+        );
+    }
 }

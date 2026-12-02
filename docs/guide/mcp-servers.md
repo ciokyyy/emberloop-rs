@@ -1,0 +1,50 @@
+# MCP servers and Craft apps
+
+Extra MCP servers reach a Session through the `execute` tool, never as separate tools. A server named `photocraft` becomes `tools.photocraft.<tool>(...)` inside `execute`. A server can be global, or gated so that only the Projects that switch it on see it. The Craft apps (`photocraft`, `deckcraft` and the rest of `scripts/verify-craft.tsv`) and FigCraft use the gate.
+
+## Add a server
+
+Edit `<config-root>/mcp.json` (default `~/.config/emberloop-rs/mcp.json`; `--config-root` moves it). Each entry gives exactly one of `command` (a local stdio process) or `url` (a remote server):
+
+```json
+{
+  "mcpServers": {
+    "docs": { "url": "https://mcp.example.com/mcp", "headers": { "Authorization": "Bearer <token>" } },
+    "legacy": { "url": "https://old.example.com/sse", "transport": "sse" },
+    "photocraft": { "command": "photocraft-cli", "gated": true }
+  }
+}
+```
+
+- `url` speaks Streamable HTTP; `"transport": "sse"` selects the legacy HTTP+SSE protocol. `headers` are sent on every request. A `url` entry takes no `args` or `setup`.
+- Optional on any entry: `include` and `exclude` (tool names), `enabled`, `summary`, `project`.
+- `"gated": true` hides the server unless the Session's Project lists an enabled tool with the same name. An entry without `gated` is global.
+- A server connects on first use. Call it from `execute`:
+
+```python
+print(tools.docs.search(query="rate limits"))
+```
+
+## Switch a gated server on for a Project
+
+Open the Project's tools drawer (the tools icon in the Project header) and flip the app's `Switch`. The same thing over HTTP, with the daemon at its default port:
+
+```sh
+curl -X PATCH http://127.0.0.1:3000/api/projects/<id> \
+  -H 'content-type: application/json' \
+  -d '{"tools":[{"name":"photocraft","url":"","enabled":true}]}'
+```
+
+`tools` replaces the whole list; omit it to keep the list, send `[]` to clear it. A name must match an `mcp.json` entry to do anything. At most 32 tools, unique names, `url` empty or `http(s)://`. A bad list answers 400 with a message starting `project tools:`.
+
+## Craft apps
+
+The daemon adds a gated entry to `mcp.json` for every Craft app and for `figcraft` when none exists. The app's CLI must be on the daemon's `PATH`. `scripts/verify-craft [app...]` checks that an app's CLI lists a tool and its web bundle loads.
+
+`GET /api/craft` lists the apps for the drawer: `[{name, label, summary, url, web, installed}]`.
+
+- `url` is the app's page on getartcraft.com.
+- `web` is the app's own editor at `/craft/<app>/` on the daemon, or empty when its bundle is not installed.
+- `installed` says whether the app's CLI is on `PATH`.
+
+The drawer row links to `web` when set, and to `url` otherwise. To install the editors, run `scripts/install-craft-web [app...]`. It unpacks each app's release web bundle under `/usr/local/share/craft`; `EMBERLOOP_CRAFT_WEB` changes that directory for the script and the daemon.

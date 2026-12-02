@@ -13,7 +13,6 @@
 
   const subscription = (id: string) => id === 'agy' || id === 'openai-codex' || id === 'claude';
 
-  // 70 and 90 match the daemon's pressure bands: the bar turns amber before a limit bites.
   const tone = (percent: number) => (percent >= 90 ? 'bg-status-failed' : percent >= 70 ? 'bg-status-needs' : 'bg-status-done');
 
   function ago(at: number) {

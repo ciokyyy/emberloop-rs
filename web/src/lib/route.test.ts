@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cachePath, newPath, newSessionProjects, sessionPath, skillPath, viewOf, viewPath } from './route';
+import { cachePath, newPath, newSessionProjects, sessionPath, skillPath, specPath, viewOf, viewPath } from './route';
 
 describe('route', () => {
   it('builds the paths the Go app uses', () => {
@@ -10,6 +10,7 @@ describe('route', () => {
     expect(viewPath(null, 'status')).toBe('/status');
     expect(newPath('p1')).toBe('/p/p1/new');
     expect(cachePath('p1', 's1')).toBe('/p/p1/s/s1/cache');
+    expect(specPath('p1', 's1')).toBe('/p/p1/s/s1/spec');
     expect(skillPath('p1', 'research')).toBe('/p/p1/skills/research');
   });
 
@@ -17,6 +18,7 @@ describe('route', () => {
     expect(viewOf('/p/[project]/s/[session]')).toBe('session');
     expect(viewOf('/p/[project]/new')).toBe('new');
     expect(viewOf('/p/[project]/s/[session]/cache')).toBe('cache');
+    expect(viewOf('/p/[project]/s/[session]/spec')).toBe('spec');
     expect(viewOf('/p/[project]/settings')).toBe('settings');
     expect(viewOf('/settings')).toBe('settings');
     expect(viewOf('/providers')).toBe('providers');

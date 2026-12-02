@@ -26,7 +26,6 @@ pub fn splice_marker(tool_result_id: &str) -> String {
     format!("{SPLICE_PREFIX}{tool_result_id}")
 }
 
-/// The transient nudge turn with `text`.
 pub fn nudge_turn(text: &str) -> Value {
     json!({ "role": "user", "parts": [{ "text": text }], (NUDGE): true })
 }
@@ -40,6 +39,26 @@ pub fn is_transient(turn: &Value) -> bool {
 pub fn strip_transient(turn: &mut Value) {
     if let Some(map) = turn.as_object_mut() {
         map.remove(NUDGE);
+    }
+}
+
+/// Files every turn that holds only tool results under `user`.
+///
+/// The Google wire accepts a `functionResponse` under `model`; Anthropic refuses a `tool_result`
+/// outside a user message, and a merge would glue it onto its own call. This is the one writer of a
+/// tool-result turn's role, called at ingress (`wire::extract_core_contents`) and by
+/// `carry::sanitize`.
+pub fn files_tool_results_under_user(turns: &mut [Value]) {
+    for turn in turns.iter_mut() {
+        let only_results = turn["parts"].as_array().is_some_and(|parts| {
+            !parts.is_empty()
+                && parts
+                    .iter()
+                    .all(|part| part.get("functionResponse").is_some())
+        });
+        if only_results {
+            turn["role"] = "user".into();
+        }
     }
 }
 
@@ -84,7 +103,6 @@ fn response_identity(field: &Value) -> Value {
     view
 }
 
-/// Whether two turns are the same conversation turn: equal canonical views.
 pub fn same_turn(a: &Value, b: &Value) -> bool {
     canonical(a) == canonical(b)
 }
@@ -186,6 +204,27 @@ mod tests {
                 "compressor.rs names {key}; use turnkeys"
             );
         }
+    }
+
+    #[test]
+    fn no_module_but_this_one_files_a_tool_result_under_a_role() {
+        // Spelled through `concat!` so this test does not match its own needle.
+        let needle = concat!("role\"]", " = \"user\"");
+        for (module, source) in [
+            ("carry.rs", include_str!("carry.rs")),
+            ("wire.rs", include_str!("wire.rs")),
+            ("server.rs", include_str!("server.rs")),
+            ("history.rs", include_str!("history.rs")),
+            ("compressor.rs", include_str!("compressor.rs")),
+            ("ctx.rs", include_str!("ctx.rs")),
+            ("splice.rs", include_str!("splice.rs")),
+        ] {
+            assert!(
+                !source.contains(needle),
+                "{module} writes a tool result's role; use turnkeys"
+            );
+        }
+        assert!(include_str!("turnkeys.rs").contains(needle));
     }
 
     #[test]

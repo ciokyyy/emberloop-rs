@@ -5,7 +5,6 @@
   const svg = $derived(brandSvg(id));
 </script>
 
-<!-- Fixed box so every logo lines up; the SVG fills the box. Unknown ids get a letter. -->
 <span
   class="inline-flex shrink-0 items-center justify-center [&>svg]:size-full"
   style:width="{size}px"

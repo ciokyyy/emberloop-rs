@@ -1,10 +1,4 @@
 #!/usr/bin/env bun
-// Renders the installable-app icons from the brand image. The platform owns the rounding, so every
-// icon is full-bleed background with the mark inside the maskable 80% safe circle, and any Android
-// mask, iOS squircle or favicon crop keeps the whole mark on colour.
-//
-//   scripts/gen-icons           write web/static/
-//   scripts/gen-icons --check   fail when the committed icons differ from a fresh render
 import { deflateSync, inflateSync } from 'node:zlib';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,7 +6,7 @@ import { join } from 'node:path';
 const root = join(import.meta.dir, '..');
 const source = join(root, 'docs/logo.png');
 const out = join(root, 'web/static');
-const background = [15, 17, 23]; // the mark's own background: a mask must crop colour, not holes
+const background = [15, 17, 23];
 const safeCircleDiameter = 0.8; // any mask keeps the central 80% of the width; the mark fits inside
 
 export type Image = { width: number; height: number; data: Uint8Array };
@@ -39,7 +33,7 @@ export function encode({ width, height, data }: Image): Buffer {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
-  header.set([8, 6, 0, 0, 0], 8); // 8-bit RGBA, deflate, filter 0, no interlace
+  header.set([8, 6, 0, 0, 0], 8);
   const stride = width * 4;
   const raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y += 1) {
@@ -115,7 +109,7 @@ export function markBox({ width, height, data }: Image) {
     }
   }
   if (right < 0) throw new Error('the brand image holds no mark above the background');
-  const side = Math.max(right - left + 1, bottom - top + 1) * 1.08; // a little air around the mark
+  const side = Math.max(right - left + 1, bottom - top + 1) * 1.08;
   return { x: (left + right + 1) / 2 - side / 2, y: (top + bottom + 1) / 2 - side / 2, side };
 }
 
@@ -139,7 +133,6 @@ export function render(art: Image, size: number): Image {
       const at = (y * size + x) * 4;
       const alpha = mean[3] / 4;
       for (let c = 0; c < 3; c += 1) {
-        // 6 bits per channel: the source dithers per pixel, and flattening it keeps the PNG small.
         data[at + c] = Math.round(mean[c] / 4 + background[c] * (1 - alpha)) & 0xfc;
       }
       data[at + 3] = 255;
@@ -166,7 +159,7 @@ export function check(image: Image, name: string) {
 
 function ico(png: Buffer, size: number): Buffer {
   const header = Buffer.alloc(22);
-  header.writeUInt16LE(1, 2); // icon
+  header.writeUInt16LE(1, 2);
   header.writeUInt16LE(1, 4); // one image
   header.set([size === 256 ? 0 : size, size === 256 ? 0 : size, 0, 0, 1, 0, 32, 0], 6);
   header.writeUInt32LE(png.length, 14);

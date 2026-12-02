@@ -3,6 +3,7 @@ pub mod background;
 pub mod bash;
 mod bm25;
 pub mod browser;
+pub mod build;
 pub mod craft;
 pub mod ctxsearch;
 pub mod docs;
@@ -169,17 +170,6 @@ pub struct Toolbox {
     repl: Option<Arc<execute::ReplRuntime>>,
 }
 
-/// The only tools a goldfish may call; the proxy declares exactly these and the tools side denies
-/// everything else. Keep in sync with `crates/proxy/src/wire.rs`.
-pub const GOLDFISH_TOOLS: [&str; 7] = [
-    "read",
-    "grep",
-    "find",
-    "websearch",
-    "ctx_search",
-    "todo",
-    "submit",
-];
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SubagentKind {
     None,
@@ -187,6 +177,20 @@ enum SubagentKind {
     Scout,
     Worker,
     Goldfish,
+}
+
+impl SubagentKind {
+    /// The catalogue role this Session's gate asks about.
+    fn role(self) -> emberloop_core::toolset::Role {
+        use emberloop_core::toolset::Role;
+        match self {
+            SubagentKind::None => Role::Elephant,
+            SubagentKind::Reviewer => Role::Reviewer,
+            SubagentKind::Scout => Role::Scout,
+            SubagentKind::Worker => Role::Worker,
+            SubagentKind::Goldfish => Role::Goldfish,
+        }
+    }
 }
 
 impl Toolbox {
@@ -413,7 +417,6 @@ impl Toolbox {
         name: &str,
         args: &Value,
     ) -> ToolResult<(String, Vec<execute::Image>)> {
-        // Deny before routing: `execute` has its own path into the bridge.
         if let Some(reason) = self.denied_reason(name) {
             return Err(ToolError::msg(reason));
         }
@@ -459,33 +462,33 @@ impl Toolbox {
     }
 
     fn denied_reason(&self, name: &str) -> Option<String> {
-        match (self.subagent_kind(), name) {
-            (SubagentKind::Goldfish, name) if !GOLDFISH_TOOLS.contains(&name) => {
-                Some(format!("{name} is unavailable to goldfish Sessions"))
-            }
-            (SubagentKind::Scout, "edit" | "write") => {
-                Some(format!("{name} is unavailable to scout Sessions"))
-            }
-            (SubagentKind::Reviewer, "edit") => {
-                Some("edit is unavailable to reviewer Sessions".into())
-            }
-            (
-                SubagentKind::Reviewer | SubagentKind::Scout | SubagentKind::Worker,
-                "spawn" | "steer" | "stop" | "result",
-            ) => Some(format!("{name} is unavailable to subagent Sessions")),
-            _ => None,
+        if emberloop_core::toolset::disabled(name) {
+            return Some(format!("{name} is disabled"));
+        }
+        let kind = self.subagent_kind();
+        if emberloop_core::toolset::allows(name, kind.role()) {
+            return None;
+        }
+        let audience = match kind {
+            SubagentKind::Goldfish => "goldfish",
+            _ if matches!(name, "spawn" | "steer" | "stop" | "result" | "build") => "subagent",
+            SubagentKind::Scout => "scout",
+            SubagentKind::Reviewer => "reviewer",
+            _ => "subagent",
+        };
+        Some(format!("{name} is unavailable to {audience} Sessions"))
+    }
+
+    fn availability(&self) -> emberloop_core::toolset::Availability {
+        emberloop_core::toolset::Availability {
+            role: self.subagent_kind().role(),
+            ctx_spill: self.config.ctx_spill_enabled,
+            session: self.config.session_url.is_some(),
         }
     }
 
     pub(crate) fn tool_available(&self, name: &str) -> bool {
-        if self.denied_reason(name).is_some() {
-            return false;
-        }
-        match name {
-            "ctx_search" => self.config.ctx_spill_enabled,
-            "spawn" | "steer" | "stop" | "result" | "submit" => self.config.session_url.is_some(),
-            _ => true,
-        }
+        emberloop_core::toolset::available(name, self.availability())
     }
 
     pub async fn call_inner(&self, name: &str, args: &Value) -> ToolResult<String> {
@@ -529,6 +532,15 @@ impl Toolbox {
             }
             "websearch" => websearch::run(self, args).await,
             "retry_call" => failedcalls::run_retry(self, args).await,
+            "build" => {
+                let url = self
+                    .config
+                    .session_url
+                    .as_deref()
+                    .ok_or_else(|| ToolError::msg("build requires a daemon Session"))?;
+                let text = build::run(url, args).await?;
+                self.maybe_spill(text, name)
+            }
             "spawn" | "steer" | "stop" | "result" | "submit" => {
                 let url = self
                     .config
@@ -575,7 +587,6 @@ impl Toolbox {
         if !self.config.ctx_spill_enabled {
             return Ok(content);
         }
-        // A script inside `execute` filters its own data; a spill stub would hide the content.
         if IN_SCRIPT.try_with(|_| ()).is_ok() {
             return Ok(content);
         }

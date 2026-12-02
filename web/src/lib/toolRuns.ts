@@ -14,7 +14,7 @@ export interface ToolRun {
   children?: ToolRun[];
 }
 
-export type Segment =
+type Segment =
   | { type: 'item'; item: FeedItem }
   | { type: 'tools'; id: string; runs: ToolRun[]; running: boolean };
 

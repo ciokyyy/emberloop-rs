@@ -163,7 +163,6 @@ struct LargeResult {
     text: String,
 }
 
-/// The oversized, not-yet-replaced result of one part.
 fn large_result(part: &Value) -> Option<LargeResult> {
     let response = part.get("functionResponse")?;
     let text = response_text(response);
@@ -253,13 +252,9 @@ fn kind(name: &str) -> &'static str {
         .next()
         .unwrap_or(name)
         .to_ascii_lowercase();
-    match name.as_str() {
-        "bash" | "shell" | "exec" | "execute" | "background" => "shell output",
-        "read" => "file read",
-        "grep" | "find" | "search" | "ctx_search" | "glob" | "websearch" => "search output",
-        "webfetch" | "fetch" | "curl" => "web fetch",
-        _ => "tool result",
-    }
+    emberloop_core::toolset::get(&name)
+        .map(|entry| entry.category.label())
+        .unwrap_or("tool result")
 }
 
 fn placeholder(entry: &Entry) -> String {
@@ -300,6 +295,16 @@ mod tests {
 
     fn big() -> String {
         "line of test output\n".repeat(900)
+    }
+
+    #[test]
+    fn a_placeholder_kind_reads_the_catalogue() {
+        for entry in emberloop_core::toolset::ALL.iter() {
+            let dotted = format!("mcp__el__{}", entry.name);
+            assert_eq!(kind(&dotted), entry.category.label(), "{}", entry.name);
+        }
+        // A name the catalogue does not know is a plain tool result.
+        assert_eq!(kind("mcp__other__webfetch"), "tool result");
     }
 
     /// A Responses request carries the tool result as `function_call_output`, whose text is

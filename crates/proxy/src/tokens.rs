@@ -31,7 +31,6 @@ pub fn turn_tokens(turn: &Value) -> u64 {
         .sum()
 }
 
-/// Tokens of a list of turns: the sum of [`turn_tokens`].
 pub fn turns_tokens(turns: &[Value]) -> u64 {
     turns.iter().map(turn_tokens).sum()
 }

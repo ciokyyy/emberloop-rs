@@ -113,7 +113,6 @@ async fn a_queued_message_keeps_the_turn_open_until_its_own_result() {
         next(&mut events).await,
         HarnessEvent::TurnFinished { .. }
     ));
-    // No result is left over: the next turn's first event is its own text.
     session.send("third", Vec::new()).await.unwrap();
     assert_eq!(
         next(&mut events).await,
@@ -135,7 +134,6 @@ async fn a_message_sent_mid_turn_reaches_the_running_turn() {
         next(&mut events).await,
         HarnessEvent::AssistantChunk("started".into())
     );
-    // The turn is blocked on stdin; this write is the steer.
     session.send("second", Vec::new()).await.unwrap();
     assert_eq!(
         next(&mut events).await,
@@ -214,7 +212,6 @@ async fn a_cancel_that_makes_the_cli_report_an_error_and_exit_is_not_an_error() 
         next(&mut events).await,
         HarnessEvent::TurnFinished { .. }
     ));
-    // The process is gone; the next send starts a new one and nothing reported an error first.
     session.send("hi", Vec::new()).await.unwrap();
     assert_eq!(
         next(&mut events).await,

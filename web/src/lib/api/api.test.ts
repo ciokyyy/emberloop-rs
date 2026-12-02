@@ -59,3 +59,32 @@ describe('usage history', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/sessions/s%201/usage');
   });
 });
+
+describe('push and voice note', () => {
+  it('reads the daemon push key', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ key: 'p256' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(api.pushKey()).resolves.toEqual({ key: 'p256' });
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/push/key');
+  });
+
+  it('sends the audio as a raw body, webm when the blob has no type', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ text: 'hi' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const audio = new Blob(['audio']);
+    await api.transcribe(audio);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/transcribe');
+    expect(fetchMock.mock.calls[0][1].body).toBe(audio);
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({ 'content-type': 'audio/webm' });
+  });
+});

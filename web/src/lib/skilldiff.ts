@@ -2,7 +2,6 @@
 export function lineDiff(prev: string, next: string): { kind: 'same' | 'add' | 'del'; text: string }[] {
   const a = prev.split('\n');
   const b = next.split('\n');
-  // shortcut: O(lines x lines) table, fine for SKILL.md sizes, upgrade to Myers diff if skills grow to thousands of lines.
   const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
   for (let i = a.length - 1; i >= 0; i--) {
     for (let j = b.length - 1; j >= 0; j--) {

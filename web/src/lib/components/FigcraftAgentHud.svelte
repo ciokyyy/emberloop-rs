@@ -17,7 +17,6 @@
   let error = $state('');
   let feed = $state(emptyFeedState());
   let connected = $state(false);
-  // The session the board was opened from is the agent you control, so there is no switcher.
   const activeSession = $derived(
     sessions.find((session) => session.id === currentSessionId && session.projectId === project.id) ?? null
   );
@@ -57,16 +56,13 @@
     } finally { sending = false; }
   }
 
-  // Collapsed pill parked bottom-right so it never covers the editor's bottom toolbar; drag to move.
   let open = $state(false);
   let offset = $state({ x: 0, y: 0 });
   let root = $state<HTMLElement | null>(null);
   let dragged = false;
   let drag: { x: number; y: number; ox: number; oy: number; box: DOMRect } | null = null;
 
-  // Keeps the pill on screen: reopening changes its box, and a resized window moves the edges.
   function clamp() {
-    // The phone sheet is anchored full width, so an 8px margin would push its right edge off screen.
     if (open && window.innerWidth < 640) return;
     const box = root?.getBoundingClientRect();
     if (!box) return;
@@ -79,7 +75,6 @@
     if (!root) return;
     dragged = false;
     drag = { x: event.clientX, y: event.clientY, ox: offset.x, oy: offset.y, box: root.getBoundingClientRect() };
-    // After the drag state: a refused capture must not kill the gesture.
     (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
   }
 
@@ -97,7 +92,6 @@
   async function toggle() {
     if (dragged) { dragged = false; return; }
     open = !open;
-    // The phone sheet is full width and bottom anchored, so a dragged offset would push it off screen.
     if (window.innerWidth < 640) offset = { x: 0, y: 0 };
     await tick();
     clamp();
@@ -187,7 +181,6 @@
 </div>
 
 <style>
-  /* A phone has no room for the bar: the opened pill becomes a bottom sheet. */
   @media (max-width: 639px) {
     .sheet {
       animation: sheet-up var(--dur-standard) var(--ease-smooth);

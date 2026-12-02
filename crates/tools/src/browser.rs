@@ -1,14 +1,15 @@
-//! The Chrome that `agent-browser` must use, exported into every shell.
+//! The browser that `agent-browser` must use, exported into every shell.
 //!
 //! A Session's `HOME` is a fresh pi-home, so `agent-browser` looks for its browser in an empty
 //! cache, finds nothing, and every command fails with "Chrome not found" until the model gives up.
-//! Resolving one executable once and exporting it makes the browser work on the first call.
+//! Resolving one executable once and exporting it makes the browser work on the first call. The
+//! obscura engine is preferred when installed: it is one ~30 MB process instead of a Chromium tree.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// Every shell gets a heap cap, so a page with a reactive loop hits `--max-old-space-size`
-/// instead of growing until the machine swaps.
+/// Obscura rejects `AGENT_BROWSER_ARGS`, so this cap belongs to the Chrome branch alone. A page with
+/// a reactive loop then hits `--max-old-space-size` instead of growing until the machine swaps.
 const DEFAULT_ARGS: &str = "--js-flags=--max-old-space-size=512 --disable-dev-shm-usage";
 
 /// The daemon closes an idle browser after this long, so a model that forgets `close` still frees
@@ -16,23 +17,44 @@ const DEFAULT_ARGS: &str = "--js-flags=--max-old-space-size=512 --disable-dev-sh
 /// last command.
 const DEFAULT_IDLE_MS: &str = "300000";
 
-/// Shell prelude lines. The chrome line is omitted when nothing is found, leaving
-/// `agent-browser install` as the User's fallback.
+/// Shell prelude lines. Obscura wins when its binary is on `PATH`: it is a single ~30 MB process, and
+/// `agent-browser` rejects the Chrome argument list under it. Chrome stays the fallback so a host
+/// without obscura still gets a browser.
 pub fn env_prelude() -> String {
+    prelude(obscura(), executable())
+}
+
+fn prelude(obscura: Option<&Path>, chrome: Option<&Path>) -> String {
     let mut out = String::new();
-    if let Some(path) = executable() {
-        out.push_str(&format!(
-            ": \"${{AGENT_BROWSER_EXECUTABLE_PATH:={}}}\"; export AGENT_BROWSER_EXECUTABLE_PATH\n",
-            escaped(&path.display().to_string())
-        ));
+    match obscura {
+        Some(path) => {
+            out.push_str(": \"${AGENT_BROWSER_ENGINE:=obscura}\"; export AGENT_BROWSER_ENGINE\n");
+            out.push_str(&export_path("AGENT_BROWSER_EXECUTABLE_PATH", path));
+            out.push_str(
+                ": \"${OBSCURA_ALLOW_PRIVATE_NETWORK:=1}\"; export OBSCURA_ALLOW_PRIVATE_NETWORK\n",
+            );
+        }
+        None => {
+            if let Some(path) = chrome {
+                out.push_str(&export_path("AGENT_BROWSER_EXECUTABLE_PATH", path));
+            }
+            out.push_str(&format!(
+                ": \"${{AGENT_BROWSER_ARGS:={DEFAULT_ARGS}}}\"; export AGENT_BROWSER_ARGS\n"
+            ));
+        }
     }
-    out.push_str(&format!(
-        ": \"${{AGENT_BROWSER_ARGS:={DEFAULT_ARGS}}}\"; export AGENT_BROWSER_ARGS\n"
-    ));
     out.push_str(&format!(
         ": \"${{AGENT_BROWSER_IDLE_TIMEOUT_MS:={DEFAULT_IDLE_MS}}}\"; export AGENT_BROWSER_IDLE_TIMEOUT_MS\n"
     ));
     out
+}
+
+/// `: "${NAME:=<path>}"; export NAME` keeps a value the User's env file already set.
+fn export_path(name: &str, path: &Path) -> String {
+    format!(
+        ": \"${{{name}:={}}}\"; export {name}\n",
+        escaped(&path.display().to_string())
+    )
 }
 
 /// Inside the prelude's double quotes a path needs no quoting of its own; `agent-browser` wants a
@@ -43,8 +65,6 @@ fn escaped(s: &str) -> String {
 
 /// The one browser path every shell reuses.
 pub fn executable() -> Option<&'static Path> {
-    // shortcut: resolved once per tool server, so a browser installed mid-Session is picked up on
-    // the next Session only; re-resolve when that annoys someone.
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOUND.get_or_init(resolve).as_deref()
 }
@@ -85,7 +105,6 @@ fn homes() -> Vec<PathBuf> {
         if !out.contains(&home) {
             out.push(home.clone());
         }
-        // `<data root>/pi-homes/<session>`
         if let Some(parent) = home.parent() {
             if let Ok(entries) = std::fs::read_dir(parent) {
                 for entry in entries.flatten() {
@@ -154,13 +173,14 @@ fn system_chrome() -> Option<PathBuf> {
         "chromium-browser",
         "chrome",
     ];
+    NAMES.iter().find_map(|name| system_binary(name))
+}
+
+fn system_binary(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).find_map(|dir| {
-        NAMES
-            .iter()
-            .map(|name| dir.join(name))
-            .find(|exe| exe.is_file())
-    })
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|exe| exe.is_file())
 }
 
 /// Directories under `root` named `<prefix><version>`, newest version first.
@@ -185,6 +205,12 @@ fn version_key(s: &str) -> Vec<u64> {
     s.split(|c: char| !c.is_ascii_digit())
         .filter_map(|part| part.parse().ok())
         .collect()
+}
+
+/// Obscura ships as one binary the User installs, so `PATH` is the only source.
+fn obscura() -> Option<&'static Path> {
+    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
+    FOUND.get_or_init(|| system_binary("obscura")).as_deref()
 }
 
 #[cfg(test)]
@@ -230,8 +256,22 @@ mod tests {
     }
 
     #[test]
-    fn the_prelude_caps_the_heap_and_closes_an_idle_browser() {
-        let prelude = env_prelude();
+    fn the_prelude_switches_agent_browser_to_obscura_without_the_chrome_arguments() {
+        let prelude = prelude(
+            Some(Path::new("/usr/local/bin/obscura")),
+            Some(Path::new("/chrome")),
+        );
+        assert!(prelude.contains("AGENT_BROWSER_ENGINE:=obscura"));
+        assert!(prelude.contains("AGENT_BROWSER_EXECUTABLE_PATH:=/usr/local/bin/obscura"));
+        assert!(prelude.contains("OBSCURA_ALLOW_PRIVATE_NETWORK:=1"));
+        assert!(!prelude.contains("AGENT_BROWSER_ARGS"));
+        assert!(prelude.contains("AGENT_BROWSER_IDLE_TIMEOUT_MS:=300000"));
+    }
+
+    #[test]
+    fn the_chrome_fallback_caps_the_heap_and_closes_an_idle_browser() {
+        let prelude = prelude(None, Some(Path::new("/chrome-linux64/chrome")));
+        assert!(prelude.contains("AGENT_BROWSER_EXECUTABLE_PATH:=/chrome-linux64/chrome"));
         assert!(prelude.contains("AGENT_BROWSER_ARGS:="));
         assert!(prelude.contains("max-old-space-size=512"));
         assert!(prelude.contains("AGENT_BROWSER_IDLE_TIMEOUT_MS:=300000"));

@@ -13,7 +13,6 @@ use tokio::sync::RwLock;
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(default)]
 pub struct Settings {
     pub title_generation: bool,
     pub title_model: String,
@@ -200,10 +199,40 @@ fn settings_file(root: &Path) -> PathBuf {
     root.join("settings.json")
 }
 
+/// A `settings.json` written by any daemon version: the keys it holds, merged over `Settings::default()`.
+struct SettingsFile(serde_json::Value);
+
+impl SettingsFile {
+    fn read(path: &Path) -> Option<Self> {
+        serde_json::from_slice(&std::fs::read(path).ok()?)
+            .ok()
+            .map(Self)
+    }
+
+    fn merged_into(self, defaults: &Settings) -> Option<Settings> {
+        let mut merged = serde_json::to_value(defaults).ok()?;
+        overlay(&mut merged, self.0);
+        serde_json::from_value(merged).ok()
+    }
+}
+
+/// Overlays `stored` on `base` key by key, so a retired key is dropped and a partial object keeps defaults.
+fn overlay(base: &mut serde_json::Value, stored: serde_json::Value) {
+    match (base, stored) {
+        (serde_json::Value::Object(base), serde_json::Value::Object(stored)) => {
+            for (key, value) in stored {
+                if let Some(slot) = base.get_mut(&key) {
+                    overlay(slot, value);
+                }
+            }
+        }
+        (base, stored) => *base = stored,
+    }
+}
+
 fn load_settings(root: &Path) -> Settings {
-    std::fs::read(settings_file(root))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+    SettingsFile::read(&settings_file(root))
+        .and_then(|file| file.merged_into(&Settings::default()))
         .unwrap_or_default()
 }
 
@@ -229,13 +258,8 @@ pub struct AppState {
     /// The daemon's external binary checker; `None` answers 503 on `/api/status/binaries`.
     pub binaries: Option<Arc<dyn crate::status::BinaryChecker>>,
     pub designs: Arc<crate::design::Designs>,
-    pub subagent_gate: Arc<tokio::sync::Mutex<()>>,
-    pub(crate) subagent_runs:
-        Arc<tokio::sync::Mutex<HashMap<String, crate::subagent_recovery::SubagentRun>>>,
-    /// Per-subagent-turn submit enforcement (see `subagent_submit`).
-    pub(crate) subagent_submits:
-        Arc<tokio::sync::Mutex<HashMap<String, crate::subagent_submit::SubmitGuard>>>,
-    pub(crate) subagent_retry_backoffs: [std::time::Duration; 2],
+    /// Subagent supervision: runs, submit obligations, the ladder backoffs and the one watcher.
+    pub supervisor: crate::supervision::Supervisor,
     /// Web Push: the VAPID keypair and the browsers that subscribed.
     pub push: Arc<crate::push::Push>,
 }
@@ -282,13 +306,7 @@ impl AppState {
             binaries: None,
             groq: None,
             designs: Arc::new(crate::design::Designs::default()),
-            subagent_gate: Arc::new(tokio::sync::Mutex::new(())),
-            subagent_runs: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-            subagent_submits: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-            subagent_retry_backoffs: [
-                std::time::Duration::from_secs(2),
-                std::time::Duration::from_secs(5),
-            ],
+            supervisor: crate::supervision::Supervisor::new(),
             push,
         }
     }
@@ -338,14 +356,42 @@ impl AppState {
         self
     }
 
-    pub fn with_subagent_retry_backoffs(mut self, backoffs: [std::time::Duration; 2]) -> Self {
-        self.subagent_retry_backoffs = backoffs;
+    pub fn with_supervisor(mut self, supervisor: crate::supervision::Supervisor) -> Self {
+        self.supervisor = supervisor;
         self
     }
 
+    async fn is_archived_with_archive(&self, session_id: &str) -> bool {
+        self.sessions
+            .get(session_id)
+            .await
+            .is_some_and(|meta| meta.state == store::SessionState::Archived)
+            && self.data_root.session_archive_file(session_id).exists()
+    }
+
+    async fn restore_archived(&self, session_id: &str) -> Result<(), std::io::Error> {
+        store::archive::ArchivalSweeper::new(
+            self.data_root.clone(),
+            self.sessions.clone(),
+            store::archive::ArchivalConfig::default(),
+        )
+        .restore_session(session_id)
+        .await
+        .map_err(|err| std::io::Error::other(err.to_string()))
+    }
+
     pub async fn get_event_log(&self, session_id: &str) -> Result<EventLog, std::io::Error> {
+        if !self.is_archived_with_archive(session_id).await {
+            let map = self.event_logs.read().await;
+            if let Some(log) = map.get(session_id) {
+                return Ok(log.clone());
+            }
+        }
         let mut map = self.event_logs.write().await;
-        if let Some(log) = map.get(session_id) {
+        if self.is_archived_with_archive(session_id).await {
+            self.restore_archived(session_id).await?;
+            map.remove(session_id);
+        } else if let Some(log) = map.get(session_id) {
             return Ok(log.clone());
         }
         let path = self.data_root.session_events_dir(session_id);
@@ -357,26 +403,5 @@ impl AppState {
         })?;
         map.insert(session_id.to_string(), log.clone());
         Ok(log)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn app_state_defaults_subagent_retry_backoffs_to_two_and_five_seconds() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = DataRoot::new(dir.path().to_path_buf());
-        let projects = ProjectsStore::load(root.projects_file()).await.unwrap();
-        let sessions = SessionsStore::load(root.clone()).await.unwrap();
-        let state = AppState::new(root, projects, sessions, Arc::new(EventBus::default()));
-        assert_eq!(
-            state.subagent_retry_backoffs,
-            [
-                std::time::Duration::from_secs(2),
-                std::time::Duration::from_secs(5),
-            ]
-        );
     }
 }

@@ -29,7 +29,6 @@ it('icons file rows by extension when expanded, keeps rows closed by default, an
     ],
   });
 
-  // Group starts closed; expanding reveals read children with file icons.
   expect(view.container.querySelector('.group-child')).toBeNull();
   await fireEvent.click(view.container.querySelector('.group-header')!);
   const read = iconOf(view.container.querySelector<HTMLElement>('.group-child'));
@@ -39,7 +38,6 @@ it('icons file rows by extension when expanded, keeps rows closed by default, an
   expect(read).not.toBe(edit);
   expect(iconOf(view.container.querySelector<HTMLElement>('.ran-row'))).toBeNull();
 
-  // Last row (bash) stays closed by default.
   expect(view.container.querySelector('.ran-row .expanded-box')).toBeNull();
 });
 

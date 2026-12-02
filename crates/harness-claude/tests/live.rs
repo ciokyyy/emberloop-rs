@@ -16,7 +16,6 @@ fn wiring() -> HarnessWiring {
     let work = path_env("LIVE_WORK");
     let spill = path_env("LIVE_SPILL");
     HarnessWiring {
-        // A running proxy's `/proxy/<token>` URL; the CLI reaches its `/claude` route through it.
         proxy_url: std::env::var("LIVE_PROXY_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:9/proxy/tok".into()),
         mcp_url: None,
@@ -50,7 +49,6 @@ async fn next(events: &mut EventStream) -> HarnessEvent {
         .expect("the stream is open")
 }
 
-/// Every assistant text up to the turn's end.
 async fn turn_text(events: &mut EventStream) -> String {
     let mut text = String::new();
     loop {
@@ -89,11 +87,8 @@ async fn a_message_sent_mid_turn_reaches_the_running_turn() {
         )
         .await
         .unwrap();
-    // The turn is streaming before the steer is written.
     let mut before = String::new();
-    while !matches!(next(&mut events).await, HarnessEvent::AssistantChunk(_)) {
-        // skip non-text events until the first delta
-    }
+    while !matches!(next(&mut events).await, HarnessEvent::AssistantChunk(_)) {}
     let first = match next(&mut events).await {
         HarnessEvent::AssistantChunk(chunk) => chunk,
         _ => String::new(),

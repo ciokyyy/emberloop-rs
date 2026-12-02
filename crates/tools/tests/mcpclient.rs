@@ -497,7 +497,7 @@ async fn a_broken_config_costs_the_mcp_tools_and_nothing_else() {
     assert!(err.contains("mcp.json"), "got {err}");
     assert!(
         toolbox
-            .call("todo", &json!({"action": "read"}))
+            .call("bash", &json!({"command": "true"}))
             .await
             .is_ok(),
         "builtin tools still work"

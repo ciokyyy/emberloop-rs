@@ -1,9 +1,5 @@
-// Notifications: the alert while the app is open (a sound from the page) and the one while it is
-// closed (a push from the daemon). The daemon only pushes when this page stopped reporting the
-// Session, so exactly one of the two fires.
 import { createUISFX, type UISFXPlayer } from 'uisfx';
-
-const base = String(import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
+import { api } from './api';
 /// How often an open page tells the daemon it still shows this Session; the daemon's grace is 30 s.
 const HEARTBEAT_MS = 20_000;
 
@@ -27,17 +23,7 @@ export async function registerWorker() {
   try {
     await navigator.serviceWorker.register('/sw.js');
   } catch {
-    // Without a worker the app still runs; it only loses the alert while closed.
   }
-}
-
-async function postJson(path: string, body: unknown) {
-  const response = await fetch(base + path, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body)
-  });
-  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
 }
 
 function keyBytes(encoded: string): Uint8Array<ArrayBuffer> {
@@ -54,17 +40,17 @@ async function enablePush(): Promise<'ok' | 'denied' | 'unsupported' | 'failed'>
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') return 'denied';
   try {
-    const { key } = (await (await fetch(base + '/api/push/key')).json()) as { key: string };
+    const { key } = await api.pushKey();
     const registration = await navigator.serviceWorker.ready;
     const subscription = await registration.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: keyBytes(key)
     });
     const json = subscription.toJSON() as { endpoint?: string; keys?: Record<string, string> };
-    await postJson('/api/push/subscribe', {
-      endpoint: json.endpoint,
-      p256dh: json.keys?.p256dh,
-      auth: json.keys?.auth
+    await api.pushSubscribe({
+      endpoint: json.endpoint ?? '',
+      p256dh: json.keys?.p256dh ?? '',
+      auth: json.keys?.auth ?? ''
     });
     return 'ok';
   } catch {
@@ -84,7 +70,7 @@ export async function disablePush() {
   const registration = await navigator.serviceWorker.getRegistration('/');
   const subscription = await registration?.pushManager.getSubscription();
   if (!subscription) return;
-  await postJson('/api/push/unsubscribe', { endpoint: subscription.endpoint });
+  await api.pushUnsubscribe({ endpoint: subscription.endpoint });
   await subscription.unsubscribe();
 }
 
@@ -95,7 +81,7 @@ export async function sendTestPush(): Promise<'ok' | 'denied' | 'unsupported' | 
     if (enabled !== 'ok') return enabled;
   }
   try {
-    await postJson('/api/push/test', {});
+    await api.pushTest();
     return 'ok';
   } catch {
     return 'failed';
@@ -109,7 +95,7 @@ export function reportVisible(sessionId: string | null) {
   if (!sessionId) return;
   const beat = () => {
     if (document.visibilityState !== 'visible') return;
-    void postJson('/api/push/visible', { sessionId }).catch(() => {});
+    void api.pushVisible(sessionId).catch(() => {});
   };
   beat();
   heartbeat = setInterval(beat, HEARTBEAT_MS);

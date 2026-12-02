@@ -38,7 +38,6 @@ pub(super) async fn connect(server: &Server, url: &str) -> ToolResult<SseTranspo
     tokio::spawn(async move {
         let mut events = SseStream::from_bytes_stream(response.bytes_stream());
         let mut endpoint: Option<Url> = None;
-        // rmcp sends `initialize` before the endpoint event can arrive.
         let mut pending = Vec::new();
         loop {
             tokio::select! {
@@ -74,7 +73,6 @@ pub(super) async fn connect(server: &Server, url: &str) -> ToolResult<SseTranspo
                                 return;
                             }
                         }
-                        // A closed stream ends this task; rmcp reports "Transport closed".
                         Some(Ok(_)) => {}
                         Some(Err(_)) | None => return,
                     }

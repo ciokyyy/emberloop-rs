@@ -167,8 +167,6 @@ mod tests {
         assert!(line.contains("t1 pending \"read the spec\""));
         assert!(line.contains("t2 in_progress \"write the parser\""));
         assert!(!line.contains("t3"));
-        // The same list and count always render the same bytes: the replay test
-        // in ticket 09 depends on it.
         assert_eq!(line, text(&store, &items, 2, 3).unwrap());
     }
 

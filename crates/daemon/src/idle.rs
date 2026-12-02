@@ -4,7 +4,6 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// How long a Session may sit idle before its harness and tool server are closed.
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 pub trait Clock: Send + Sync {

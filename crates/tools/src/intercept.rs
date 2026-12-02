@@ -6,7 +6,6 @@
 //! construct it cannot read is left to run as it always did. Reads are never refused, so their
 //! views keep feeding the seen-line store the `edit` tool checks.
 
-/// One refusal: which tool owns the command and what the model reads instead.
 pub struct Rule {
     pub tool: &'static str,
     pub message: &'static str,
@@ -102,8 +101,6 @@ fn units(command: &str) -> Vec<String> {
             }
             '\n' if !single && !double => out.push(std::mem::take(&mut current)),
             ';' if !single && !double => out.push(std::mem::take(&mut current)),
-            // `&&` separates units; a lone `&` belongs to its unit (`>&2`, a trailing background
-            // marker), so splitting on it would read `echo x >&2` as a file write.
             '&' if !single && !double && chars.peek() == Some(&'&') => {
                 chars.next();
                 out.push(std::mem::take(&mut current));

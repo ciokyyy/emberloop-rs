@@ -55,7 +55,6 @@ async fn an_empty_session_has_no_usage_history() {
 async fn usage_history_lists_each_request_oldest_first_with_its_hit_percentage() {
     let dir = tempdir().unwrap();
     let state = state(&dir).await;
-    // The first request reads 80000 cached and writes 5000; 2000 of the 87000 prompt is fresh.
     record(
         &state,
         EventKind::Usage,
@@ -129,8 +128,6 @@ async fn limit_keeps_the_newest_requests_in_order() {
     assert_eq!(inputs, vec![200, 300]);
 }
 
-// A fold between two requests restarts the provider cache, so the page can put the dip on the
-// fold instead of the provider.
 #[tokio::test]
 async fn a_request_after_a_fold_is_marked_and_the_requests_before_it_are_not() {
     let dir = tempdir().unwrap();
@@ -165,6 +162,5 @@ async fn a_request_after_a_fold_is_marked_and_the_requests_before_it_are_not() {
         .iter()
         .map(|record| record["fold"].as_bool().unwrap())
         .collect();
-    // A nudge alone does not restart the cache; the extra fold after the last request marks none.
     assert_eq!(folds, vec![false, false, true]);
 }

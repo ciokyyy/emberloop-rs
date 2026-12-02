@@ -12,13 +12,15 @@ Web tooling is bun: `bun`, `bunx` and `bun.lock` everywhere, never npm or anothe
 - Hierarchy: this root states project-wide rules and indexes the top level; children own domain detail and their own index. Closer docs are more specific. No child may weaken this contract.
 - Style: concise, current, operational. Broad rules live in parents, concrete names in children. Never duplicate a rule across docs; each rule has one home. No history, no obvious statements, no warnings for dead risks.
 - Closeout: re-check changed paths against the chain, update the owning docs, refresh indexes, run the check when code changed.
+- Guides for outside agents: a change that adds or alters behaviour an agent or user in another project sees (a tool, setting, endpoint, config key, UI feature) needs its page `docs/guide/<feature>.md` in the same task, written for a reader who has no checkout: what it is, how to use it, one working example. Add the page to `docs/guide/README.md`.
 
 ## Check
 
 One command, `scripts/check`, is the repo check and must pass before any change is done. `.github/workflows/ci.yml` runs the same stages on a fresh checkout, except the Fallow complexity check and the time budgets (both are development-host checks). It runs, in order:
 
-- `cargo fmt --check`, `cargo deny check` and `cargo machete`, then `cargo clippy --workspace --all-targets -- -D warnings` with the `[workspace.lints]` table (including `cognitive_complexity`, its threshold in `clippy.toml`);
+- `cargo fmt --check`, `cargo deny check` and `cargo machete`, then `cargo clippy --workspace --all-targets -- -D warnings` with the `[workspace.lints]` table (including `cognitive_complexity`, its threshold in `clippy.toml`); beside them `scripts/check-comments` holds each Rust, web and script file to its whole-line `//` comment budget in `scripts/comment-budget.tsv` (absent file: 0). A comment that is a tautology, excuse or stale is deleted; a decision goes to `docs/adr/NNNN-<slug>.md`, see `vendor/ember/ember-comments/SKILL.md`. After deleting comments run `scripts/check-comments --update`, which only lowers budgets;
 - the OpenAPI document is dumped, the TypeScript client regenerated, and `git diff --exit-code` passes; an unchanged client keeps its modification time;
+- a request-body differ's selftest, `bun scripts/wire-prefix-diff.ts --selftest`, which names the first differing byte and JSON path between two dumped `wire` bodies;
 - in `web/`: `bun install --frozen-lockfile`, `svelte-check --incremental` (which covers `tsc`), a blocking Fallow complexity check with the Go repo's thresholds, the web tests and `bun run build`, because the daemon embeds `web/build/` at compile time and `crates/daemon/tests/web_bundle.rs` fails on a bundle older than `web/src`;
 - `cargo nextest run --workspace` and `cargo test --doc`, after the bundle is built so the staleness test sees a fresh one;
 - the slowest tests.
@@ -64,3 +66,4 @@ Index paths are repo-relative. Every doc below is listed here or in the child it
 - `specs/AGENTS.md` — the specs and the UI mock: phase 1 (agy, Sessions, core tools, one proxy), its tickets and acceptance run
 - `crates/AGENTS.md` — Cargo workspace crates implementation
 - `web/AGENTS.md` — SvelteKit SPA: Projects sidebar, Session feed, image composer, model/context dialog, Settings
+- `docs/guide/README.md` — index of the usage pages for agents and users in other projects, one per feature

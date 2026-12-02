@@ -25,7 +25,6 @@ fn main() {
         "mcp-failed" => return emit(&INIT.replace("connected", "failed")),
         _ => {}
     }
-    // The first process dies on its first prompt, the second one runs normally.
     let crash = mode == "crash-once" && {
         let marker = format!("{dir}/crashed");
         let first = !std::path::Path::new(&marker).exists();
@@ -39,7 +38,6 @@ fn main() {
         emit(INIT);
     }
     let _ = unsafe { libc::signal(libc::SIGINT, on_sigint as *const () as usize) };
-    // The reader thread keeps stdin from blocking the interrupt check.
     let (line_tx, line_rx) = mpsc::channel::<String>();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
@@ -64,7 +62,6 @@ fn log_run(dir: &str) {
     if let Ok(session) = std::env::var("FAKE_CLAUDE_SESSION") {
         report["session"] = session.into();
     }
-    // Every run appends, so a respawn's flags stay readable.
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .append(true)
         .create(true)
@@ -78,7 +75,6 @@ fn serve(line_rx: &mpsc::Receiver<String>, delayed: bool, crash: bool) {
     let mut turns = 0;
     let mut stash: Option<String> = None;
     loop {
-        // `cancel` is a bare SIGINT with no line behind it.
         if INTERRUPTED.swap(false, Ordering::SeqCst) {
             interrupted();
             continue;
@@ -114,7 +110,6 @@ fn answer(text: &str, turns: i32, line_rx: &mpsc::Receiver<String>) -> Option<St
             serde_json::to_string(text).unwrap_or_default()
         ));
     } else if text.starts_with("spin:") {
-        // Stays in the turn until SIGINT arrives.
         delta("started");
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while !INTERRUPTED.swap(false, Ordering::SeqCst) && std::time::Instant::now() < deadline {
@@ -124,13 +119,11 @@ fn answer(text: &str, turns: i32, line_rx: &mpsc::Receiver<String>) -> Option<St
         return None;
     } else if text.starts_with("queue:") {
         delta("started");
-        // Unlike `wait:`, the real CLI finishes this turn before it reads the queued message.
         let queued = line_rx.recv_timeout(Duration::from_secs(5)).ok();
         result("end_turn");
         return queued;
     } else if text.starts_with("wait:") {
         delta("started");
-        // A mid-turn message: the next stdin line arrives before the result.
         let queued = line_rx
             .recv_timeout(Duration::from_secs(5))
             .map(|line| prompt_text(&line))

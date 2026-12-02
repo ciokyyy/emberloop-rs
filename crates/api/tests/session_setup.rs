@@ -238,12 +238,16 @@ async fn new_sessions_use_the_default_model_and_reject_unknown_defaults() {
         .await
         .unwrap();
     let app = build_router(state);
+    let settings = api::state::Settings {
+        default_model: "claude-opus-5-5".into(),
+        ..Default::default()
+    };
     let response = app
         .clone()
         .oneshot(req(
             "PUT",
             "/api/settings",
-            serde_json::json!({"default_model":"claude-opus-5-5"}),
+            serde_json::to_value(&settings).unwrap(),
         ))
         .await
         .unwrap();
@@ -263,11 +267,15 @@ async fn new_sessions_use_the_default_model_and_reject_unknown_defaults() {
         .unwrap();
     let session: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(session["model"], "claude-opus-5-5");
+    let unknown = api::state::Settings {
+        default_model: "missing".into(),
+        ..Default::default()
+    };
     let response = app
         .oneshot(req(
             "PUT",
             "/api/settings",
-            serde_json::json!({"default_model":"missing"}),
+            serde_json::to_value(&unknown).unwrap(),
         ))
         .await
         .unwrap();

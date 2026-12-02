@@ -78,7 +78,7 @@ describe('primaryArg', () => {
     expect(primaryArg('read', '')).toBe('');
   });
   it('keeps a long argument to one line', () => {
-    const long = j({ command: 'echo ' + 'x'.repeat(200) });
+    const long = j({ command: 'echo ' + 'x'.repeat(300) });
     expect(primaryArg('bash', long).endsWith('…')).toBe(true);
   });
 });
@@ -117,9 +117,7 @@ describe('paramChips', () => {
     expect(paramChips('bash', 'vitest run')).toEqual([]);
   });
   it('never repeats the execute intent the head already names', () => {
-    // A description takes the head, so the intent is a chip beside it.
     expect(paramChips('execute', j({ desc: 'count rows', intent: 'tally every row', code: 'print(1)' }))).toEqual([{ k: 'intent', v: 'tally every row' }]);
-    // Without a description the intent is the head, so it is not a chip too.
     expect(paramChips('execute', j({ intent: 'tally every row', code: 'print(1)' }))).toEqual([]);
   });
 });
@@ -148,8 +146,6 @@ describe('bodyKind', () => {
   it('picks the renderer by family, then by shape', () => {
     expect(bodyKind('edit', '@@ -1 +1 @@\n-a\n+b')).toBe('diff');
     expect(bodyKind('write', 'diff --git a/x b/x\n+a\n-b')).toBe('diff');
-    // el prints the changed lines as numbered source after a receipt: that is
-    // the file, so it reads in the file renderer's colours.
     expect(bodyKind('edit', '[web/x.svelte#1A2B] updated successfully\n     8→  const a = 1;')).toBe('file');
     expect(bodyKind('write', '[web/x.md#1A2B] written (17 lines)')).toBe('stream');
     expect(bodyKind('grep', 'a:1:x')).toBe('grep');

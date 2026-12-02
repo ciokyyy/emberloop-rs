@@ -62,46 +62,29 @@ const CLI_INLINE_SETTINGS: &str = r#"{"awaySummaryEnabled":false}"#;
 /// Each one stops a feature that adds text to the model context, makes an extra model
 /// call, or sends background traffic; the proxy owns the context, so none of them may run.
 const CLI_DISABLING_ENV: &[(&str, &str)] = &[
-    // Load every MCP tool up front: deferred tools cost a ToolSearch round trip (a model call).
     ("ENABLE_TOOL_SEARCH", "false"),
-    // No memory files are read or written into the context.
     ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"),
-    // CLAUDE.md files (user, project, auto memory) are never injected: the proxy owns the policy text.
     ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"),
-    // Drops the built-in commit and PR instructions and the git status snapshot.
     ("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1"),
-    // Not NONESSENTIAL_TRAFFIC: it would also stop the CLI's auto-update, which stays on.
-    // Feedback surveys, the /feedback command and Claude-drafted feedback.
     ("CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY", "1"),
     ("DISABLE_FEEDBACK_COMMAND", "1"),
     ("CLAUDE_CODE_SEND_FEEDBACK", "0"),
-    // Feature-flag fetching: code defaults for every flag.
     ("DISABLE_GROWTHBOOK", "1"),
-    // No automatic plugin marketplace registration.
     ("CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL", "1"),
-    // No run_in_background and no background runs that report back in a later turn.
     ("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "1"),
-    // A slow MCP call is never moved to a background task that reports back later.
     ("CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS", "0"),
-    // No session recap model call when the user comes back to the terminal.
     ("CLAUDE_CODE_ENABLE_AWAY_SUMMARY", "0"),
-    // Prompt suggestions are a model call per turn; the CLI form of the SDK promptSuggestions=false.
     ("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false"),
-    // Skips the background small-model request that generates a session title.
     ("CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "1"),
     ("DISABLE_TELEMETRY", "1"),
     ("DISABLE_ERROR_REPORTING", "1"),
-    // Skill, workflow, agent view and cron listings are not put in the context.
     ("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS", "1"),
     ("CLAUDE_CODE_DISABLE_WORKFLOWS", "1"),
     ("CLAUDE_CODE_DISABLE_AGENT_VIEW", "1"),
     ("CLAUDE_CODE_DISABLE_CRON", "1"),
-    // Checkpoints are bookkeeping the stripped tool set cannot use.
     ("CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING", "1"),
-    // The proxy owns context: the CLI's own compaction is off (automatic, idle and manual).
     ("DISABLE_COMPACT", "1"),
     ("DISABLE_AUTO_COMPACT", "1"),
-    // Stops fetching claude.ai connectors, whose tools would otherwise join the context.
     ("ENABLE_CLAUDEAI_MCP_SERVERS", "false"),
 ];
 
@@ -149,8 +132,6 @@ impl ClaudeHarness {
     fn launch(&self, session_id: &str, wiring: &HarnessWiring) -> Result<Launch, HarnessError> {
         let config_dir = self.homes.join(session_id);
         std::fs::create_dir_all(&config_dir)?;
-        // A goldfish reads the Project, never the Project's instruction files: its cwd stays the
-        // empty agent-work dir even when a workdir is wired.
         let goldfish = wiring
             .env
             .iter()
@@ -212,11 +193,8 @@ impl ClaudeHarness {
             "PATH".to_string(),
             std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into()),
         )];
-        // The owned config dir is the login; nothing of the User's home is read.
         env.push(("HOME".into(), config_dir.display().to_string()));
         env.push(("CLAUDE_CONFIG_DIR".into(), config_dir.display().to_string()));
-        // A long-lived `claude setup-token` token never refreshes, so sessions cannot race each other
-        // on the rotating refresh token (the cause of cascading logouts). Absent: the login file.
         if let Ok(token) =
             std::fs::read_to_string(self.homes.join(ACCOUNT_HOME).join("oauth-token"))
         {
@@ -224,12 +202,10 @@ impl ClaudeHarness {
                 env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), token.trim().into()));
             }
         }
-        // The proxy's `claude` route forwards the CLI's own Authorization header upstream.
         env.push((
             "ANTHROPIC_BASE_URL".into(),
             format!("{}/claude", wiring.proxy_url.trim_end_matches('/')),
         ));
-        // The proxy is loopback; an inherited proxy setting must never carry it.
         for key in ["NO_PROXY", "no_proxy"] {
             env.push((key.into(), LOOPBACK.into()));
         }
@@ -428,7 +404,6 @@ impl ClaudeSession {
         }
     }
 
-    // The CLI emits system/init only after its first user message.
     async fn ensure(&self) -> Result<(), HarnessError> {
         let mut state = self.state.lock().await;
         let gone = state.gone.load(Ordering::SeqCst);
@@ -437,17 +412,13 @@ impl ClaudeSession {
             if !gone && !interrupted && child.try_wait()?.is_none() {
                 return Ok(());
             }
-            // A cancelled process may be on its way out and would swallow the next message, so
-            // the conversation resumes in a new one.
             if interrupted {
                 let _ = child.kill().await;
             }
             state.child = None;
             state.stdin = None;
         }
-        // Every spawn and respawn starts from the fresher of the Account's and the Session's credential.
         self.launch.sync.run().await;
-        // A crash inside a turn resumes the conversation this process already had.
         let token = state.resume.clone().or_else(|| {
             self.session_id
                 .lock()
@@ -468,7 +439,6 @@ impl ClaudeSession {
             .stdout(Stdio::piped())
             .kill_on_drop(true)
             .stderr(Stdio::piped())
-            // `env_clear` keeps any inherited token or base URL out; `launch.env` is the allow-list.
             .env_clear();
         for (key, value) in &self.launch.env {
             command.env(key, value);
@@ -543,7 +513,6 @@ impl ClaudeSession {
             if error.kind() != std::io::ErrorKind::BrokenPipe {
                 return Err(error.into());
             }
-            // The CLI usually says why it is gone before the pipe breaks; that beats the pipe.
             let Some(init) = state.init.take() else {
                 return Err(error.into());
             };
@@ -552,7 +521,6 @@ impl ClaudeSession {
                 Ok(Err(_)) => {
                     Err(self.with_tail(HarnessError::Process("claude exited before init".into())))
                 }
-                // Still alive and silent: report the pipe itself.
                 Ok(Ok(Ok(()))) | Err(_) => Err(error.into()),
             };
         }
@@ -569,7 +537,6 @@ impl ClaudeSession {
         if let Some(mut child) = state.child.take() {
             let _ = child.kill().await;
         }
-        // The CLI's stderr says why it never started, so drain it before giving up on it.
         if let Some(task) = state.stderr.take() {
             let _ = timeout(STDERR_DRAIN, task).await;
         }
@@ -625,7 +592,6 @@ impl Reader {
                 if self.waiting.load(Ordering::SeqCst) > 0 => {}
             Output::Event(HarnessEvent::Error(_)) if self.cancelled.load(Ordering::SeqCst) => {}
             Output::Event(event) => {
-                // Synced before the event goes out, so a consumer of the turn end sees the copies.
                 if matches!(event, HarnessEvent::TurnFinished { .. }) {
                     self.sync.run().await;
                 }
@@ -848,7 +814,6 @@ mod tests {
         let config: serde_json::Value =
             serde_json::from_str(&launch.args[launch.args.len() - 1]).unwrap();
         assert_eq!(config["mcpServers"]["el"]["command"], "emberloop");
-        // Our tools are never deferred behind tool search.
         assert_eq!(config["mcpServers"]["el"]["alwaysLoad"], true);
         let env: Vec<&str> = launch.env.iter().map(|(key, _)| key.as_str()).collect();
         assert!(launch.env.contains(&(
@@ -926,7 +891,6 @@ mod tests {
         };
         assert_eq!(env("CLAUDE_CODE_DISABLE_CLAUDE_MDS"), Some("1"));
         assert_eq!(env("CLAUDE_CODE_DISABLE_AUTO_MEMORY"), Some("1"));
-        // The default cwd is the Session's own empty dir: no AGENTS.md or CLAUDE.md to find.
         assert!(launch.cwd.ends_with("s1/agent-work"));
         assert_eq!(std::fs::read_dir(&launch.cwd).unwrap().count(), 0);
     }

@@ -28,7 +28,6 @@
   const active = $derived(open.find((item) => item.status === 'in_progress') ?? open[0] ?? null);
   const percent = $derived(items.length ? Math.round((done / items.length) * 100) : 0);
   const visible = $derived(items.slice(0, ROWS));
-  // The active item stays in view even when it sits past the cap.
   const pinned = $derived(active && !visible.includes(active) ? active : null);
   const signature = $derived(items.map((item) => `${item.id}:${item.status}:${item.content}`).join('|'));
 
@@ -36,8 +35,6 @@
   let hidden = $state(false);
   let previous = '';
 
-  // A create or a replace opens the card for a moment; the same list re-rendered
-  // does not.
   $effect(() => {
     const next = signature;
     if (next === previous) return;
@@ -49,7 +46,6 @@
     return () => clearTimeout(timer);
   });
 
-  // No open item hides the card; `hideWhenDone` keeps it visible for a moment first.
   $effect(() => {
     if (items.length === 0 || open.length > 0) return;
     if (!hideWhenDone) {

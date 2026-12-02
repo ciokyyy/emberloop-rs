@@ -37,7 +37,6 @@ fn yes() -> bool {
     true
 }
 
-/// How an entry reaches its server.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum Transport {
@@ -132,14 +131,12 @@ struct Connected {
 
 impl Drop for Connected {
     fn drop(&mut self) {
-        // A dropped server takes everything it started with it; rmcp only kills the leader.
         if let Some(group) = self.group {
             crate::bash::kill_group(group);
         }
     }
 }
 
-/// One MCP tool as `execute` sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct McpTool {
     pub server: String,
@@ -349,7 +346,6 @@ impl McpRegistry {
     pub async fn call(&self, name: &str, args: &Value) -> ToolResult<String> {
         let server = name.split_once('.').map_or(name, |(server, _)| server);
         match self.attempt(name, args).await {
-            // A killed stdio child never restarts by itself. Start it once more for the next call.
             Err(error) if self.transport_closed(server, &error).await => {
                 self.connected.write().await.remove(server);
                 self.attempt(name, args).await
@@ -597,7 +593,6 @@ async fn ready(
     match cached {
         Some(cached) if !cached.service.is_closed() => Some(cached),
         Some(_) => {
-            // Re-check under the write lock: another task may have reconnected already.
             let mut map = connected.write().await;
             if map
                 .get(name)
@@ -720,7 +715,6 @@ async fn connect_stdio(root: &Path, server: &Server) -> ToolResult<Connected> {
     command
         .args(&server.entry.args)
         .envs(&server.entry.env)
-        // codebase-memory auto-indexes its cwd; the Project root, not the Session work dir.
         .current_dir(root);
     #[cfg(unix)]
     command.process_group(0);

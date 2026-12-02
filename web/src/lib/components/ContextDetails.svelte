@@ -19,7 +19,6 @@
   ] as const;
   const count = (value: number) => Math.round(value).toLocaleString();
 
-  // The ring reads the Session's cache hit rate, which the feed does not carry: fetch the usage rows.
   const HISTORY = 200;
   let rows = $state<UsageRecord[]>([]);
   $effect(() => {

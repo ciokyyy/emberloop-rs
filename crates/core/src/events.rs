@@ -116,7 +116,6 @@ impl EventBus {
         self.persisting.store(true, Ordering::SeqCst);
     }
 
-    /// The persister numbered one unnumbered event.
     pub fn event_stored(&self) {
         let _ = self
             .unstored

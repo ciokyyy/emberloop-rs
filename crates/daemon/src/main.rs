@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 use clap::Parser;
 use emberloop_daemon::{Cli, Command, Config};
 use tracing_subscriber::EnvFilter;

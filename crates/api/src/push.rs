@@ -26,8 +26,16 @@ const SUBSCRIPTIONS_FILE: &str = "push-subscriptions.json";
 const CONTACT: &str = "mailto:emberloop@localhost";
 const PUSH_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The server's VAPID public key, the one `pushManager.subscribe` needs.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = PushKey)]
+pub struct PushKey {
+    pub key: String,
+}
+
 /// One browser's push subscription, exactly as `pushManager.subscribe` reports it.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[schema(as = PushSubscription)]
 pub struct Subscription {
     pub endpoint: String,
     pub p256dh: String,
@@ -204,11 +212,29 @@ pub fn router() -> Router<AppState> {
         .route("/api/push/test", post(test))
 }
 
-async fn public_key(State(state): State<AppState>) -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "key": state.push.public_key() }))
+/// The server's VAPID public key, the one `pushManager.subscribe` needs.
+#[utoipa::path(
+    get,
+    path = "/api/push/key",
+    responses((status = 200, description = "The public key", body = PushKey))
+)]
+pub async fn public_key(State(state): State<AppState>) -> Json<PushKey> {
+    Json(PushKey {
+        key: state.push.public_key().to_owned(),
+    })
 }
 
-async fn subscribe(
+/// Stores a browser's subscription; an empty field is refused.
+#[utoipa::path(
+    post,
+    path = "/api/push/subscribe",
+    request_body = Subscription,
+    responses(
+        (status = 204, description = "Stored"),
+        (status = 400, description = "A subscription field is empty")
+    )
+)]
+pub async fn subscribe(
     State(state): State<AppState>,
     Json(subscription): Json<Subscription>,
 ) -> StatusCode {
@@ -222,28 +248,52 @@ async fn subscribe(
     StatusCode::NO_CONTENT
 }
 
-#[derive(Debug, Deserialize)]
-struct Endpoint {
-    endpoint: String,
+/// One browser endpoint to forget.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = PushEndpoint)]
+pub struct Endpoint {
+    pub endpoint: String,
 }
 
-async fn unsubscribe(State(state): State<AppState>, Json(body): Json<Endpoint>) -> StatusCode {
+/// Forgets the subscription for this endpoint.
+#[utoipa::path(
+    post,
+    path = "/api/push/unsubscribe",
+    request_body = Endpoint,
+    responses((status = 204, description = "Forgotten"))
+)]
+pub async fn unsubscribe(State(state): State<AppState>, Json(body): Json<Endpoint>) -> StatusCode {
     state.push.unsubscribe(&body.endpoint);
     StatusCode::NO_CONTENT
 }
 
-#[derive(Debug, Deserialize)]
+/// A page's heartbeat: the Session it holds open right now.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = PushVisibleRequest)]
 pub struct Seen {
     #[serde(rename = "sessionId")]
     pub session_id: String,
 }
 
-async fn visible(State(state): State<AppState>, Json(body): Json<Seen>) -> StatusCode {
+/// Stamps the Session visible, so no push goes out for it.
+#[utoipa::path(
+    post,
+    path = "/api/push/visible",
+    request_body = Seen,
+    responses((status = 204, description = "Visible"))
+)]
+pub async fn visible(State(state): State<AppState>, Json(body): Json<Seen>) -> StatusCode {
     state.push.seen(&body.session_id);
     StatusCode::NO_CONTENT
 }
 
-async fn test(State(state): State<AppState>) -> StatusCode {
+/// Sends a test alert to every subscribed browser.
+#[utoipa::path(
+    post,
+    path = "/api/push/test",
+    responses((status = 204, description = "Sent"))
+)]
+pub async fn test(State(state): State<AppState>) -> StatusCode {
     state
         .push
         .send("Emberloop", "Notifications work.", "/")

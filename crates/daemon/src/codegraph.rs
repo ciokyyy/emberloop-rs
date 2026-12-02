@@ -1,14 +1,7 @@
-//! The `graph` MCP server entry: codebase-memory-mcp, reachable from `execute`.
-//!
-//! The entry lives in `<config root>/mcp.json` next to any server a user adds
-//! by hand. An existing `graph` entry always wins, so a user override survives
-//! every start. Nothing is spawned here; the tools crate connects lazily.
-
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
-/// The codebase-memory-mcp version the `npx` fallback pins.
 const VERSION: &str = "0.12.1";
 
 /// The exploration tools the skill teaches. Everything else stays hidden.
@@ -22,8 +15,6 @@ pub const TOOLS: [&str; 5] = [
 
 const SUMMARY: &str = "Static code graph of this project: symbols, call paths, snippets, outlines and architecture. `project` is filled in for you.";
 
-/// Write the `graph` entry into `<config root>/mcp.json` when it has none, and
-/// report whether the graph is usable. Unparseable config is left alone.
 pub fn ensure(config_root: &Path) -> bool {
     let file = config_root.join("mcp.json");
     let Some(mut config) = read(&file) else {

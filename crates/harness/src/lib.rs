@@ -75,7 +75,6 @@ pub trait HarnessSession: Send + Sync {
     fn resumed(&self) -> bool {
         false
     }
-    /// Delete the harness's copy of this Session.
     async fn forget(&self, resume_token: &str) -> Result<(), HarnessError>;
     /// Stop the harness process for this Session and wait until it has exited. The
     /// conversation stays resumable. Dropping the session also ends the process; this

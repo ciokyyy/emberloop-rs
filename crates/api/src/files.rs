@@ -19,8 +19,6 @@ pub struct FileQuery {
     path: String,
 }
 
-/// Content type by extension. Source and data files go out as `text/plain` so a browser never
-/// runs them; shortcut: a fixed table, upgrade to a mime crate when the list keeps growing.
 fn content_type(path: &FsPath) -> &'static str {
     let ext = path
         .extension()
@@ -95,7 +93,7 @@ pub async fn session_file(
         [
             (header::CONTENT_TYPE, content_type(&real)),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            // HTML and SVG from a Project are untrusted: no scripts, no daemon-origin access.
+            // See docs/adr/0010-api-serves-project-files-under-csp-sandbox.md
             (header::CONTENT_SECURITY_POLICY, "sandbox"),
             (header::CACHE_CONTROL, "no-store"),
         ],

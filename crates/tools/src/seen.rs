@@ -39,7 +39,6 @@ impl Default for SeenLines {
 }
 
 impl SeenLines {
-    /// Open the per-Session seen store, loading snapshots from `dir/state.json`.
     pub fn open(dir: impl Into<PathBuf>) -> Self {
         let dir = dir.into();
         let snapshots = load(&dir);

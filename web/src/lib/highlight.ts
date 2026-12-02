@@ -1,8 +1,3 @@
-// Tool output coloring: a tiny regex tokenizer, no dependency. Each function
-// takes one line and returns [{ text, cls }] segments; cls is a `tk-*` class
-// styled in app.css (empty cls means plain text). Lines are tokenized alone,
-// so streaming output colors as it arrives. Joined text always equals the
-// input line.
 
 const KEYWORDS = new Set(
   (
@@ -21,8 +16,6 @@ function push(out: any, text: any, cls: any = '') {
   else out.push(seg(text, cls));
 }
 
-// scan runs the rules in order at each position; first match wins, and
-// unmatched characters join the surrounding plain run.
 function scan(line: any, rules: any) {
   const out: any[] = [];
   let i = 0;
@@ -54,7 +47,6 @@ const PATH = /(?:~|\.{1,2})?\/[\w@.\-+/]+|\b[\w\-]+(?:\/[\w@.\-+]+)+\b|\b[\w\-]+
 
 const wordClass = (w: any) => (KEYWORDS.has(w) ? 'tk-kw' : '');
 
-// code colors one source line: comments, strings, numbers, keywords, calls.
 export function highlightCode(line: any) {
   const m = /^(\s*)(\/\/.*|#.*|--\s.*|\/\*.*|\*.*)$/.exec(line);
   if (m) return [seg(m[1]), seg(m[2], 'tk-comment')].filter((s: any) => s.text);
@@ -67,7 +59,6 @@ export function highlightCode(line: any) {
   ]);
 }
 
-// highlightJson colors keys, strings, numbers and literals of one JSON line.
 export function highlightJson(line: any) {
   const out: any[] = [];
   const re = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g;
@@ -76,7 +67,6 @@ export function highlightJson(line: any) {
   while ((m = re.exec(line))) {
     push(out, line.slice(last, m.index));
     if (m[1] !== undefined) {
-      // Go HTML-escapes & < > inside JSON strings; show the characters.
       push(out, m[1].replace(/\\u(0026|003c|003e)/gi, (_: any, h: any) => String.fromCharCode(parseInt(h, 16))), m[2] ? 'tk-key' : 'tk-str');
       push(out, m[2] ?? '');
     } else if (m[3] !== undefined) push(out, m[3], 'tk-num');
@@ -87,7 +77,6 @@ export function highlightJson(line: any) {
   return out;
 }
 
-// highlightDiff styles one diff line; `kind` says how the row is tinted.
 export function diffLineKind(line: any) {
   if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ') || line.startsWith('index ')) return 'meta';
   if (line.startsWith('@@')) return 'hunk';
@@ -109,8 +98,6 @@ export function highlightDiff(line: any) {
   return highlightCode(line);
 }
 
-// stripAnsi removes terminal escape sequences; ansiSegments keeps the basic
-// SGR colors so tools that print color still read in color.
 const ANSI = /\x1b\[([0-9;]*)m/g;
 const stripAnsi = (s: any) => String(s ?? '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
 const ANSI_CLS: Record<number, string> = { 31: 'tk-err', 32: 'tk-ok', 33: 'tk-warn', 34: 'tk-path', 35: 'tk-lit', 36: 'tk-hunk', 90: 'tk-dim', 91: 'tk-err', 92: 'tk-ok', 93: 'tk-warn', 94: 'tk-path', 95: 'tk-lit', 96: 'tk-hunk', 1: 'tk-bold' };
@@ -138,13 +125,6 @@ export function highlightAnsi(line: any) {
   return out;
 }
 
-// decodeJsonEscapes undoes one layer of JSON string escaping on tool output
-// that arrives still encoded (Go HTML-escapes & < > as \u0026/\u003c/\u003e,
-// so a literal \uXXXX run means the payload was never decoded: real tool
-// output never contains that sequence). A fully quoted "..." line parses as
-// JSON; an unquoted fragment only decodes when it carries \uXXXX, so real
-// backslashes (Windows paths, \d regexes, printf formats) pass through
-// untouched. Anything that fails to parse returns unchanged.
 export function decodeJsonEscapes(s: any) {
   const t = String(s ?? '');
   if (!t.includes('\\')) return t;
@@ -154,7 +134,6 @@ export function decodeJsonEscapes(s: any) {
       const v = JSON.parse(trimmed);
       if (typeof v === 'string') return v;
     } catch {
-      // Not a JSON string: fall through to the fragment path.
     }
   }
   if (!/\\u[0-9a-fA-F]{4}/.test(t)) return t;
@@ -162,12 +141,10 @@ export function decodeJsonEscapes(s: any) {
     const v = JSON.parse(`"${t}"`);
     if (typeof v === 'string') return v;
   } catch {
-    // Invalid escapes (a real \d regex, a trailing \) stay as-is.
   }
   return t;
 }
 
-// highlightShell colors a command line: program name, flags, strings, paths.
 export function highlightShell(line: any) {
   line = decodeJsonEscapes(line);
   let first = true;
@@ -189,7 +166,6 @@ export function highlightShell(line: any) {
   ]);
 }
 
-// highlightOutput colors plain command output: status words, paths, numbers.
 export function highlightOutput(line: any) {
   line = decodeJsonEscapes(line);
   if (hasAnsi(line)) return highlightAnsi(line);
@@ -211,10 +187,6 @@ export function highlightOutput(line: any) {
   ]);
 }
 
-// outputLineRole judges a whole output line by what it says, so the row itself
-// can carry the role: a passing test line reads green, a failure carries the
-// tint a diff's deleted line uses, a warning or a comment stays quiet. It is
-// the fallback beside highlightOutput, which colours the tokens inside a line.
 export function outputLineRole(line: any = '') {
   const text = decodeJsonEscapes(String(line ?? ''));
   const trimmed = text.trim();
@@ -226,22 +198,18 @@ export function outputLineRole(line: any = '') {
   return '';
 }
 
-// highlightFileLine handles read output: an optional "  12→" or "12:" gutter
-// stays dim, the rest reads as code.
 export function highlightFileLine(line: any) {
   const m = /^(\s*\d+\s*[→|:]\s?)(.*)$/.exec(line);
   if (m) return [seg(m[1], 'tk-dim'), ...highlightCode(m[2])];
   return highlightCode(line);
 }
 
-// highlightGrepLine colors "path:line:match".
 export function highlightGrepLine(line: any) {
   const m = /^([^:\s][^:]*)(:)(\d+)(:?)(.*)$/.exec(line);
   if (!m) return [seg(line)];
   return [seg(m[1], 'tk-path'), seg(m[2], 'tk-dim'), seg(m[3], 'tk-warn'), seg(m[4], 'tk-dim'), ...highlightCode(m[5])].filter((s: any) => s.text);
 }
 
-// looksJson tells whether a block of lines is JSON (the tool input).
 export function looksJson(lines: any) {
   const t = lines.join('\n').trim();
   return (t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']'));

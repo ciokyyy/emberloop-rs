@@ -164,7 +164,6 @@ impl SessionsStore {
     pub async fn save(&self, meta: &SessionMeta) -> Result<(), SessionStoreError> {
         let mut map = self.sessions.write().await;
         let mut meta = meta.clone();
-        // Stale harness or archive metadata must not undo a generated or manual title.
         if meta.title.is_empty() || meta.title == "New Session" {
             if let Some(current) = map.get(&meta.id) {
                 meta.title.clone_from(&current.title);

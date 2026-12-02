@@ -66,7 +66,6 @@ describe('plan card', () => {
     items[9] = item('t10', 'item 10', 'in_progress');
     const view = render(PlanCard, { items, autoExpand: false });
     await view.getByTestId('plan-toggle').click();
-    // Eight visible rows plus the repeated active one.
     expect(rows(view)).toHaveLength(9);
     expect(view.getByTestId('plan-more').textContent).toContain('+2 more');
     expect(rows(view)[0].textContent).toContain('item 10');

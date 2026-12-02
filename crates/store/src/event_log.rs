@@ -291,8 +291,6 @@ impl EventLog {
                 }
             }
         }
-        // The ring is the newest contiguous run of events, so any match at or after its oldest
-        // match is already in `found`.
         let ring_floor = found.front().map(|event| event.seq);
         let mut names = {
             let state = self.state.lock().await;

@@ -93,7 +93,6 @@ async fn proxy_handler(
         .unwrap_or_default();
 
     if !is_generation {
-        // Forward control-plane path directly
         let client = reqwest::Client::new();
         let upstream_url = format!("{}{}", UPSTREAM_ORIGIN, path_and_query);
 
@@ -158,10 +157,8 @@ async fn handle_generation_request(
         req_idx, path_and_query
     );
 
-    // Ensure the tool is injected on generation requests
     inject_spike_tool(&mut req_json);
 
-    // If we have a stored splice and this is a subsequent request from agy, re-splice it
     let has_stored_splice = {
         let inner = state.inner.lock().unwrap();
         inner.stored_splice_model_part.is_some() && inner.stored_splice_user_part.is_some()
@@ -223,7 +220,6 @@ async fn handle_generation_request(
 
     let sse_bytes = upstream_resp.bytes().await.unwrap_or_default();
 
-    // Check if response contains our injected tool call
     let (tool_call_found, call_id, model_part) = extract_spike_tool_call(&sse_bytes);
 
     if tool_call_found && req_idx == 1 {
@@ -231,7 +227,6 @@ async fn handle_generation_request(
         let call_id = call_id.unwrap_or_else(|| "call_1".to_string());
         let model_part = model_part.unwrap();
 
-        // Extract thoughtSignature
         if let Some(sig) = model_part.get("thoughtSignature").and_then(|s| s.as_str()) {
             info!(
                 "Captured thoughtSignature: {}...",
@@ -251,7 +246,6 @@ async fn handle_generation_request(
             }
         });
 
-        // Store splice byte-exact!
         {
             let mut inner = state.inner.lock().unwrap();
             inner.stored_splice_model_part = Some(model_part.clone());
@@ -259,8 +253,6 @@ async fn handle_generation_request(
             info!("Stored byte-exact turn splice (model part + user response part)");
         }
 
-        // SWALLOW THE PROXY TOOL CALL:
-        // Execute request 2 directly to upstream Cloud Code with the spliced turn!
         info!("Swallowing proxy tool call from agy; executing request 2 directly upstream");
 
         let mut req2_json = req_json.clone();
@@ -447,7 +439,6 @@ fn apply_splice(state: &ProxyState, req_json: &mut Value) {
         .and_then(|r| r.get_mut("contents"))
         .and_then(|c| c.as_array_mut())
     {
-        // Check if splice already in contents
         let already_present = contents.iter().any(|turn| {
             turn.get("parts")
                 .and_then(|p| p.as_array())
@@ -513,7 +504,6 @@ async fn run_spike(proxy_base: &str, state: ProxyState) -> anyhow::Result<()> {
     let mut writer = stdin;
     let mut reader = BufReader::new(stdout).lines();
 
-    // 1. Send initialize
     info!("Step 1: Sending ACP initialize");
     let init_req = json!({
         "jsonrpc": "2.0",
@@ -535,7 +525,6 @@ async fn run_spike(proxy_base: &str, state: ProxyState) -> anyhow::Result<()> {
     let init_resp = reader.next_line().await?.expect("init response");
     info!("ACP initialize response: {}", init_resp);
 
-    // 2. Send session/new
     info!("Step 2: Sending ACP session/new");
     let new_req = json!({
         "jsonrpc": "2.0",
@@ -559,7 +548,6 @@ async fn run_spike(proxy_base: &str, state: ProxyState) -> anyhow::Result<()> {
         .as_str()
         .expect("sessionId in result");
 
-    // 3. Set model to gemini-3.8-flash
     info!("Step 3: Setting model to gemini-3.8-flash");
     let model_req = json!({
         "jsonrpc": "2.0",
@@ -579,7 +567,6 @@ async fn run_spike(proxy_base: &str, state: ProxyState) -> anyhow::Result<()> {
     let model_resp = reader.next_line().await?.expect("model response");
     info!("ACP set model response: {}", model_resp);
 
-    // 4. Prompt 1: ask model to call the injected tool
     info!("Step 4: Sending Prompt 1 (requesting tool call)");
     let prompt1_req = json!({
         "jsonrpc": "2.0",
@@ -600,7 +587,6 @@ async fn run_spike(proxy_base: &str, state: ProxyState) -> anyhow::Result<()> {
         .await?;
     writer.flush().await?;
 
-    // Handle ACP incoming messages (including permission requests if any)
     loop {
         tokio::select! {
             line = reader.next_line() => {
@@ -649,7 +635,6 @@ async fn run_spike(proxy_base: &str, state: ProxyState) -> anyhow::Result<()> {
         }
     }
 
-    // Check if thoughtSignature and splice were captured
     let (sig_captured, splice_stored) = {
         let inner = state.inner.lock().unwrap();
         (
@@ -662,7 +647,6 @@ async fn run_spike(proxy_base: &str, state: ProxyState) -> anyhow::Result<()> {
         sig_captured, splice_stored
     );
 
-    // 5. Prompt 2: Send second prompt to trigger request 3 (where re-splice occurs)
     info!("Step 5: Sending Prompt 2 (testing re-splice byte-exact survival on next turn)");
     let prompt2_req = json!({
         "jsonrpc": "2.0",
@@ -733,7 +717,6 @@ async fn run_spike(proxy_base: &str, state: ProxyState) -> anyhow::Result<()> {
 
     let _ = child.kill().await;
 
-    // Verify results
     let inner = state.inner.lock().unwrap();
     info!("==========================================");
     info!("--- SPIKE RESULTS SUMMARY ---");

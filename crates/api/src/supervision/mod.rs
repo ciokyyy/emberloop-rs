@@ -1,7 +1,11 @@
-//! Persistent reviewer Sessions and per-submission delivery through the shared steer queue.
-use crate::{routes, AppState};
+//! Subagent supervision: spawn, steer, stop and submit for every subagent Session, the Fallback
+//! Ladder that recovers it, and the one event watcher both halves share.
+mod recovery;
+mod submit;
+
+use crate::state::AppState;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, State as HttpState},
     http::StatusCode,
     Json,
 };
@@ -12,13 +16,70 @@ use emberloop_core::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 use store::{sessions::ReviewerAssignment, SessionMeta};
+use tokio::sync::Mutex;
 use utoipa::ToSchema;
 
-type Error = (StatusCode, String);
+pub type Error = (StatusCode, String);
+
+/// The production transient retry backoffs: one retry after 2 s and a second after 5 s.
+pub const DEFAULT_RETRY_BACKOFFS: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(5)];
 
 /// Role of the stateless one-shot persona reviewer.
 pub(crate) const GOLDFISH: &str = "goldfish";
+const ONE_SHOT_ERROR: &str = "A goldfish is one-shot: spawn a new goldfish for follow-up work.";
+
+/// `400` when `meta` is a goldfish. The one place that guards every HTTP and subagent entry point.
+pub(crate) fn ensure_not_one_shot(meta: &SessionMeta) -> Result<(), Error> {
+    if meta.reviewer.as_ref().is_some_and(|r| r.role == GOLDFISH) {
+        return Err((StatusCode::BAD_REQUEST, ONE_SHOT_ERROR.into()));
+    }
+    Ok(())
+}
+
+/// Subagent supervision. Cloneable because the watcher owns one; it never holds `AppState`
+/// (that would be an `Arc` cycle), so every method takes it as a parameter.
+#[derive(Clone)]
+pub struct Supervisor {
+    gate: Arc<Mutex<()>>,
+    state: Arc<Mutex<State>>,
+    retry_backoffs: [Duration; 2],
+    started: Arc<AtomicBool>,
+}
+
+/// The in-process supervision state: one run and one submit obligation per child Session.
+struct State {
+    runs: HashMap<String, recovery::SubagentRun>,
+    submits: HashMap<String, submit::SubmitGuard>,
+}
+
+impl Default for Supervisor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Supervisor {
+    pub fn new() -> Self {
+        Self::with_retry_backoffs(DEFAULT_RETRY_BACKOFFS)
+    }
+
+    pub fn with_retry_backoffs(retry_backoffs: [Duration; 2]) -> Self {
+        Self {
+            gate: Arc::new(Mutex::new(())),
+            state: Arc::new(Mutex::new(State {
+                runs: HashMap::new(),
+                submits: HashMap::new(),
+            })),
+            retry_backoffs,
+            started: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
 
 #[derive(Deserialize, ToSchema)]
 #[serde(
@@ -75,83 +136,158 @@ pub enum SubagentRequest {
     responses((status = 200, description = "Reviewer action accepted", body = Object),
     (status = 400, description = "Invalid request"), (status = 404, description = "Session not found")))]
 pub async fn action(
-    State(state): State<AppState>,
+    HttpState(state): HttpState<AppState>,
     Path(id): Path<String>,
     Json(request): Json<SubagentRequest>,
 ) -> Result<Json<Value>, Error> {
-    let caller = state
-        .sessions
-        .get(&id)
+    state
+        .supervisor
+        .request(&state, &id, request)
         .await
-        .ok_or((StatusCode::NOT_FOUND, "Session not found".into()))?;
-    let value = match request {
-        SubagentRequest::Submit {
-            status,
-            report,
-            summary,
-        } => submit(&state, &caller, status, report, summary).await?,
-        SubagentRequest::Spawn {
-            role,
-            tier,
-            ticket_path,
-            starting_point,
-            text,
-            title,
-            persona,
-            batch,
-        } => {
-            ensure_not_subagent(&caller)?;
-            let _guard = state.subagent_gate.lock().await;
-            handle_spawn(
-                &state,
-                &caller,
-                SpawnInput {
-                    role,
-                    tier,
-                    ticket_path,
-                    starting_point,
-                    text,
-                    title,
-                    persona,
-                    batch,
-                },
-            )
-            .await?
+        .map(Json)
+}
+
+impl Supervisor {
+    /// The single funnel: the HTTP route, `Result`, and every direct test cross here.
+    pub async fn request(
+        &self,
+        state: &AppState,
+        id: &str,
+        request: SubagentRequest,
+    ) -> Result<Value, Error> {
+        let caller = state
+            .sessions
+            .get(id)
+            .await
+            .ok_or((StatusCode::NOT_FOUND, "Session not found".into()))?;
+        match request {
+            SubagentRequest::Submit {
+                status,
+                report,
+                summary,
+            } => self.submit(state, &caller, status, report, summary).await,
+            SubagentRequest::Spawn {
+                role,
+                tier,
+                ticket_path,
+                starting_point,
+                text,
+                title,
+                persona,
+                batch,
+            } => {
+                ensure_not_subagent(&caller)?;
+                let _guard = self.gate.lock().await;
+                self.spawn(
+                    state,
+                    &caller,
+                    SpawnInput {
+                        role,
+                        tier,
+                        ticket_path,
+                        starting_point,
+                        text,
+                        title,
+                        persona,
+                        batch,
+                    },
+                )
+                .await
+            }
+            SubagentRequest::Steer {
+                id,
+                tier,
+                ticket_path,
+                starting_point,
+                text,
+            } => {
+                ensure_not_subagent(&caller)?;
+                let _guard = self.gate.lock().await;
+                self.steer(
+                    state,
+                    &caller,
+                    SteerInput {
+                        id,
+                        tier,
+                        ticket_path,
+                        starting_point,
+                        text,
+                    },
+                )
+                .await
+            }
+            SubagentRequest::Stop { id } => {
+                ensure_not_subagent(&caller)?;
+                child_of(state, &caller.id, &id).await?;
+                self.cancel(state, &id, true).await?;
+                Ok(json!({ "id": id, "status": "stopped" }))
+            }
+            SubagentRequest::Result { id } => {
+                ensure_not_subagent(&caller)?;
+                handle_result(state, &caller, id).await
+            }
         }
-        SubagentRequest::Steer {
-            id,
-            tier,
-            ticket_path,
-            starting_point,
-            text,
-        } => {
-            ensure_not_subagent(&caller)?;
-            let _guard = state.subagent_gate.lock().await;
-            handle_steer(
-                &state,
-                &caller,
-                SteerInput {
-                    id,
-                    tier,
-                    ticket_path,
-                    starting_point,
-                    text,
-                },
-            )
-            .await?
+    }
+
+    /// Starts the one event watcher; `None` when it is already running, so a second call
+    /// subscribes nothing and one published event is handled once.
+    pub fn start(&self, state: AppState) -> Option<tokio::task::JoinHandle<()>> {
+        if self.started.swap(true, Ordering::SeqCst) {
+            return None;
         }
-        SubagentRequest::Stop { id } => {
-            ensure_not_subagent(&caller)?;
-            child_of(&state, &caller.id, &id).await?;
-            routes::cancel_session(State(state.clone()), Path(id.clone())).await?;
-            json!({ "id": id, "status": "stopped" })
+        let mut events = state.event_bus.subscribe();
+        let supervisor = self.clone();
+        Some(tokio::spawn(async move {
+            loop {
+                let event = match events.recv().await {
+                    Ok(event) => event,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(count)) => {
+                        tracing::error!(count, "subagent watcher lagged");
+                        continue;
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                };
+                recovery::handle(&supervisor, &state, &event).await;
+                submit::handle(&supervisor, &state, &event).await;
+            }
+        }))
+    }
+
+    /// Prunes one Session's run and submit obligation; wakes a backoff wait that is still parked.
+    pub async fn forget(&self, id: &str) {
+        let mut state = self.state.lock().await;
+        if let Some(run) = state.runs.remove(id) {
+            run.stop_waiting();
         }
-        SubagentRequest::Result { id } => {
-            ensure_not_subagent(&caller)?;
-            handle_result(&state, &caller, id).await?
+        state.submits.remove(id);
+    }
+
+    /// Cancels a Session: the cancelled event and `driver.cancel` run first, and only once they
+    /// succeed does the run go terminal and the parent hear about it, so a failed cancel stays
+    /// recoverable.
+    pub async fn cancel(&self, state: &AppState, id: &str, by_user: bool) -> Result<(), Error> {
+        crate::turn::cancel(state, id).await?;
+        self.mark_cancelled(id).await;
+        if !by_user {
+            return Ok(());
         }
-    };
-    Ok(Json(value))
+        if let Some(child) = state.sessions.get(id).await {
+            let message = if child.reviewer.as_ref().is_some_and(|r| r.is_reviewer()) {
+                "Review stopped. Continue this reviewer explicitly when ready."
+            } else {
+                "Subagent stopped. Continue this subagent explicitly when ready."
+            };
+            notify_failure(state, &child, "stopped", message).await?;
+        }
+        Ok(())
+    }
+
+    async fn mark_cancelled(&self, id: &str) {
+        let mut state = self.state.lock().await;
+        if let Some(run) = state.runs.get_mut(id) {
+            run.mark_terminal();
+        }
+    }
 }
 
 fn ensure_not_subagent(caller: &SessionMeta) -> Result<(), Error> {
@@ -170,38 +306,34 @@ fn reject_reviewer_fields(ticket: &str, starting_point: &str) -> Result<(), Erro
     Ok(())
 }
 
-pub(crate) async fn prompt_child_raw(
-    state: &AppState,
-    child_id: &str,
-    text: String,
-) -> Result<(), Error> {
-    routes::prompt_session_inner(
-        State(state.clone()),
-        Path(child_id.to_string()),
-        Json(routes::PromptRequest {
+async fn prompt_child_raw(state: &AppState, child_id: &str, text: String) -> Result<(), Error> {
+    crate::turn::prompt(
+        state,
+        child_id,
+        crate::turn::PromptRequest {
             text,
             images: Vec::new(),
             files: Vec::new(),
-        }),
+        },
     )
     .await?;
     Ok(())
 }
 
-/// Every subagent turn starts a fresh submit obligation, whether it came from spawn, steer or review.
-async fn execute_subagent_prompt(
-    state: &AppState,
-    child_id: &str,
-    ladder: Vec<crate::state::ModelRung>,
-    rung_index: usize,
-    prompt: String,
-) -> Result<(), Error> {
-    crate::subagent_submit::begin_turn(state, child_id).await;
-    crate::subagent_recovery::execute_subagent_prompt(state, child_id, ladder, rung_index, prompt)
-        .await
+impl Supervisor {
+    /// Every subagent turn starts a fresh submit obligation, whether it came from spawn, steer or review.
+    async fn execute_subagent_prompt(
+        &self,
+        state: &AppState,
+        child_id: &str,
+        ladder: Vec<crate::state::ModelRung>,
+        rung_index: usize,
+        prompt: String,
+    ) -> Result<(), Error> {
+        submit::begin_turn(self, child_id).await;
+        recovery::execute_subagent_prompt(self, state, child_id, ladder, rung_index, prompt).await
+    }
 }
-pub use crate::subagent_recovery::{mark_cancelled, watch_errors};
-pub use crate::subagent_submit::watch_submits;
 
 fn ladder_or_default(
     ladder: &crate::state::FallbackLadder,
@@ -381,55 +513,60 @@ fn delegate_label(role: &str) -> &'static str {
     }
 }
 
-async fn handle_spawn(
-    state: &AppState,
-    caller: &SessionMeta,
-    input: SpawnInput,
-) -> Result<Value, Error> {
-    let batch = input
-        .batch
-        .as_deref()
-        .map(validate_batch_name)
-        .transpose()?;
-    if emberloop_core::steer::is_reviewer_role(&input.role) {
-        if input.tier.is_some() {
-            return Err(bad(REVIEWER_TIER_ERROR));
-        }
-        let child = spawn_reviewer(
-            state,
-            caller,
-            &input.role,
-            &input.ticket_path,
-            &input.starting_point,
-        )
-        .await?;
-        if let Some(batch) = &batch {
-            register_batch_member(state, caller, &child.id, batch).await?;
-        }
-        if let Err(error) = review(
-            state,
-            &child,
-            &input.ticket_path,
-            &input.starting_point,
-            &input.text,
-        )
-        .await
-        {
-            if batch.is_some() {
-                abandon_batch_member(state, caller, &child.id).await;
+impl Supervisor {
+    async fn spawn(
+        &self,
+        state: &AppState,
+        caller: &SessionMeta,
+        input: SpawnInput,
+    ) -> Result<Value, Error> {
+        let batch = input
+            .batch
+            .as_deref()
+            .map(validate_batch_name)
+            .transpose()?;
+        if emberloop_core::steer::is_reviewer_role(&input.role) {
+            if input.tier.is_some() {
+                return Err(bad(REVIEWER_TIER_ERROR));
             }
-            return Err(error);
+            let child = spawn_reviewer(
+                state,
+                caller,
+                &input.role,
+                &input.ticket_path,
+                &input.starting_point,
+            )
+            .await?;
+            if let Some(batch) = &batch {
+                register_batch_member(state, caller, &child.id, batch).await?;
+            }
+            if let Err(error) = self
+                .review(
+                    state,
+                    &child,
+                    &input.ticket_path,
+                    &input.starting_point,
+                    &input.text,
+                )
+                .await
+            {
+                if batch.is_some() {
+                    abandon_batch_member(state, caller, &child.id).await;
+                }
+                return Err(error);
+            }
+            return Ok(json!({ "id": child.id, "role": input.role }));
         }
-        return Ok(json!({ "id": child.id, "role": input.role }));
+        if matches!(input.role.as_str(), "worker" | "scout" | GOLDFISH) {
+            let role = input.role.clone();
+            let (child, tier) =
+                spawn_delegate(self, state, caller, input, batch.as_deref()).await?;
+            return Ok(json!({ "id": child.id, "role": role, "tier": tier }));
+        }
+        Err(bad(
+            "role must be spec, standards, worker, scout, or goldfish",
+        ))
     }
-    if matches!(input.role.as_str(), "worker" | "scout" | GOLDFISH) {
-        let role = input.role.clone();
-        let (child, tier) = spawn_delegate(state, caller, input, batch.as_deref()).await?;
-        return Ok(json!({ "id": child.id, "role": role, "tier": tier }));
-    }
-    Err(bad(
-        "role must be spec, standards, worker, scout, or goldfish",
-    ))
 }
 
 fn validate_batch_name(raw: &str) -> Result<String, Error> {
@@ -471,29 +608,32 @@ async fn abandon_batch_member(state: &AppState, parent: &SessionMeta, child_id: 
     }
 }
 
-async fn handle_steer(
-    state: &AppState,
-    caller: &SessionMeta,
-    input: SteerInput,
-) -> Result<Value, Error> {
-    let child = child_of(state, &caller.id, &input.id).await?;
-    routes::ensure_not_one_shot(&child)?;
-    let is_reviewer = child.reviewer.as_ref().is_some_and(|a| a.is_reviewer());
-    if is_reviewer {
-        if input.tier.is_some() {
-            return Err(bad(REVIEWER_TIER_ERROR));
+impl Supervisor {
+    async fn steer(
+        &self,
+        state: &AppState,
+        caller: &SessionMeta,
+        input: SteerInput,
+    ) -> Result<Value, Error> {
+        let child = child_of(state, &caller.id, &input.id).await?;
+        ensure_not_one_shot(&child)?;
+        let is_reviewer = child.reviewer.as_ref().is_some_and(|a| a.is_reviewer());
+        if is_reviewer {
+            if input.tier.is_some() {
+                return Err(bad(REVIEWER_TIER_ERROR));
+            }
+            self.review(
+                state,
+                &child,
+                &input.ticket_path,
+                &input.starting_point,
+                &input.text,
+            )
+            .await?;
+            return Ok(json!({ "id": input.id }));
         }
-        review(
-            state,
-            &child,
-            &input.ticket_path,
-            &input.starting_point,
-            &input.text,
-        )
-        .await?;
-        return Ok(json!({ "id": input.id }));
+        steer_delegate(self, state, &child, input).await
     }
-    steer_delegate(state, &child, input).await
 }
 
 async fn handle_result(state: &AppState, caller: &SessionMeta, id: String) -> Result<Value, Error> {
@@ -598,6 +738,7 @@ async fn spawn_reviewer(
 }
 
 async fn spawn_delegate(
+    supervisor: &Supervisor,
     state: &AppState,
     parent: &SessionMeta,
     input: SpawnInput,
@@ -654,12 +795,14 @@ async fn spawn_delegate(
     if let Some(batch) = batch {
         if let Err(error) = register_batch_member(state, parent, &child.id, batch).await {
             let _ = state.sessions.delete(&child.id).await;
-            crate::subagent_recovery::remove_run(state, &child.id).await;
-            crate::subagent_submit::forget(state, &child.id).await;
+            supervisor.forget(&child.id).await;
             return Err(error);
         }
     }
-    if let Err(error) = execute_subagent_prompt(state, &child.id, ladder, 0, input.text).await {
+    if let Err(error) = supervisor
+        .execute_subagent_prompt(state, &child.id, ladder, 0, input.text)
+        .await
+    {
         if batch.is_some() {
             abandon_batch_member(state, parent, &child.id).await;
         }
@@ -708,6 +851,7 @@ async fn checked_persona(
 }
 
 async fn steer_delegate(
+    supervisor: &Supervisor,
     state: &AppState,
     child: &SessionMeta,
     input: SteerInput,
@@ -761,7 +905,9 @@ async fn steer_delegate(
             let idx = rung_index_for_meta(&ladder, child);
             (None, child.clone(), ladder, idx)
         };
-    execute_subagent_prompt(state, &active_meta.id, ladder, rung_index, input.text).await?;
+    supervisor
+        .execute_subagent_prompt(state, &active_meta.id, ladder, rung_index, input.text)
+        .await?;
     Ok(match switched_tier {
         Some(tier) => json!({ "id": child.id, "tier": tier }),
         None => json!({ "id": child.id }),
@@ -800,87 +946,94 @@ async fn validate_assignment(
     Ok(())
 }
 
-async fn review(
-    state: &AppState,
-    child: &SessionMeta,
-    ticket: &str,
-    starting_point: &str,
-    text: &str,
-) -> Result<(), Error> {
-    validate_assignment(state, child, ticket, starting_point).await?;
-    let mut meta = state
-        .sessions
-        .get(&child.id)
-        .await
-        .ok_or(bad("Reviewer disappeared"))?;
-    let assignment = meta.reviewer.as_mut().ok_or(bad("Not a reviewer"))?;
-    if state.steers.queue(&child.id).is_turn_active()
-        && (assignment.ticket_path != ticket || assignment.starting_point != starting_point)
-    {
-        return Err((
-            StatusCode::CONFLICT,
-            "Wait for this review before changing its ticket or starting point".into(),
-        ));
-    }
-    assignment.ticket_path = ticket.into();
-    assignment.starting_point = starting_point.into();
-    state.sessions.save(&meta).await.map_err(internal)?;
-    let prompt = format!(
+impl Supervisor {
+    async fn review(
+        &self,
+        state: &AppState,
+        child: &SessionMeta,
+        ticket: &str,
+        starting_point: &str,
+        text: &str,
+    ) -> Result<(), Error> {
+        validate_assignment(state, child, ticket, starting_point).await?;
+        let mut meta = state
+            .sessions
+            .get(&child.id)
+            .await
+            .ok_or(bad("Reviewer disappeared"))?;
+        let assignment = meta.reviewer.as_mut().ok_or(bad("Not a reviewer"))?;
+        if state.steers.queue(&child.id).is_turn_active()
+            && (assignment.ticket_path != ticket || assignment.starting_point != starting_point)
+        {
+            return Err((
+                StatusCode::CONFLICT,
+                "Wait for this review before changing its ticket or starting point".into(),
+            ));
+        }
+        assignment.ticket_path = ticket.into();
+        assignment.starting_point = starting_point.into();
+        state.sessions.save(&meta).await.map_err(internal)?;
+        let prompt = format!(
         "Review ticket: {ticket}\nImplementation starting point: {starting_point}\nInclude committed and uncommitted changes, including untracked files. The parent pauses edits during review.\n{text}\nSubmit your separate report with submit when finished. Keep this Session for follow-up reviews."
     );
-    let ladder = {
-        let settings = state.settings.read().await;
-        let assignment = meta.reviewer.as_ref().ok_or(bad("Not a reviewer"))?;
-        ladder_for_assignment(&settings, assignment)
-    };
-    let rung_index = rung_index_for_meta(&ladder, &meta);
-    execute_subagent_prompt(state, &meta.id, ladder, rung_index, prompt).await
+        let ladder = {
+            let settings = state.settings.read().await;
+            let assignment = meta.reviewer.as_ref().ok_or(bad("Not a reviewer"))?;
+            ladder_for_assignment(&settings, assignment)
+        };
+        let rung_index = rung_index_for_meta(&ladder, &meta);
+        self.execute_subagent_prompt(state, &meta.id, ladder, rung_index, prompt)
+            .await
+    }
 }
 
-async fn submit(
-    state: &AppState,
-    child: &SessionMeta,
-    status: String,
-    report: String,
-    summary: String,
-) -> Result<Value, Error> {
-    let assignment = child
-        .reviewer
-        .as_ref()
-        .ok_or(bad("Only subagent Sessions can submit"))?;
-    let status = status.trim();
-    if !matches!(status, "done" | "blocked") {
-        return Err(bad("status must be done or blocked"));
-    }
-    for (name, text, limit) in [("report", &report, 12000), ("summary", &summary, 1000)] {
-        let count = text.chars().count();
-        if count > limit {
-            return Err(bad(format!(
-                "{name} is {count} characters; shorten it to {limit} characters or less"
-            )));
+impl Supervisor {
+    async fn submit(
+        &self,
+        state: &AppState,
+        child: &SessionMeta,
+        status: String,
+        report: String,
+        summary: String,
+    ) -> Result<Value, Error> {
+        let assignment = child
+            .reviewer
+            .as_ref()
+            .ok_or(bad("Only subagent Sessions can submit"))?;
+        let status = status.trim();
+        if !matches!(status, "done" | "blocked") {
+            return Err(bad("status must be done or blocked"));
         }
+        for (name, text, limit) in [("report", &report, 12000), ("summary", &summary, 1000)] {
+            let count = text.chars().count();
+            if count > limit {
+                return Err(bad(format!(
+                    "{name} is {count} characters; shorten it to {limit} characters or less"
+                )));
+            }
+        }
+        let entry = deliver(
+            state,
+            &assignment.parent_id,
+            SubagentReport {
+                session_id: child.id.clone(),
+                role: assignment.role.clone(),
+                ticket_path: assignment.ticket_path.clone(),
+                status: status.into(),
+                report,
+                summary: summary.split_whitespace().collect::<Vec<_>>().join(" "),
+            },
+        )
+        .await?;
+        submit::record_submit(self, &child.id).await;
+        if entry.state == SteerState::Held {
+            return Ok(json!({ "id": entry.id, "status": status, "heldInBatch": entry.batch }));
+        }
+        Ok(json!({ "id": entry.id, "status": status }))
     }
-    let entry = deliver(
-        state,
-        &assignment.parent_id,
-        SubagentReport {
-            session_id: child.id.clone(),
-            role: assignment.role.clone(),
-            ticket_path: assignment.ticket_path.clone(),
-            status: status.into(),
-            report,
-            summary: summary.split_whitespace().collect::<Vec<_>>().join(" "),
-        },
-    )
-    .await?;
-    crate::subagent_submit::record_submit(state, &child.id).await;
-    if entry.state == SteerState::Held {
-        return Ok(json!({ "id": entry.id, "status": status, "heldInBatch": entry.batch }));
-    }
-    Ok(json!({ "id": entry.id, "status": status }))
 }
 
-pub async fn notify_failure(
+async fn notify_failure(
     state: &AppState,
     child: &SessionMeta,
     status: &str,
@@ -922,7 +1075,7 @@ pub async fn notify_failure(
     Ok(())
 }
 
-pub(crate) async fn deliver(
+async fn deliver(
     state: &AppState,
     parent: &str,
     report: SubagentReport,
@@ -985,7 +1138,7 @@ async fn wake_parent(state: &AppState, id: &str) -> Result<(), String> {
         return Ok(());
     }
     state.driver.connect(id).await?;
-    let waker = routes::DriverWaker {
+    let waker = crate::driver::DriverWaker {
         driver: state.driver.as_ref(),
         session_id: id,
     };
@@ -994,32 +1147,41 @@ async fn wake_parent(state: &AppState, id: &str) -> Result<(), String> {
         .map(|_| ())
 }
 
-/// Restore queued report delivery and rebuild missing feed events after a crash,
-/// without automatically retrying interrupted reviewer work.
-pub async fn recover(state: &AppState) -> Result<(), Error> {
-    let sessions = state.sessions.list(None).await;
-    let mut parents: std::collections::HashSet<String> =
-        sessions.iter().map(|meta| meta.id.clone()).collect();
-    parents.extend(
-        sessions
-            .into_iter()
-            .filter_map(|meta| meta.reviewer.map(|assignment| assignment.parent_id)),
-    );
-    for parent in parents {
-        if state.sessions.get(&parent).await.is_some() {
-            if let Err(error) = recover_parent(state, &parent).await {
-                tracing::warn!(parent = %parent, error = ?error, "startup reconciliation failed for a Session");
+impl Supervisor {
+    /// Restore queued report delivery and rebuild missing feed events after a crash,
+    /// without automatically retrying interrupted reviewer work.
+    pub async fn recover(&self, state: &AppState) -> Result<(), Error> {
+        let sessions = state.sessions.list(None).await;
+        let mut parents: std::collections::HashSet<String> =
+            sessions.iter().map(|meta| meta.id.clone()).collect();
+        parents.extend(
+            sessions
+                .into_iter()
+                .filter_map(|meta| meta.reviewer.map(|assignment| assignment.parent_id)),
+        );
+        for parent in parents {
+            if let Some(meta) = state.sessions.get(&parent).await {
+                if meta.state == store::SessionState::Archived {
+                    continue;
+                }
+                if let Err(error) = recover_parent(state, &parent).await {
+                    tracing::warn!(parent = %parent, error = ?error, "startup reconciliation failed for a Session");
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 async fn recover_parent(state: &AppState, parent: &str) -> Result<(), Error> {
     let queue = state.steers.queue(parent);
     let released = queue.reconcile_on_startup().await;
     let entries = queue.entries().await;
-    if released.is_empty() && !entries.iter().any(|entry| entry.report.is_some()) {
+    if released.is_empty()
+        && !entries
+            .iter()
+            .any(|entry| entry.report.is_some() && entry.state == SteerState::Pending)
+    {
         return Ok(());
     }
     let log = state.get_event_log(parent).await.map_err(internal)?;
@@ -1029,7 +1191,7 @@ async fn recover_parent(state: &AppState, parent: &str) -> Result<(), Error> {
         .map_err(internal)?;
     for entry in entries {
         if entry.report.is_some()
-            && entry.state != SteerState::Held
+            && entry.state == SteerState::Pending
             && !events.iter().any(|event| event.data["id"] == entry.id)
         {
             publish_report(state, parent, &entry).await?;
@@ -1043,76 +1205,96 @@ async fn recover_parent(state: &AppState, parent: &str) -> Result<(), Error> {
     Ok(())
 }
 
-pub async fn validate_defaults(
-    state: &AppState,
-    settings: &crate::state::Settings,
-) -> Result<(), Error> {
-    let entries = state.models.entries().await;
-    let current = state.settings.read().await.clone();
-    for (ladder, previous, optional) in [
-        (&settings.spec_reviewer, &current.spec_reviewer, false),
-        (
-            &settings.standards_reviewer,
-            &current.standards_reviewer,
-            false,
-        ),
-        (
-            &settings.subagent_tiers.smol,
-            &current.subagent_tiers.smol,
-            false,
-        ),
-        (
-            &settings.subagent_tiers.mid,
-            &current.subagent_tiers.mid,
-            false,
-        ),
-        (
-            &settings.subagent_tiers.top,
-            &current.subagent_tiers.top,
-            false,
-        ),
-        (
-            &settings.goldfish_tiers.smol,
-            &current.goldfish_tiers.smol,
-            true,
-        ),
-        (
-            &settings.goldfish_tiers.mid,
-            &current.goldfish_tiers.mid,
-            true,
-        ),
-        (
-            &settings.goldfish_tiers.top,
-            &current.goldfish_tiers.top,
-            true,
-        ),
-    ] {
-        if ladder.is_empty() {
-            if optional {
+impl Supervisor {
+    pub async fn validate_defaults(
+        &self,
+        state: &AppState,
+        settings: &crate::state::Settings,
+    ) -> Result<(), Error> {
+        let entries = state.models.entries().await;
+        let current = state.settings.read().await.clone();
+        for (ladder, previous, optional) in [
+            (&settings.spec_reviewer, &current.spec_reviewer, false),
+            (
+                &settings.standards_reviewer,
+                &current.standards_reviewer,
+                false,
+            ),
+            (
+                &settings.subagent_tiers.smol,
+                &current.subagent_tiers.smol,
+                false,
+            ),
+            (
+                &settings.subagent_tiers.mid,
+                &current.subagent_tiers.mid,
+                false,
+            ),
+            (
+                &settings.subagent_tiers.top,
+                &current.subagent_tiers.top,
+                false,
+            ),
+            (
+                &settings.goldfish_tiers.smol,
+                &current.goldfish_tiers.smol,
+                true,
+            ),
+            (
+                &settings.goldfish_tiers.mid,
+                &current.goldfish_tiers.mid,
+                true,
+            ),
+            (
+                &settings.goldfish_tiers.top,
+                &current.goldfish_tiers.top,
+                true,
+            ),
+        ] {
+            if ladder.is_empty() {
+                if optional {
+                    continue;
+                }
+                return Err(bad("Fallback ladder must include at least one model"));
+            }
+            if ladder == previous {
                 continue;
             }
-            return Err(bad("Fallback ladder must include at least one model"));
-        }
-        if ladder == previous {
-            continue;
-        }
-        for rung in ladder.rungs() {
-            if previous.rungs().contains(rung) {
-                continue;
-            }
-            let entry = entries
-                .iter()
-                .find(|entry| entry.id == rung.model)
-                .ok_or_else(|| bad(format!("Unknown subagent model: {}", rung.model)))?;
-            if let Some(effort) = &rung.reasoning_effort {
-                if !entry.efforts.contains(effort) {
-                    return Err(bad(format!(
-                        "{} does not support reasoning effort {effort}",
-                        rung.model
-                    )));
+            for rung in ladder.rungs() {
+                if previous.rungs().contains(rung) {
+                    continue;
+                }
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.id == rung.model)
+                    .ok_or_else(|| bad(format!("Unknown subagent model: {}", rung.model)))?;
+                if let Some(effort) = &rung.reasoning_effort {
+                    if !entry.efforts.contains(effort) {
+                        return Err(bad(format!(
+                            "{} does not support reasoning effort {effort}",
+                            rung.model
+                        )));
+                    }
                 }
             }
         }
+        Ok(())
     }
-    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Supervisor, DEFAULT_RETRY_BACKOFFS};
+
+    #[test]
+    fn the_default_retry_backoffs_are_two_and_five_seconds() {
+        assert_eq!(
+            DEFAULT_RETRY_BACKOFFS,
+            [
+                std::time::Duration::from_secs(2),
+                std::time::Duration::from_secs(5),
+            ]
+        );
+        assert_eq!(Supervisor::new().retry_backoffs, DEFAULT_RETRY_BACKOFFS);
+    }
 }

@@ -229,7 +229,6 @@ fn render_content(context: usize, hits: &[FileHits]) -> String {
     out
 }
 
-/// Merges per-match context windows into disjoint 1-based line ranges.
 fn ranges(matches: &[usize], context: usize, line_count: usize) -> Vec<(usize, usize)> {
     let mut merged: Vec<(usize, usize)> = Vec::new();
     for &line in matches {

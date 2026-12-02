@@ -33,8 +33,6 @@
 
   type Entry = { at: number; file: string; lines: { kind: 'same' | 'add' | 'del'; text: string }[] | null };
 
-  // A backup holds the SKILL.md text before one change. It diffs against the text that followed:
-  // the newest backup against the current file, each older one against the backup just after it.
   function entries(list: SkillHistory, current: Detail): Entry[] {
     const main = list.backups.filter((backup) => backup.file === 'SKILL.md');
     let index = 0;

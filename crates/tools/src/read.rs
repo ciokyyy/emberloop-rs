@@ -130,7 +130,6 @@ pub fn run(toolbox: &Toolbox, args: &Value) -> ToolResult<String> {
     };
     let rendered = render_file(toolbox, &path, &path, None, args.offset, limit, args.plain)?;
     skillstore::log_view(toolbox, &path_arg);
-    // No spill: read answers with its own lines, and `:raw` is how a model asks for all of them.
     Ok(rendered)
 }
 
@@ -218,8 +217,6 @@ const SKILL_PAGE_BYTES: usize = 16 * 1024;
 fn skill_page(text: &str, offset: usize) -> usize {
     let mut bytes = 0;
     let mut lines = 0;
-    // shortcut: one line over the budget still pages alone, `upgrade` if a model ever ships such a
-    // skill and the harness cuts it.
     for line in text.lines().skip(offset.saturating_sub(1)) {
         bytes += line.len() + 1;
         if bytes > SKILL_PAGE_BYTES && lines > 0 {
@@ -270,7 +267,6 @@ fn render_file(
     let lines = lines_of(&text);
     let (start, end) = window(&lines, offset, limit);
     if plain {
-        // No tag header, so the unnumbered view must not authorize an anchored `edit`.
         return Ok(render_plain(&lines, &text, start, end));
     }
     let hash = content_hash(&bytes);

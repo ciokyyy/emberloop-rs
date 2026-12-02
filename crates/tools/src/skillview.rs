@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::Value;
+use utoipa::ToSchema;
 
 use crate::skills::{self, Skill, PROJECT_SKILLS};
 use crate::skillstore::{SUPPORT_DIRS, USAGE_LOG};
@@ -16,7 +17,8 @@ const HISTORY_LIMIT: usize = 50;
 /// Support files above this size are listed without their text.
 const FILE_BYTES: u64 = 64 * 1024;
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = SkillSummary)]
 pub struct Summary {
     pub name: String,
     pub description: String,
@@ -27,14 +29,16 @@ pub struct Summary {
     pub path: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = SkillFile)]
 pub struct SupportFile {
     pub path: String,
     /// `None` when the file is too large or not UTF-8 text.
     pub text: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = SkillDetail)]
 pub struct Detail {
     #[serde(flatten)]
     pub summary: Summary,
@@ -43,7 +47,8 @@ pub struct Detail {
     pub files: Vec<SupportFile>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = SkillBackup)]
 pub struct Backup {
     pub at: u64,
     pub file: String,
@@ -51,11 +56,22 @@ pub struct Backup {
     pub text: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = SkillUsageLine)]
+pub struct SkillUsageLine {
+    pub time: u64,
+    pub name: String,
+    pub op: String,
+    pub result: String,
+}
+
+#[derive(Serialize, ToSchema)]
+#[schema(as = SkillHistory)]
 pub struct History {
     /// Newest first.
     pub backups: Vec<Backup>,
     /// `.usage.jsonl` lines for this skill, newest last.
+    #[schema(value_type = Vec<SkillUsageLine>)]
     pub usage: Vec<Value>,
 }
 

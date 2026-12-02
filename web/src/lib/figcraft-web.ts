@@ -35,7 +35,6 @@ export async function startFigcraft(projectId: string): Promise<void> {
     canvas.addEventListener('figcraft:failed', () => reject(new Error('FigCraft editor failed to start')), { once: true });
     upstream.default({ module_or_path: '/figcraft/figcraft-web-bbb0936dcda06852_bg.wasm' }).catch(reject);
   });
-  // Opening the project is already consent; URL invites instead open a confirmation dialog.
   await window.figcraft.execute('collab.join', { link: liveInvite(design.joinLink, url.origin) });
 }
 

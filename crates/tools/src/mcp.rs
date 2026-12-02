@@ -47,25 +47,33 @@ impl McpServer {
     }
 
     pub fn tools(&self) -> Vec<Tool> {
-        tool_specs()
-            .into_iter()
-            .filter_map(|spec| {
-                let name = spec.get("name")?.as_str()?.to_string();
-                // The todo tool is switched off for now; its code and tests stay.
-                // `execute` sessions reach find through tools.find, so the top-level
-                // declaration only costs schema bytes; Goldfish has no execute and keeps it.
-                if name == "todo"
-                    || !self.toolbox.tool_available(&name)
-                    || (name == "find" && self.toolbox.tool_available("execute"))
-                {
-                    return None;
-                }
-                let description = self.descriptions.get(&name).cloned().unwrap_or_default();
-                let schema: Map<String, Value> =
-                    serde_json::from_value(spec.get("inputSchema")?.clone()).ok()?;
-                Some(Tool::new(name, description, Arc::new(schema)))
+        emberloop_core::toolset::mcp()
+            .filter(|entry| self.advertises(entry))
+            .filter_map(|entry| {
+                let description = self
+                    .descriptions
+                    .get(entry.name)
+                    .cloned()
+                    .unwrap_or_default();
+                let schema = emberloop_core::toolset::schema_json(entry.name)?
+                    .as_object()?
+                    .clone();
+                Some(Tool::new(entry.name, description, Arc::new(schema)))
             })
             .collect()
+    }
+
+    fn advertises(&self, entry: &emberloop_core::toolset::Entry) -> bool {
+        if !self.toolbox.tool_available(entry.name) {
+            return false;
+        }
+        match entry.advertise {
+            emberloop_core::toolset::Advertise::Always => true,
+            emberloop_core::toolset::Advertise::Never => false,
+            emberloop_core::toolset::Advertise::WhenMissing(other) => {
+                !self.toolbox.tool_available(other)
+            }
+        }
     }
 
     pub async fn call(&self, name: &str, arguments: Option<Map<String, Value>>) -> CallToolResult {
@@ -137,7 +145,7 @@ impl McpServer {
     pub async fn serve_stdio(
         self: Arc<Self>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let service = (*self).clone().serve(rmcp::transport::stdio()).await?;
+        let service = Box::pin((*self).clone().serve(rmcp::transport::stdio())).await?;
         service.waiting().await?;
         Ok(())
     }
@@ -176,255 +184,6 @@ fn default_descriptions() -> HashMap<String, String> {
             Some((name.to_string(), prompts::default_text(id).to_string()))
         })
         .collect()
-}
-
-fn tool_specs() -> Vec<Value> {
-    let specs = json!([
-        {
-            "name": "spawn",
-            "inputSchema": {"type": "object", "properties": {
-                "role": {"type": "string", "enum": ["spec", "standards", "worker", "scout", "goldfish"]},
-                "tier": {"type": "string", "enum": ["smol", "mid", "top"]},
-                "ticketPath": {"type": "string"}, "startingPoint": {"type": "string"},
-                "text": {"type": "string"}, "title": {"type": "string"}, "persona": {"type": "string"},
-                "batch": {"type": "string"}
-            }, "required": ["role"]}
-        },
-        {
-            "name": "steer",
-            "inputSchema": {"type": "object", "properties": {
-                "id": {"type": "string"}, "text": {"type": "string"},
-                "tier": {"type": "string", "enum": ["smol", "mid", "top"]},
-                "ticketPath": {"type": "string"}, "startingPoint": {"type": "string"}
-            }, "required": ["id", "text"]}
-        },
-        {
-            "name": "stop",
-            "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
-        },
-        {
-            "name": "result",
-            "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
-        },
-        {
-            "name": "submit",
-            "inputSchema": {"type": "object", "properties": {
-                "status": {"type": "string", "enum": ["done", "blocked"]},
-                "report": {"type": "string"}, "summary": {"type": "string"}
-            }, "required": ["status"]}
-        },
-        {
-            "name": "read",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string", "description": "File, directory, http(s) URL, ctx:<handle> pointer, el://skills/<name> or el://docs/<topic>. Append :raw to a file or URL path to read it whole; without it the first 300 lines. A goldfish Session reads only the Project, the skill roots and its own Session directory."},
-                    "offset": {"type": "integer", "description": "First line, 1-based."},
-                    "limit": {"type": "integer", "description": "Maximum lines."},
-                    "plain": {"type": "boolean", "description": "Return regular file and ctx: lines raw, with no tag header and no line numbers, and without recording them for edit anchors."}
-                },
-                "required": ["path"]
-            }
-        },
-        {
-            "name": "grep",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "pattern": {"type": "string"},
-                    "path": {"type": "string"},
-                    "glob": {"type": "string"},
-                    "case_insensitive": {"type": "boolean"},
-                    "context": {"type": "integer"},
-                    "max_results": {"type": "integer"},
-                    "output_mode": {"type": "string", "enum": ["content", "files", "count", "json"]}
-                },
-                "required": ["pattern"]
-            }
-        },
-        {
-            "name": "edit",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"input": {"type": "string"}},
-                "required": ["input"]
-            }
-        },
-        {
-            "name": "bash",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "command": {"type": "string"},
-                    "timeout": {"type": "integer", "description": "Seconds, default 120, max 600."},
-                    "background": {"type": "boolean"}
-                },
-                "required": ["command"]
-            }
-        },
-        {
-            "name": "background",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": {"type": "string", "enum": ["list", "read", "wait", "stop"]},
-                    "id": {"type": "string"},
-                    "offset": {"type": "integer"},
-                    "timeout": {"type": "integer", "description": "Seconds for wait, default 60, max 600."}
-                },
-                "required": ["action"]
-            }
-        },
-        {
-            "name": "write",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string"},
-                    "content": {"type": "string"}
-                },
-                "required": ["path", "content"]
-            }
-        },
-        {
-            "name": "find",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "query": {"type": "string"},
-                    "grep_keywords": {"type": "array", "items": {"type": "string"}},
-                    "path": {"type": "string"},
-                    "mode": {"type": "string", "enum": ["search", "outline", "architecture", "trace"]},
-                    "direction": {"type": "string", "enum": ["inbound", "outbound"]},
-                    "depth": {"type": "integer", "minimum": 1, "maximum": 5},
-                    "limit": {"type": "integer"}
-                }
-            }
-        },
-        {
-            "name": "todo",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": {
-                        "type": "string",
-                        "enum": ["read", "set", "add", "update", "remove", "clear"],
-                        "description": "read the list, set it whole, add items, update items by id, remove ids, or clear it."
-                    },
-                    "items": {
-                        "type": "array",
-                        "description": "For set and add.",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "content": {"type": "string"},
-                                "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "cancelled"]}
-                            },
-                            "required": ["content"]
-                        }
-                    },
-                    "after": {"type": "string", "description": "For add: insert after this id."},
-                    "updates": {
-                        "type": "array",
-                        "description": "For update.",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "id": {"type": "string"},
-                                "content": {"type": "string"},
-                                "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "cancelled"]}
-                            },
-                            "required": ["id"]
-                        }
-                    },
-                    "ids": {
-                        "type": "array",
-                        "description": "For remove.",
-                        "items": {"type": "string"}
-                    }
-                },
-                "required": ["action"]
-            }
-        },
-        {
-            "name": "websearch",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "query": {"type": "string"},
-                    "count": {"type": "integer"},
-                    "freshness": {"type": "string", "enum": ["day", "week", "month", "year"]},
-                    "domains": {"type": "array", "items": {"type": "string"}},
-                    "provider": {"type": "string", "enum": ["auto", "brave", "exa", "deepseek"]},
-                    "fresh": {"type": "boolean"}
-                },
-                "required": ["query"]
-            }
-        },
-        {
-            "name": "ctx_search",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "queries": {"type": "array", "items": {"type": "string"}, "description": "One or more search strings."},
-                    "source": {"type": "string", "description": "Optional ctx: handle to scope the search to one stored output."},
-                    "limit": {"type": "integer", "description": "Matches per query (default 3)."}
-                },
-                "required": ["queries"]
-            }
-        },
-        {
-            "name": "skill_search",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "query": {"type": "string", "description": "One or more words to rank skills by."},
-                    "limit": {"type": "integer", "description": "Matches to return (default 5, max 20)."}
-                },
-                "required": ["query"]
-            }
-        },
-        {
-            "name": "retry_call",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "id": {"type": "integer", "description": "Failed call number from [failed call #N]."},
-                    "set": {
-                        "type": "object",
-                        "description": "Top-level argument fields to overwrite (set a key to null to remove it).",
-                        "additionalProperties": true
-                    },
-                    "patches": {
-                        "type": "array",
-                        "description": "Sequential exact-once { old, new } string replacements applied across string arguments.",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "old": {"type": "string"},
-                                "new": {"type": "string"}
-                            },
-                            "required": ["old", "new"]
-                        }
-                    }
-                },
-                "required": ["id"]
-            }
-        },
-        {
-            "name": "execute",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "code": {"type": "string", "description": "The Python code to run in the persistent REPL."},
-                    "timeout": {"type": "integer", "description": "Seconds, default 120, max 600."},
-                    "background": {"type": "boolean"},
-                    "reset": {"type": "boolean", "description": "Discard the persistent REPL state first; alone it returns [repl reset]."}
-                }
-            }
-        }
-    ]);
-    serde_json::from_value(specs).unwrap_or_default()
 }
 
 const MAX_CAPTURED_BYTES: usize = 256 * 1024;

@@ -43,7 +43,6 @@
     catch { return ''; }
   }
 
-  // shortcut: text drafts only, use IndexedDB if attachment persistence is needed.
   $effect(() => {
     if (!sessionId) return;
     try {
@@ -71,15 +70,12 @@
   const clock = $derived(`${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`);
 
   const action = $derived(resolveComposerAction(working));
-  // Slash commands: a leading `/<word>` with the cursor still in that word lists skills, and a known
-  // name, typed or picked, expands to the read instruction when the draft is sent.
   let cursor = $state(0);
   let hits = $state<{ name: string; description: string }[]>([]);
   let known = $state<string[]>([]);
   let listFailed = $state(false);
   let menuIndex = $state(0);
   let request = 0;
-  // The cursor-at-start query is the whole first word while a slash leads it.
   const word = $derived(text.startsWith('/') ? slashQuery(text, 0) : null);
   const query = $derived(slashQuery(text, cursor));
   const menuOpen = $derived(query !== null && hits.length > 0);
@@ -136,8 +132,6 @@
     textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
   });
 
-  // Keep the screen awake while recording; a sleeping screen ends the capture. The browser drops the
-  // lock when the page hides, so ask again when it comes back.
   $effect(() => {
     if (!recording) return;
     let lock: WakeLockSentinel | null = null;
@@ -174,7 +168,6 @@
   function addFiles(files: Iterable<File>) {
     const split = splitAttachments(files);
     documents = [...documents, ...split.files];
-    // A text-only model takes the other files but refuses the images.
     const images = imageInput ? split.images : [];
     const result = pickImages(attachments, images);
     errors = [
@@ -214,7 +207,6 @@
     const draftText = text;
     const trimmed = expandSlash(text.trim(), known);
     const sent = [...attachments.map((item) => item.file), ...documents];
-    // Clear optimistically right away so slow uploads never leave stale text or previews behind.
     text = '';
     clearAttachments();
     errors = [];
@@ -271,7 +263,6 @@
     addFiles(Array.from(event.dataTransfer?.files ?? []));
   }
 
-  // Voice note: record, then Groq transcript goes in the draft for the user to edit and send.
   async function toggleVoice() {
     if (recording) {
       recorder?.stop();
@@ -351,7 +342,7 @@
   }
 </script>
 
-<div class="px-4 pb-4 pt-1">
+<div class="px-4 pb-4 pt-2">
   <div class="relative w-full">
     {#if menuOpen}
       <ul
@@ -389,7 +380,7 @@
     {/if}
 
     {#if attachments.length}
-      <div class="mb-2 flex flex-wrap gap-2" transition:collapse>
+      <div class="mb-2.5 flex flex-wrap gap-2.5 pt-2" transition:collapse>
         {#each attachments as item, index (item.url)}
           <div
             class="relative"

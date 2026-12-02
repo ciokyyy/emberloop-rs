@@ -400,7 +400,7 @@ async fn remote_bind_requires_the_explicit_flag() {
 }
 
 #[tokio::test]
-async fn harness_wiring_carries_a_signed_proxy_url_and_mcp_command() {
+async fn a_session_launch_carries_a_signed_proxy_url_mcp_command_and_resume_state() {
     let env = harness(None).await;
     let root = env._dir.path().join("project");
     std::fs::create_dir_all(&root).unwrap();
@@ -426,12 +426,16 @@ async fn harness_wiring_carries_a_signed_proxy_url_and_mcp_command() {
         )
         .await
         .unwrap();
-    let wiring = env
+    let mut meta = env.daemon.sessions.get(&session_id).await.unwrap();
+    meta.resume_token = Some("conv-7".to_string());
+    env.daemon.sessions.save(&meta).await.unwrap();
+    let launch = env
         .daemon
-        .harness_wiring(&session_id)
+        .session_launch(&session_id)
         .await
         .unwrap()
         .unwrap();
+    let wiring = launch.wiring();
     assert!(wiring.proxy_url.contains("/proxy/"), "{}", wiring.proxy_url);
     assert!(wiring
         .proxy_url
@@ -447,6 +451,16 @@ async fn harness_wiring_carries_a_signed_proxy_url_and_mcp_command() {
         .position(|arg| arg == "--project-tools")
         .expect("--project-tools");
     assert_eq!(command[tools + 1], "photocraft", "disabled tools stay out");
+    assert_eq!(wiring.resume_token.as_deref(), Some("conv-7"));
+    assert_eq!(
+        wiring.workdir,
+        Some(
+            env.daemon
+                .data_root
+                .session_dir(&session_id)
+                .join("agent-work")
+        )
+    );
 }
 
 const FAKE_MCP: &str = r#"
@@ -558,12 +572,12 @@ async fn pi_sessions_and_catalogue_run_on_the_pi_harness_without_an_agy_account(
     std::fs::set_permissions(&fake_pi, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let data_root = dir.path().join("data");
-    let agy_dir = data_root.join("agy-acp/1.5.0");
+    let agy_dir = data_root.join("agy-acp/1.5.2");
     std::fs::create_dir_all(&agy_dir).unwrap();
     let fake_agy = agy_dir.join("agy_acp_server.par");
     std::fs::write(&fake_agy, "#!/bin/sh\nexit 1\n").unwrap();
     std::fs::set_permissions(&fake_agy, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let bin_dir = data_root.join("pi/v0.12.16");
+    let bin_dir = data_root.join("pi/v0.12.40");
     std::fs::create_dir_all(&bin_dir).unwrap();
     std::fs::copy(&fake_pi, bin_dir.join("pi")).unwrap();
     let config = Config {
@@ -680,7 +694,7 @@ async fn planned_update_resumes_active_agents_and_reviewers_but_not_idle_reviewe
     meta.model = "opencode-go/glm-5".into();
     env.daemon.sessions.save(&meta).await.unwrap();
     let config = env.daemon.config().clone();
-    let bin_dir = config.data_root.join("pi/v0.12.16");
+    let bin_dir = config.data_root.join("pi/v0.12.40");
     std::fs::create_dir_all(&bin_dir).unwrap();
     let binary = bin_dir.join("pi");
     std::fs::write(

@@ -192,7 +192,6 @@ mod tests {
         write(&base.join("home/.agents/secret.txt"), "parent");
         write(&base.join("unrelated/secret.txt"), "unrelated");
         let jail = ProjectJail::new(&project).unwrap().with_extra_root(&global);
-        // Skill links are listed per call, so a link made after the jail was built still resolves.
         symlink(base.join("elsewhere/bar"), global.join("bar")).unwrap();
         symlink(base.join("unrelated"), project.join("link")).unwrap();
         symlink(base.join("unrelated"), global.join("foo/escape")).unwrap();
@@ -266,7 +265,6 @@ mod tests {
             jail.resolve_writable("../outside/new/notes.txt").unwrap(),
             base.join("outside/new/notes.txt")
         );
-        // A symlink still resolves to its target, outside the root included.
         symlink(&outside, project.join("link.txt")).unwrap();
         assert_eq!(
             jail.resolve_any(&text(&project.join("link.txt"))).unwrap(),
@@ -291,7 +289,6 @@ mod tests {
             jail.resolve_writable("~/new/dir/x.txt").unwrap(),
             base.join("home/new/dir/x.txt")
         );
-        // `~user` is a literal file name, not a home lookup.
         assert!(jail.resolve_any("~nobody/notes.txt").is_err());
     }
 
@@ -339,7 +336,6 @@ mod tests {
                 bad.display()
             );
         }
-        // A relative path out of the own session is judged by its target, not its spelling.
         assert!(jail
             .resolve_goldfish("../parent/events.jsonl", &session)
             .is_err());

@@ -46,8 +46,6 @@ impl AgyHarness {
                 .thought_level
                 .clone()
                 .filter(|level| !level.is_empty()),
-            // The agy server lists Claude and GPT-OSS only to allowlisted
-            // clients, so the harness announces itself as `zed`.
             client_name: "zed",
             label: "agy",
             forward_thoughts: true,
@@ -214,7 +212,6 @@ impl Harness for AgyHarness {
                 temp_dir.keep()
             }
         };
-        // agy session/new can stall on slow Google calls; one retry beats a dropped first prompt.
         let session = match start(self.launch(&wiring, cwd.clone()), session_id).await {
             Err(HarnessError::Protocol(m)) if m.contains("did not create session") => {
                 start(self.launch(&wiring, cwd), session_id).await?
@@ -251,7 +248,6 @@ fn session_meta() -> serde_json::Map<String, serde_json::Value> {
         serde_json::json!({
             "enabledTools": [],
             "eagerMcpServers": ["el"],
-            // agy has no boolean off toggle (types.py validates 0 < x <= i32::MAX); max out to keep outputs inline.
             "mcpMaxOutputBytes": i32::MAX
         }),
     );

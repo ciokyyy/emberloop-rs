@@ -1,5 +1,6 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 pub mod attachments;
+pub mod build;
 pub mod design;
 pub mod driver;
 pub mod files;
@@ -15,10 +16,9 @@ pub mod skills;
 pub mod sse;
 pub mod state;
 pub mod status;
-mod subagent_recovery;
-mod subagent_submit;
-pub mod subagents;
+pub mod supervision;
 pub mod transcribe;
+mod turn;
 pub mod usage;
 
 pub use driver::{NoopDriver, SessionDriver};

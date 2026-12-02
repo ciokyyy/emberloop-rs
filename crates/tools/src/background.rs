@@ -77,8 +77,6 @@ impl BackgroundManager {
         }
     }
 
-    // Real waits: a short one so a quick command's first line lands in the
-    // reply, and a 100 ms poll of a pid outside our process tree.
     pub async fn spawn(&self, command: &str, prelude: &str) -> ToolResult<String> {
         self.spawn_with(None, |log, exit| {
             let tmp = shell_quote(&exit_tmp_path(exit));
@@ -142,7 +140,6 @@ impl BackgroundManager {
                 notice_emitted: false,
             },
         );
-        // Give a short command the chance to write its first line before replying.
         tokio::time::sleep(FIRST_OUTPUT_WAIT).await;
         let first = read_log(&log, 0)?;
         Ok(format!(
@@ -863,10 +860,8 @@ fn collect_notices_emits_once_and_skips_unwatched_stale_jobs() {
     .unwrap();
     fs::write(dir.path().join("bg_stale.log"), "").unwrap();
 
-    // Unwatched dead/reaped job never fires spuriously.
     assert!(collect_notices(dir.path()).is_empty());
 
-    // Watched job whose PID already vanished (e.g. reaped by PID 1) emits once.
     let watched: HashSet<String> = ["bg_stale".to_string()].into_iter().collect();
     let notices = collect_notices_for(dir.path(), &watched);
     assert_eq!(notices.len(), 1);

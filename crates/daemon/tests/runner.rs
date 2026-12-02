@@ -10,6 +10,7 @@ use emberloop_core::events::{EventBus, EventKind};
 use emberloop_core::steer::{SteerKind, SteerQueues};
 use emberloop_daemon::idle::{ManualClock, DEFAULT_IDLE_TIMEOUT};
 use emberloop_daemon::runner::SessionRunner;
+use emberloop_daemon::{LaunchParams, SessionLaunch};
 use futures::stream;
 use harness::{
     EventStream, Harness, HarnessError, HarnessEvent, HarnessSession, HarnessWiring, PromptImage,
@@ -22,7 +23,6 @@ use tempfile::tempdir;
 #[derive(Default)]
 struct FakeHarness {
     wirings: Arc<Mutex<Vec<HarnessWiring>>>,
-    /// What the fake reports for `resumed()`.
     resumes: bool,
     sent: Arc<Mutex<Vec<String>>>,
     woken: Arc<Mutex<Vec<String>>>,
@@ -144,6 +144,9 @@ impl HarnessSession for FakeSession {
 struct HarnessFixture {
     clock: Arc<ManualClock>,
     sessions: SessionsStore,
+    projects: ProjectsStore,
+    settings: Arc<tokio::sync::RwLock<api::state::Settings>>,
+    proxy_token: String,
     runner: Arc<SessionRunner>,
     fake: Arc<FakeHarness>,
     events: Arc<EventBus>,
@@ -210,6 +213,7 @@ async fn runner_with_stream(
         sources,
     ));
     models.refresh().await.unwrap();
+    let settings = Arc::new(tokio::sync::RwLock::new(api::state::Settings::default()));
     let proxy = ProxyState::new(
         ProxyConfig::new(b"test-secret"),
         sessions.clone(),
@@ -219,8 +223,9 @@ async fn runner_with_stream(
         models,
         Arc::clone(&events),
         steers.clone(),
-        Arc::new(tokio::sync::RwLock::new(api::state::Settings::default())),
+        Arc::clone(&settings),
     );
+    let proxy_token = proxy.token_for("ses_1");
     let fake = Arc::new(FakeHarness {
         resumes,
         events: Arc::new(Mutex::new(events_stream)),
@@ -233,7 +238,7 @@ async fn runner_with_stream(
         SessionRunner::new(
             fake.clone(),
             sessions.clone(),
-            projects,
+            projects.clone(),
             data_root.clone(),
             Arc::clone(&events),
             steers.clone(),
@@ -241,16 +246,20 @@ async fn runner_with_stream(
             "http://127.0.0.1:1".to_string(),
             logs,
             None,
-            Arc::new(tokio::sync::RwLock::new(api::state::Settings::default())),
+            Arc::clone(&settings),
         )
         .with_global_skills(dir.path().join("global-skills"))
         .with_prompts(prompts)
         .with_clock(clock.clone())
-        .with_idle_timeout(DEFAULT_IDLE_TIMEOUT),
+        .with_idle_timeout(DEFAULT_IDLE_TIMEOUT)
+        .with_cancel_grace(std::time::Duration::from_millis(100)),
     );
     HarnessFixture {
         clock,
         sessions,
+        projects,
+        settings,
+        proxy_token,
         runner,
         fake,
         events,
@@ -266,6 +275,49 @@ async fn prompt_once(fixture: &HarnessFixture) {
         .prompt("ses_1", "hi", Vec::<PromptImageDto>::new())
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn the_runner_and_a_standalone_launch_agree_on_every_wiring_field() {
+    let fixture = runner_with(Vec::new()).await;
+    // The runner reads the meta before spawning, so read it before the prompt too.
+    let meta = fixture.sessions.get("ses_1").await.unwrap();
+    prompt_once(&fixture).await;
+    let recorded = fixture.fake.wirings.lock().unwrap()[0].clone();
+    let project = fixture.projects.get("proj_1").await.unwrap();
+    let global_skills = fixture._dir.path().join("global-skills");
+    let standalone = SessionLaunch::build(LaunchParams {
+        data_root: &fixture.data_root,
+        project: &project,
+        meta: &meta,
+        // This fixture runs without a model catalogue, so the runner defaults to on.
+        image_input: true,
+        ctx_spill_enabled: fixture.settings.read().await.ctx_spill_enabled,
+        config_root: None,
+        global_skills: Some(&global_skills),
+        base_url: "http://127.0.0.1:1",
+        proxy_token: &fixture.proxy_token,
+    })
+    .wiring();
+    // Destructured without `..` so a new HarnessWiring field fails to compile here.
+    let HarnessWiring {
+        proxy_url,
+        mcp_url,
+        mcp_command,
+        env,
+        resume_token,
+        workdir,
+        model,
+        thought_level,
+    } = standalone;
+    assert_eq!(proxy_url, recorded.proxy_url);
+    assert_eq!(mcp_url, recorded.mcp_url);
+    assert_eq!(mcp_command, recorded.mcp_command);
+    assert_eq!(env, recorded.env);
+    assert_eq!(model, recorded.model);
+    assert_eq!(thought_level, recorded.thought_level);
+    assert_eq!(resume_token, recorded.resume_token);
+    assert_eq!(workdir, recorded.workdir);
 }
 
 fn write_skill(global: &std::path::Path, name: &str) {
@@ -646,6 +698,39 @@ async fn cancel_and_connect_reach_the_harness() {
     fixture.runner.cancel("ses_1").await.unwrap();
     assert_eq!(*fixture.fake.cancelled.lock().unwrap(), 1);
     assert!(fixture.fake.sent.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_cancel_the_harness_ignores_still_ends_the_turn_and_drops_the_harness() {
+    let fixture = runner_with_stream(Vec::new(), false, Vec::new(), true).await;
+    prompt_once(&fixture).await;
+    let queue = fixture.steers.queue("ses_1");
+    assert!(queue.is_turn_active());
+
+    fixture.runner.cancel("ses_1").await.unwrap();
+
+    assert_eq!(*fixture.fake.cancelled.lock().unwrap(), 1);
+    assert!(
+        !queue.is_turn_active(),
+        "a stuck turn must not block a model change"
+    );
+    assert_eq!(*fixture.fake.closed.lock().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn a_cancel_the_harness_answers_leaves_it_running() {
+    let fixture = runner_with(vec![HarnessEvent::TurnFinished {
+        stop_reason: Some("cancelled".into()),
+        usage: None,
+    }])
+    .await;
+    prompt_once(&fixture).await;
+    let queue = fixture.steers.queue("ses_1");
+    until(|| !queue.is_turn_active()).await;
+
+    fixture.runner.cancel("ses_1").await.unwrap();
+
+    assert_eq!(*fixture.fake.closed.lock().unwrap(), 0);
 }
 
 #[tokio::test]

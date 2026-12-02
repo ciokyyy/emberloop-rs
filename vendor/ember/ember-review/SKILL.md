@@ -28,9 +28,13 @@ Spawn both in the same turn: `spawn role=spec` and `spawn role=standards`, each 
 - the diff commands: `git diff <startingPoint>` (covers staged and unstaged) and `git ls-files --others --exclude-standard` for new files. When the tree already carries uncommitted work, `git diff <startingPoint>` shows all of it, so never send that bare diff: scope it with a pathspec to the ticket's files, and name the pre-existing hunks inside a shared file so a reviewer does not report them as ticket findings;
 - pre-existing or earlier-ticket dirty files that are not part of this ticket;
 - the check commands, to run themselves; a reviewer must not trust your result. When a repo check already fails at `startingPoint` on unrelated items, name those baseline findings so the reviewer verifies they are unchanged instead of treating them as ticket blockers;
-- what is out of scope, from the ticket.
+- what is out of scope, from the ticket;
+- the ticket's `docs:` page when it is not `none`: tell the spec reviewer a diff that lacks that page, or a page that does not describe the behaviour as built, is a blocker;
+- for a diff that adds error handling, a fallback or a retry: tell the standards reviewer to hunt silent failures: an empty `catch`, `.catch(() => [])`, an error turned into `null` or an empty default, a log without context, a network, file or database path with no timeout or no rollback. A caller that cannot tell failure from "nothing found" is a finding.
+- for the standards reviewer: list every comment the diff adds (`git diff <startingPoint> -- <paths> | grep -nE '^\+\s*(//|/\*|\*|#|<!--)'`) and sort each into the `ember-comments` buckets. A tautology, an excuse or a stale comment is a finding; an excuse without a filed issue is a blocker.
+- for the standards reviewer: the lowered-bar grep, run over the ticket's paths before any judgement: `git diff <startingPoint> -- <paths> | grep -nE '^\+.*(#\[allow|#\[ignore|@ts-ignore|@ts-nocheck|eslint-disable|\.skip\(|\bxit\(|it\.todo)'` for added suppressions and skips, and the same diff piped to `grep -nE '^-\s*(#\[test\]|#\[tokio::test|(it|test)\()'` for removed tests; run the first pattern over each new file as well. Every hit is a finding unless the ticket names it, and the reviewer states the reason the bar was lowered.
 
-Then pause. Make no edit and run no build until both reports arrive: a build can change shared generated output the reviewers are reading. Reports arrive as steers; do not poll.
+Then end your turn with one line naming the reviewers you wait for; an ended turn is how you wait. Make no edit and run no build until both reports arrive: a build can change shared generated output the reviewers are reading. Reports arrive as steers and wake you. Do not `sleep`, and do not loop on `result` (it also lists the reviewer's older reports, so it cannot tell you a new one landed): a sleeping `bash` holds a queued report back until it returns. Pass `batch="review-<ticket NN>"` on both spawns so the two reports wake you once.
 
 ## Read the reports
 
@@ -48,6 +52,7 @@ For each finding, check it against the current file before you act:
 3. Fix it, or push back with evidence: a file and line, a test, or a recorded decision. "It works" is not evidence.
 4. Fix one finding at a time and run its test after each. Order: blocking first, then simple, then complex.
 5. "Implement it properly" for unused code added or touched by this ticket: grep for callers first. No callers means delete, not extend; if it is pre-existing dead code outside scope, note it instead of deleting unasked.
+6. A finding that names a class of mistake (a banned pattern, a wrong import direction, a repeated workaround) gets the question from `ember-build` "Corrections become checks": the fix is the lint rule, type or test plus the cleanup of existing violations, not one patch at the cited line.
 
 A non-blocking finding, such as a missing test for a coverage bullet the design lists, is closed in the same pass with its test; then move on. A re-review is for open blockers only, so do not spend a reviewer turn on nits you already closed.
 
@@ -57,9 +62,9 @@ No performative agreement and no thanks; state the fix or the reason. When your 
 
 Steer the same reviewers, with the same `ticketPath` and `startingPoint`. List each fix with its file and line, quote doc changes verbatim, and ask them to re-check only the open blockers. A steer right after a report can answer `409 Conflict: Wait for this review before changing its ticket or starting point`: wait until the reviewer is idle, then retry once.
 
-When a gate fix (a repo check or lint finding) clears an acceptance criterion that the first review left unchecked, reopen that ticket (`Status: in progress`), tick the criterion with the fresh gate output, and record the gate fix under `## What changed` and `## Evidence` so the extra paths have a stated scope. Then re-steer both reviewers with the same `ticketPath` and original `startingPoint`. Add the gate-fix paths to the scoped diff and give the current HEAD in `text`; a later commit does not reset the starting point. Re-review only that ticket; the other tickets' reviews stay valid. When both reports pass, restore `Status: done` and append both re-review reports to `## Review`.
+When a gate fix (a repo check or lint finding) clears an acceptance criterion that the first review left unchecked, reopen that ticket (`status: in-progress`), tick the criterion with the fresh gate output, and record the gate fix under `## What changed` and `## Evidence` so the extra paths have a stated scope. Then re-steer both reviewers with the same `ticketPath` and original `startingPoint`. Add the gate-fix paths to the scoped diff and give the current HEAD in `text`; a later commit does not reset the starting point. Re-review only that ticket; the other tickets' reviews stay valid. When both reports pass, restore `status: done` and append both re-review reports to `## Review`.
 
-Do not auto-loop: after one re-review with findings still open, bring them to the user. Do not close a ticket that has an open finding or a pending re-review of one; `ember-build` sets `Status: done` once both reports are in and no blocker remains, uncommitted state included. When neither report had a blocker, those reports already close the ticket: a re-review you started anyway and that ends silently is recorded, not retried.
+Do not auto-loop: after one re-review with findings still open, bring them to the user. Do not close a ticket that has an open finding or a pending re-review of one; `ember-build` sets `status: done` once both reports are in and no blocker remains, uncommitted state included. When neither report had a blocker, those reports already close the ticket: a re-review you started anyway and that ends silently is recorded, not retried. Commit only as the handoff note's `commit:` line says, or when the user says so.
 
 ## Next ticket
 

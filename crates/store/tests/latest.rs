@@ -17,7 +17,6 @@ async fn latest_finds_the_newest_event_of_a_kind_beyond_the_ring() {
     ))
     .await
     .unwrap();
-    // More than the in-memory ring holds, none of them a status.
     for _ in 0..500 {
         log.append(ev(
             EventKind::ThinkingChunk,
@@ -34,7 +33,6 @@ async fn latest_finds_the_newest_event_of_a_kind_beyond_the_ring() {
 #[tokio::test]
 async fn latest_prefers_the_newest_and_reads_older_segments() {
     let dir = tempdir().unwrap();
-    // A tiny segment size forces rotation so the match sits in an older file.
     let log = EventLog::open_with_segment_bytes(dir.path().join("events"), 2048)
         .await
         .unwrap();

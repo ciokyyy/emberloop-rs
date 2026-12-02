@@ -13,7 +13,6 @@ describe('markdown', () => {
 });
 
 describe('tables', () => {
-  // A wide table scrolls sideways inside the frame instead of squeezing its columns thin.
   it('wraps every table in the scrolling frame', () => {
     const html = renderMarkdown('| a | b |\n| - | - |\n| 1 | 2 |');
     expect(html).toContain('<div class="md-table"><table>');

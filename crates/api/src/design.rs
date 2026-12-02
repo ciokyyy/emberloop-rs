@@ -76,7 +76,8 @@ async fn snapshot(client: &McpRegistry, root: &Path) -> ToolResult<()> {
     Ok(())
 }
 
-// Only same-origin browser clients may reach the private loopback collaboration server.
+/// Largest WebSocket frame or message the FigCraft relay passes, in bytes.
+const SOCKET_LIMIT: usize = 512 << 20;
 pub(crate) async fn live(
     State(state): State<AppState>,
     ws: WebSocketUpgrade,
@@ -89,36 +90,57 @@ pub(crate) async fn live(
     ) {
         return Err((StatusCode::FORBIDDEN, "same-origin connection required"));
     }
-    // FigCraft authenticates with a binary Hello, not WebSocket query parameters.
-    let (upstream, _) = tokio_tungstenite::connect_async("ws://127.0.0.1:47900/")
-        .await
-        .map_err(|_| {
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "FigCraft server unavailable",
-            )
-        })?;
-    Ok(ws.on_upgrade(move |browser| async move {
-        let (mut browser_out, mut browser_in) = browser.split();
-        let (mut server_out, mut server_in) = upstream.split();
-        let send = async {
-            while let Some(Ok(message)) = browser_in.next().await {
-                if server_out.send(to_server(message)).await.is_err() {
-                    break;
-                }
-            }
-        };
-        let receive = async {
-            while let Some(Ok(message)) = server_in.next().await {
-                if let Some(message) = to_browser(message) {
-                    if browser_out.send(message).await.is_err() {
+    // See docs/adr/0003-api-design-relay-same-origin-and-frame-limits.md
+    let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+        .max_message_size(Some(SOCKET_LIMIT))
+        .max_frame_size(Some(SOCKET_LIMIT));
+    let (upstream, _) =
+        tokio_tungstenite::connect_async_with_config("ws://127.0.0.1:47900/", Some(config), false)
+            .await
+            .map_err(|_| {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "FigCraft server unavailable",
+                )
+            })?;
+    Ok(ws
+        .max_message_size(SOCKET_LIMIT)
+        .max_frame_size(SOCKET_LIMIT)
+        .on_upgrade(move |browser| async move {
+            let (mut browser_out, mut browser_in) = browser.split();
+            let (mut server_out, mut server_in) = upstream.split();
+            let send = async {
+                while let Some(next) = browser_in.next().await {
+                    let message = match next {
+                        Ok(message) => message,
+                        Err(error) => {
+                            tracing::warn!(%error, "FigCraft browser socket failed");
+                            break;
+                        }
+                    };
+                    if server_out.send(to_server(message)).await.is_err() {
                         break;
                     }
                 }
-            }
-        };
-        tokio::select! { () = send => {}, () = receive => {} }
-    }))
+            };
+            let receive = async {
+                while let Some(next) = server_in.next().await {
+                    let message = match next {
+                        Ok(message) => message,
+                        Err(error) => {
+                            tracing::warn!(%error, "FigCraft server socket failed");
+                            break;
+                        }
+                    };
+                    if let Some(message) = to_browser(message) {
+                        if browser_out.send(message).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+            };
+            tokio::select! { () = send => {}, () = receive => {} }
+        }))
 }
 
 fn same_origin(headers: &HeaderMap, base_url: Option<&str>) -> bool {

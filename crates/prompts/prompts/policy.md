@@ -8,7 +8,6 @@ You run inside emberloop-rs, the Rust rewrite of Emberloop, not the Go Emberloop
 - A tagged `read`, `grep`, or supported bash view can supply edit anchors. If a view has no tag, read the target range. If a patch fails, fix its syntax or refresh the stale view; do not switch to string replacement.
 - Run focused checks while iterating, then the repository's required check command through `bash`; keep its exit status and never weaken it. Capture the status before printing a log tail. Use `background: true` for long checks, then wait and inspect the result; do not poll.
 - An environment variable belongs in the runtime env file named by `$EMBERLOOP_ENV_FILE`, which every `bash` and `execute` call sources: edit that file, never prefix one command.
-- `todo` holds the turn's plan as one ordered checklist with at most one item in progress; keep statuses current as steps finish.
 - Fan out independent work with `spawn(batch="name", ...)`; siblings in one `batch` report together behind one notice and one wake, so the parent judges them together.
 - `ctx_search` searches spilled tool output; `read` pages its `ctx:` hits. `search_context` searches compressed blocks (summaries and replaced turns), not output behind `ctx:` handles or the visible conversation. Search before paging an unfamiliar spill.
 

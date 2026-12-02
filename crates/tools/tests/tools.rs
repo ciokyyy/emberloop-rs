@@ -124,7 +124,6 @@ fn read_caps_at_300_lines_and_raw_reads_the_whole_file() {
         .collect::<Vec<_>>()
         .join("\n");
     let path = write(&fixture, "big.txt", &content);
-    // No spill: a read answers with its own lines, even over the overflow threshold.
     let output = read(&fixture, &path, 1, 0);
     assert!(!output.contains("[overflow]"), "{output}");
     assert!(output.contains("line 300\n"), "{output}");
@@ -153,7 +152,6 @@ fn read_ctx_forgives_a_dropped_or_added_c_prefix() {
         .and_then(|word| word.split(':').nth(1))
         .expect("handle id")
         .to_string();
-    // The proxy mints `c`-prefixed handles beside the tools' bare ones; models mix them up.
     let added = read(&fixture, Path::new(&format!("ctx:c{handle}:2-3")), 1, 0);
     assert!(added.contains("line 1"), "{added}");
 }
@@ -172,19 +170,16 @@ fn read_skill_uri_catalog_and_item() {
         "Subpath note content.\n",
     );
 
-    // List catalog: the module index and the names no module holds, never a description.
     let catalog = call(&fixture, "read", json!({"path": "el://skills"})).expect("catalog");
     assert!(catalog.contains("my-skill"), "{catalog}");
     assert!(catalog.contains("Modules: 0"), "{catalog}");
     assert!(!catalog.contains("A helpful skill"), "{catalog}");
 
-    // Read skill directly via el://skills/<name>
     let skill_out =
         call(&fixture, "read", json!({"path": "el://skills/my-skill"})).expect("skill read");
     assert!(skill_out.contains("Do test"), "{skill_out}");
     assert!(skill_out.contains("my-skill/SKILL.md#"), "{skill_out}");
 
-    // A skill reads whole: no 300-line cap.
     let long_body = (1..=320)
         .map(|n| format!("skill line {n}"))
         .collect::<Vec<_>>()
@@ -198,13 +193,11 @@ fn read_skill_uri_catalog_and_item() {
     .expect("whole skill file");
     assert!(whole.contains("skill line 320"), "{whole}");
 
-    // Read skill via skills:// and skill:
     let alt1 = call(&fixture, "read", json!({"path": "skills://my-skill"})).expect("skills://");
     assert!(alt1.contains("Do test"), "{alt1}");
     let alt2 = call(&fixture, "read", json!({"path": "skill:my-skill"})).expect("skill:");
     assert!(alt2.contains("Do test"), "{alt2}");
 
-    // Read skill subpath
     let sub = call(
         &fixture,
         "read",
@@ -213,7 +206,6 @@ fn read_skill_uri_catalog_and_item() {
     .expect("subpath read");
     assert!(sub.contains("Subpath note content"), "{sub}");
 
-    // Reading nonexistent skill returns error
     let err = call(&fixture, "read", json!({"path": "el://skills/nonexistent"})).unwrap_err();
     assert!(err.to_string().contains("not found"), "{err}");
 }
@@ -417,12 +409,10 @@ fn read_write_and_edit_reach_outside_the_project_root() {
     assert!(reply.contains("updated successfully"), "{reply}");
     assert_eq!(fs::read_to_string(&outside).unwrap(), "one\ntwo edited\n");
 
-    // A tag that was never shown still fails the stale check outside the root.
     let patch = format!("[{}#dead]\nPUT 1.=1:\n+zero\n", outside.display());
     let error = call(&fixture, "edit", json!({"input": patch})).expect_err("stale outside");
     assert!(error.to_string().contains("stale tag"), "{error}");
 
-    // A relative path still joins the project root, so `..` reaches its parent.
     let reply = call(
         &fixture,
         "write",
@@ -494,7 +484,6 @@ fn goldfish_read_is_limited_to_project_skill_roots_and_own_session() {
         let error = read(&goldfish, bad.clone()).unwrap_err().to_string();
         assert!(error.contains("outside"), "{bad}: {error}");
     }
-    // Other Sessions and scouts keep the open read.
     for role in [None, Some("worker"), Some("scout")] {
         let open = toolbox(role);
         let path = base
@@ -932,7 +921,6 @@ fn mcp_serves_tools_and_errors() {
             "execute"
         ]
     );
-    // `find` is no longer advertised, but both routes still reach it.
     let found = runtime
         .block_on(fixture.toolbox.call(
             "find",
@@ -1503,7 +1491,6 @@ fn custom_retry_allowlist_records_and_denied_calls_do_not() {
         .build()
         .expect("runtime");
 
-    // Denied call for worker (`spawn`) must fail without recording #N even though spawn is allowlisted.
     let denied = runtime
         .block_on(toolbox.call("spawn", &json!({"role": "worker", "text": "nested"})))
         .unwrap_err()
@@ -1511,7 +1498,6 @@ fn custom_retry_allowlist_records_and_denied_calls_do_not() {
     assert!(denied.contains("unavailable to subagent"), "{denied}");
     assert!(!denied.contains("[failed call #"), "{denied}");
 
-    // Custom allowlisted `read` records #1 on failure and recovers via retry_call.
     let err = runtime
         .block_on(toolbox.call("read", &json!({"path": "missing.txt"})))
         .unwrap_err()
@@ -1608,7 +1594,6 @@ fn retry_call_edits_set_and_patches_and_allocates_new_id_on_repeat_failure() {
     let toolbox = Arc::new(Toolbox::new(config).unwrap());
     let server = McpServer::new(toolbox.clone());
 
-    // 1. Initial spawn fails due to ticketPath + typo in long prompt.
     let first = runtime.block_on(
         server.call(
             "spawn",
@@ -1631,7 +1616,6 @@ fn retry_call_edits_set_and_patches_and_allocates_new_id_on_repeat_failure() {
         .unwrap()
         .contains("[failed call #1]"));
 
-    // 2. Patch validation failure must fail cleanly without recording #2.
     let bad_patch = runtime.block_on(
         server.call(
             "retry_call",
@@ -1651,7 +1635,6 @@ fn retry_call_edits_set_and_patches_and_allocates_new_id_on_repeat_failure() {
     assert!(!bad_msg.contains("[failed call #"), "{bad_msg}");
     assert!(!toolbox.spill_dir().join("failed_calls/2.json").exists());
 
-    // 3. Retry #1 removes ticketPath via null, patches typo_target -> second_typo; fails and records #2.
     let second = runtime.block_on(
         server.call(
             "retry_call",
@@ -1670,7 +1653,6 @@ fn retry_call_edits_set_and_patches_and_allocates_new_id_on_repeat_failure() {
     let second_msg = second_val["content"][0]["text"].as_str().unwrap();
     assert!(second_msg.contains("[failed call #2]"), "{second_msg}");
 
-    // 4. Retry #2 fixes second_typo -> fixed_target and succeeds.
     let third = runtime.block_on(
         server.call(
             "retry_call",
@@ -1758,7 +1740,6 @@ fn retry_call_dispatches_allowlisted_execute_and_bridge_records_spawn_failure() 
     let toolbox = Arc::new(Toolbox::new(cfg).unwrap());
     let server = McpServer::new(Arc::clone(&toolbox));
 
-    // 1. Failing allowlisted `execute` records #1.
     let first = runtime.block_on(server.call(
         "execute",
         Some(serde_json::from_value(json!({"code": "   "})).unwrap()),
@@ -1770,7 +1751,6 @@ fn retry_call_dispatches_allowlisted_execute_and_bridge_records_spawn_failure() 
         .unwrap()
         .contains("[failed call #1]"));
 
-    // 2. Retrying `execute` #1 via `retry_call` edits `code` and runs via `Toolbox::call`.
     let retried = runtime.block_on(
         server.call(
             "retry_call",
@@ -1790,7 +1770,6 @@ fn retry_call_dispatches_allowlisted_execute_and_bridge_records_spawn_failure() 
         .unwrap()
         .contains("retried execute ok"));
 
-    // 3. Failing allowlisted `spawn` inside an `execute` bridge also records #2.
     let bridge = runtime.block_on(server.call(
         "execute",
         Some(

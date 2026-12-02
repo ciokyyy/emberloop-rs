@@ -10,7 +10,6 @@
   let {
     open = $bindable(false),
     projects,
-    // Asking for a new Project by path only: no Project list.
     newProject = false,
     models = [],
     defaultModel = '',

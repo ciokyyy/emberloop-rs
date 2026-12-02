@@ -42,9 +42,6 @@ async fn response(request: reqwest::RequestBuilder) -> Result<Value, String> {
 const CLAUDE_TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
 const CLAUDE_CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 
-/// The Account's access token. Sessions run on the long-lived `oauth-token`, which has no
-/// `user:profile` scope, so the usage call needs the sign-in credential; nothing else refreshes
-/// it, so it is refreshed here once it is within a minute of expiry and the rotated pair is saved.
 async fn claude_access_token(client: &reqwest::Client, file: &Path) -> Result<String, String> {
     let mut credentials = read(file).await?;
     let oauth = &credentials["claudeAiOauth"];
@@ -83,7 +80,6 @@ async fn claude_access_token(client: &reqwest::Client, file: &Path) -> Result<St
     }
     let lifetime = reply["expires_in"].as_u64().unwrap_or(3600);
     entry["expiresAt"] = (now + lifetime * 1000).into();
-    // The refresh token rotates: a lost write would strand the sign-in, so write through a temp file.
     let bytes = serde_json::to_vec(&credentials).map_err(|e| e.to_string())?;
     let temp = file.with_extension("json.tmp");
     {
@@ -125,7 +121,6 @@ pub(crate) async fn fetch(
                 );
             }
             form.insert("grant_type", "refresh_token");
-            // The token file's token_uri is not trusted as a destination for credentials.
             let token = response(
                 client
                     .post("https://oauth2.googleapis.com/token")

@@ -12,7 +12,6 @@ it('keeps the agent prompt collapsed behind a toggleable pill', async () => {
   expect(screen.queryByRole('textbox')).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: 'Open agent prompt' }));
   expect(screen.getByRole('textbox')).toBeTruthy();
-  // The board's session is the agent: no switcher inside the HUD.
   expect(screen.queryByRole('combobox')).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: 'Collapse agent prompt' }));
   expect(screen.queryByRole('textbox')).toBeNull();
@@ -33,7 +32,6 @@ it('keeps failed prompts and shows the error without leaving the editor', async 
 });
 
 it('drags the pill and clamps it back inside a resized viewport', async () => {
-  // jsdom has no PointerEvent, so fireEvent would drop clientX/clientY without this stand-in.
   Object.defineProperty(window, 'PointerEvent', { value: class extends MouseEvent {}, configurable: true });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
     left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({})
@@ -52,7 +50,6 @@ it('drags the pill and clamps it back inside a resized viewport', async () => {
   const root = pill.parentElement!.parentElement as HTMLElement;
   expect(root.style.transform).toContain('translate(1016px, 760px)');
 
-  // A narrower window must pull the dragged pill back so it stays reachable.
   Object.defineProperty(window, 'innerWidth', { value: 400, configurable: true });
   await fireEvent(window, new Event('resize'));
   expect(root.style.transform).toContain('translate(392px, 760px)');
@@ -71,6 +68,5 @@ it('leaves the full-width phone sheet flush with the viewport edges', async () =
   });
   const pill = screen.getByRole('button', { name: 'Open agent prompt' });
   await fireEvent.click(pill);
-  // The sheet spans inset-x-0, so any clamp margin would shift it off the right edge.
   expect((pill.parentElement!.parentElement as HTMLElement).style.transform).toMatch(/^translate\(0px(?:, 0px)?\)$/);
 });

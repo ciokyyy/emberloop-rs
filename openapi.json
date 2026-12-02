@@ -10,6 +10,28 @@
     "version": "0.0.40"
   },
   "paths": {
+    "/api/builds": {
+      "get": {
+        "tags": [
+          "crate::build"
+        ],
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BuildSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/craft": {
       "get": {
         "tags": [],
@@ -72,6 +94,40 @@
           },
           "500": {
             "description": "Catalogue persistence error"
+          }
+        }
+      }
+    },
+    "/api/personas": {
+      "get": {
+        "tags": [
+          "crate::personas"
+        ],
+        "summary": "Personas visible from the chosen project, in search order.",
+        "operationId": "list_personas",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Personas found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonaSummary"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -921,10 +977,130 @@
         }
       }
     },
+    "/api/push/key": {
+      "get": {
+        "tags": [
+          "crate::push"
+        ],
+        "summary": "The server's VAPID public key, the one `pushManager.subscribe` needs.",
+        "operationId": "public_key",
+        "responses": {
+          "200": {
+            "description": "The public key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushKey"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/push/subscribe": {
+      "post": {
+        "tags": [
+          "crate::push"
+        ],
+        "summary": "Stores a browser's subscription; an empty field is refused.",
+        "operationId": "subscribe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushSubscription"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "400": {
+            "description": "A subscription field is empty"
+          }
+        }
+      }
+    },
+    "/api/push/test": {
+      "post": {
+        "tags": [
+          "crate::push"
+        ],
+        "summary": "Sends a test alert to every subscribed browser.",
+        "operationId": "test",
+        "responses": {
+          "204": {
+            "description": "Sent"
+          }
+        }
+      }
+    },
+    "/api/push/unsubscribe": {
+      "post": {
+        "tags": [
+          "crate::push"
+        ],
+        "summary": "Forgets the subscription for this endpoint.",
+        "operationId": "unsubscribe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushEndpoint"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Forgotten"
+          }
+        }
+      }
+    },
+    "/api/push/visible": {
+      "post": {
+        "tags": [
+          "crate::push"
+        ],
+        "summary": "Stamps the Session visible, so no push goes out for it.",
+        "operationId": "visible",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushVisibleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Visible"
+          }
+        }
+      }
+    },
     "/api/sessions": {
       "get": {
         "tags": [],
         "operationId": "list_sessions",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "List sessions",
@@ -1041,6 +1217,85 @@
         }
       }
     },
+    "/api/sessions/{id}/build": {
+      "get": {
+        "tags": [
+          "crate::build"
+        ],
+        "operationId": "detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Session or link not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "crate::build"
+        ],
+        "operationId": "link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Ticket table on link, `ended <spec>` on end",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad spec, unknown field, or spec without parseable tickets"
+          },
+          "403": {
+            "description": "Subagent caller"
+          },
+          "404": {
+            "description": "Session or link not found"
+          }
+        }
+      }
+    },
     "/api/sessions/{id}/cancel": {
       "post": {
         "tags": [],
@@ -1142,7 +1397,7 @@
     "/api/sessions/{id}/subagents": {
       "post": {
         "tags": [
-          "crate::subagents"
+          "crate::supervision"
         ],
         "operationId": "action",
         "parameters": [
@@ -1272,6 +1527,128 @@
           },
           "400": {
             "description": "Invalid settings"
+          },
+          "422": {
+            "description": "A field is missing: <field>"
+          }
+        }
+      }
+    },
+    "/api/skills": {
+      "get": {
+        "tags": [
+          "crate::skills"
+        ],
+        "operationId": "list_skills",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "description": "Project id; omit for the global skill root alone.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Search text; with it the list is ranked and `limit` applies.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Hits to keep, default 20, cap 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Skill summaries, global and, with `project`, that Project's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SkillSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/skills/{name}": {
+      "get": {
+        "tags": [
+          "crate::skills"
+        ],
+        "operationId": "skill_detail",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One skill in full",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such skill, or its SKILL.md is unreadable"
+          }
+        }
+      }
+    },
+    "/api/skills/{name}/history": {
+      "get": {
+        "tags": [
+          "crate::skills"
+        ],
+        "operationId": "skill_history",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Backups and usage lines of one skill",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillHistory"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such skill"
           }
         }
       }
@@ -1446,6 +1823,70 @@
           }
         }
       }
+    },
+    "/api/transcribe": {
+      "post": {
+        "tags": [
+          "crate::transcribe"
+        ],
+        "summary": "Raw audio in, `{\"text\"}` out. The key stays on the daemon.",
+        "operationId": "transcribe",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Transcribed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transcript"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an audio type: <content type>"
+          },
+          "409": {
+            "description": "No Groq key saved, or no transcription on this daemon"
+          },
+          "502": {
+            "description": "Groq failed"
+          }
+        }
+      }
+    },
+    "/api/version": {
+      "get": {
+        "tags": [],
+        "summary": "The running daemon's version, so the web can show a stale client.",
+        "operationId": "version",
+        "responses": {
+          "200": {
+            "description": "Version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionDto"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1495,6 +1936,134 @@
           "checkedAtMs": {
             "type": "integer",
             "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "BuildDetail": {
+        "type": "object",
+        "description": "What the spec page shows: the sidebar line plus the tickets, state and log tail.",
+        "required": [
+          "sessionId",
+          "projectId",
+          "spec",
+          "total",
+          "done",
+          "parked",
+          "building",
+          "ageMs",
+          "state",
+          "tickets",
+          "logTail"
+        ],
+        "properties": {
+          "ageMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "building": {
+            "type": "boolean"
+          },
+          "done": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "logTail": {
+            "type": "string"
+          },
+          "parked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "spec": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "supersededBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tickets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ticket"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "BuildRequest": {
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "properties": {
+          "end": {
+            "type": "boolean",
+            "description": "End the existing link for `spec` instead of making one.",
+            "default": false
+          },
+          "spec": {
+            "type": "string",
+            "description": "Spec slug under `<Project root>/.scratch/<spec>`."
+          }
+        }
+      },
+      "BuildSummary": {
+        "type": "object",
+        "description": "One live build's line in the sidebar.",
+        "required": [
+          "sessionId",
+          "projectId",
+          "spec",
+          "total",
+          "done",
+          "parked",
+          "building",
+          "ageMs"
+        ],
+        "properties": {
+          "ageMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "building": {
+            "type": "boolean"
+          },
+          "done": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "parked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "spec": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
             "minimum": 0
           }
         }
@@ -1935,6 +2504,26 @@
           }
         }
       },
+      "PersonaSummary": {
+        "type": "object",
+        "description": "One installable goldfish persona.",
+        "required": [
+          "name",
+          "description",
+          "path"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
       "ProcessRowDto": {
         "type": "object",
         "required": [
@@ -2178,6 +2767,62 @@
           }
         }
       },
+      "PushEndpoint": {
+        "type": "object",
+        "description": "One browser endpoint to forget.",
+        "required": [
+          "endpoint"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          }
+        }
+      },
+      "PushKey": {
+        "type": "object",
+        "description": "The server's VAPID public key, the one `pushManager.subscribe` needs.",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        }
+      },
+      "PushSubscription": {
+        "type": "object",
+        "description": "One browser's push subscription, exactly as `pushManager.subscribe` reports it.",
+        "required": [
+          "endpoint",
+          "p256dh",
+          "auth"
+        ],
+        "properties": {
+          "auth": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "p256dh": {
+            "type": "string"
+          }
+        }
+      },
+      "PushVisibleRequest": {
+        "type": "object",
+        "description": "A page's heartbeat: the Session it holds open right now.",
+        "required": [
+          "sessionId"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      },
       "RuntimeSummaryDto": {
         "type": "object",
         "required": [
@@ -2266,70 +2911,81 @@
       },
       "Settings": {
         "type": "object",
+        "required": [
+          "title_generation",
+          "title_model",
+          "spec_reviewer",
+          "standards_reviewer",
+          "subagent_tiers",
+          "goldfish_tiers",
+          "default_model",
+          "proxy_compression",
+          "ponytail_default_level",
+          "todo_reminders",
+          "todo_reminders_max",
+          "todo_auto_expand",
+          "todo_hide_when_done",
+          "max_context_limit",
+          "min_pressure_benefit_tokens",
+          "emergency_threshold_percent",
+          "preserve_recent_messages",
+          "protected_tools",
+          "inject_tool",
+          "inject_nudge",
+          "tier2_trigger",
+          "tier3_trigger",
+          "ctx_spill_enabled",
+          "base_url"
+        ],
         "properties": {
           "base_url": {
             "type": "string",
-            "description": "Origin a browser reaches the daemon at; empty means unset.",
-            "default": ""
+            "description": "Origin a browser reaches the daemon at; empty means unset."
           },
           "ctx_spill_enabled": {
             "type": "boolean",
-            "description": "Whether oversized tool output spills to `ctx:` handles and CCR replacement runs.",
-            "default": false
+            "description": "Whether oversized tool output spills to `ctx:` handles and CCR replacement runs."
           },
           "default_model": {
-            "type": "string",
-            "default": "gemini-3.8-flash"
+            "type": "string"
           },
           "emergency_threshold_percent": {
             "type": "integer",
             "format": "int32",
             "description": "Reference `compress.emergencyThresholdPercent`.",
-            "default": 25,
             "minimum": 0
           },
           "goldfish_tiers": {
             "$ref": "#/components/schemas/SubagentTiers",
-            "description": "A goldfish's per-tier ladders; an empty tier ladder inherits `subagent_tiers`.",
-            "default": {
-              "mid": [],
-              "smol": [],
-              "top": []
-            }
+            "description": "A goldfish's per-tier ladders; an empty tier ladder inherits `subagent_tiers`."
           },
           "inject_nudge": {
             "type": "boolean",
-            "description": "Reference `compress.injectNudge`.",
-            "default": true
+            "description": "Reference `compress.injectNudge`."
           },
           "inject_tool": {
             "type": "boolean",
-            "description": "Reference `compress.injectTool`.",
-            "default": true
+            "description": "Reference `compress.injectTool`."
           },
           "max_context_limit": {
             "type": "integer",
             "format": "int32",
             "description": "Reference `compress.maxContextLimit`, a percent of the window.",
-            "default": 20,
             "minimum": 0
           },
           "min_pressure_benefit_tokens": {
             "type": "integer",
             "format": "int32",
             "description": "Reference `compress.minPressureBenefitTokens`; 0 means `max(5000, window / 100)`.",
-            "default": 0,
             "minimum": 0
           },
           "ponytail_default_level": {
-            "type": "string",
-            "default": "full"
+            "type": "string"
           },
           "preserve_recent_messages": {
             "type": "integer",
             "format": "int32",
             "description": "Reference `compress.preserveRecentMessages`.",
-            "default": 4,
             "minimum": 0
           },
           "protected_tools": {
@@ -2337,92 +2993,193 @@
             "items": {
               "type": "string"
             },
-            "description": "Reference `compress.protectedTools`; results of these tools never fold.",
-            "default": []
+            "description": "Reference `compress.protectedTools`; results of these tools never fold."
           },
           "proxy_compression": {
-            "type": "boolean",
-            "default": true
+            "type": "boolean"
           },
           "spec_reviewer": {
-            "$ref": "#/components/schemas/FallbackLadder",
-            "default": [
-              {
-                "model": "gemini-3.8-flash",
-                "reasoning_effort": null
-              }
-            ]
+            "$ref": "#/components/schemas/FallbackLadder"
           },
           "standards_reviewer": {
-            "$ref": "#/components/schemas/FallbackLadder",
-            "default": [
-              {
-                "model": "gemini-3.8-flash",
-                "reasoning_effort": null
-              }
-            ]
+            "$ref": "#/components/schemas/FallbackLadder"
           },
           "subagent_tiers": {
-            "$ref": "#/components/schemas/SubagentTiers",
-            "default": {
-              "mid": [
-                {
-                  "model": "gemini-3.8-flash",
-                  "reasoning_effort": null
-                }
-              ],
-              "smol": [
-                {
-                  "model": "gemini-3.8-flash",
-                  "reasoning_effort": null
-                }
-              ],
-              "top": [
-                {
-                  "model": "gemini-3.8-flash",
-                  "reasoning_effort": null
-                }
-              ]
-            }
+            "$ref": "#/components/schemas/SubagentTiers"
           },
           "tier2_trigger": {
             "type": "integer",
             "format": "int32",
             "description": "Reference `compress.tiers.tier2Trigger`.",
-            "default": 1000,
             "minimum": 0
           },
           "tier3_trigger": {
             "type": "integer",
             "format": "int32",
             "description": "Reference `compress.tiers.tier3Trigger`.",
-            "default": 2000,
             "minimum": 0
           },
           "title_generation": {
-            "type": "boolean",
-            "default": true
+            "type": "boolean"
           },
           "title_model": {
-            "type": "string",
-            "default": "openrouter/openrouter/free"
+            "type": "string"
           },
           "todo_auto_expand": {
-            "type": "boolean",
-            "default": true
+            "type": "boolean"
           },
           "todo_hide_when_done": {
-            "type": "boolean",
-            "default": true
+            "type": "boolean"
           },
           "todo_reminders": {
-            "type": "boolean",
-            "default": true
+            "type": "boolean"
           },
           "todo_reminders_max": {
             "type": "integer",
             "format": "int32",
-            "default": 3,
+            "minimum": 0
+          }
+        }
+      },
+      "SkillBackup": {
+        "type": "object",
+        "required": [
+          "at",
+          "file",
+          "text"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "file": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "The file text before the change this backup records."
+          }
+        }
+      },
+      "SkillDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SkillSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "text",
+              "files"
+            ],
+            "properties": {
+              "files": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SkillFile"
+                }
+              },
+              "text": {
+                "type": "string",
+                "description": "The full SKILL.md text, frontmatter included."
+              }
+            }
+          }
+        ]
+      },
+      "SkillFile": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`None` when the file is too large or not UTF-8 text."
+          }
+        }
+      },
+      "SkillHistory": {
+        "type": "object",
+        "required": [
+          "backups",
+          "usage"
+        ],
+        "properties": {
+          "backups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillBackup"
+            },
+            "description": "Newest first."
+          },
+          "usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillUsageLine"
+            },
+            "description": "`.usage.jsonl` lines for this skill, newest last."
+          }
+        }
+      },
+      "SkillSummary": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "project",
+          "origin",
+          "path"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "description": "`agent`, `downloaded`, or `human` when the frontmatter names no origin."
+          },
+          "path": {
+            "type": "string"
+          },
+          "project": {
+            "type": "boolean",
+            "description": "Found under a project root rather than the global root."
+          }
+        }
+      },
+      "SkillUsageLine": {
+        "type": "object",
+        "required": [
+          "time",
+          "name",
+          "op",
+          "result"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "op": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "time": {
+            "type": "integer",
+            "format": "int64",
             "minimum": 0
           }
         }
@@ -2742,6 +3499,37 @@
           }
         }
       },
+      "Ticket": {
+        "type": "object",
+        "description": "One `issues/NN-*.md` ticket; `parked` holds its `## Parked` section, `\"\"` when none.",
+        "required": [
+          "number",
+          "status",
+          "blockedBy",
+          "title",
+          "parked"
+        ],
+        "properties": {
+          "blockedBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "number": {
+            "type": "string"
+          },
+          "parked": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "TokenSinkDto": {
         "type": "object",
         "required": [
@@ -3019,6 +3807,18 @@
           }
         }
       },
+      "Transcript": {
+        "type": "object",
+        "description": "The transcript a voice recording produced.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
       "UpdateProjectRequest": {
         "type": "object",
         "properties": {
@@ -3209,6 +4009,18 @@
           "usedPercent": {
             "type": "number",
             "format": "double"
+          }
+        }
+      },
+      "VersionDto": {
+        "type": "object",
+        "description": "The daemon's own version string, from the build stamp when there is one.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
           }
         }
       }

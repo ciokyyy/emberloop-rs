@@ -173,10 +173,17 @@ it('lists every Craft app the daemon reports and switches one on through PATCH',
     onopendesign: vi.fn()
   });
 
-  expect(await screen.findByText('PhotoCraft')).toBeTruthy();
+  expect(await screen.findByText('FigCraft')).toBeTruthy();
+  expect(screen.queryByText('PhotoCraft')).toBeNull();
+  expect(screen.getByText('0 of 2 on')).toBeTruthy();
+  const design = screen.getByRole('button', { name: 'Open FigCraft' });
+  expect(design.getAttribute('title')).toBe('Open the design view');
+
+  await fireEvent.click(screen.getByRole('button', { name: /ArtCraft tools/ }));
+  expect(screen.getByRole('heading', { name: 'ArtCraft' })).toBeTruthy();
+  expect(screen.queryByText('FigCraft')).toBeNull();
+  expect(screen.getByText('PhotoCraft')).toBeTruthy();
   expect(screen.getByText('PdfCraft')).toBeTruthy();
-  expect(screen.getByText('Built-in')).toBeTruthy();
-  expect(screen.getByText('Craft apps')).toBeTruthy();
   expect(screen.getByText('not installed')).toBeTruthy();
   const editor = screen.getByRole('link', { name: 'Open PhotoCraft' }) as HTMLAnchorElement;
   expect(editor.getAttribute('href')).toBe('/craft/photocraft/');
@@ -185,14 +192,17 @@ it('lists every Craft app the daemon reports and switches one on through PATCH',
   const page = screen.getByRole('link', { name: 'Open PdfCraft' }) as HTMLAnchorElement;
   expect(page.href).toBe('https://getartcraft.com/apps/pdfcraft');
   expect(page.getAttribute('title')).toBe('Open PdfCraft on getartcraft.com');
-  const design = screen.getByRole('button', { name: 'Open FigCraft' });
-  expect(design.getAttribute('title')).toBe('Open the design view');
+
   await fireEvent.click(screen.getByRole('switch', { name: 'PhotoCraft enabled' }));
   await vi.waitFor(() =>
     expect(api.updateProject).toHaveBeenCalledWith('p1', {
       tools: [{ name: 'photocraft', url: '', enabled: true }]
     })
   );
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.getByText('FigCraft')).toBeTruthy();
+  expect(screen.queryByText('PhotoCraft')).toBeNull();
 });
 
 it('keeps the built-in FigCraft row when the Craft list fails', async () => {

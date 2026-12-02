@@ -41,7 +41,6 @@ pub(super) async fn connect_design(
         .ok_or_else(|| ToolError::msg("invalid FigCraft metadata path"))?;
     std::fs::create_dir_all(parent)?;
     let lock_path = metadata.with_extension("lock");
-    // A file lock also coordinates MCP processes belonging to different agent Sessions.
     let lock = tokio::task::spawn_blocking(move || -> std::io::Result<std::fs::File> {
         let file = std::fs::OpenOptions::new()
             .create(true)
@@ -73,7 +72,6 @@ pub(super) async fn connect_design(
             if joined.is_ok() {
                 link.to_string()
             } else {
-                // The server forgot this link (restart with an empty store); publish the disk document again.
                 publish_design(root, server, ready).await?
             }
         }
@@ -156,7 +154,6 @@ pub(super) async fn resync(root: &Path, server: &Server, ready: &Connected) -> T
     }
 }
 
-// Inspect and pointer tools do not pump upstream collaboration themselves.
 pub(super) async fn sync(server: &Server, ready: &Connected) -> ToolResult<()> {
     wait_live(server, ready).await.map(|_| ())
 }

@@ -31,11 +31,9 @@ import zai from '@lobehub/icons-static-svg/icons/zai.svg?raw';
 export const PI_TINT = '#8b7cf6';
 
 const BRANDS: Record<string, string> = {
-  // Harnesses (coloured)
   claude: claudeColor,
   agy: antigravityColor,
   pi,
-  // Providers (monochrome); every id the daemon lists in /api/providers
   anthropic,
   'ant-ling': antgroup,
   baseten,

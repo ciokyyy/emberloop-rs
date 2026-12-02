@@ -53,13 +53,17 @@ enum Command {
     ModelOptions(String, oneshot::Sender<Result<serde_json::Value, String>>),
 }
 
+/// The event sender lives in a slot the driver clears when its connection task
+/// returns, so the pump's stream ends and the daemon respawns a dead harness.
+type EventSlot = Arc<std::sync::Mutex<Option<broadcast::Sender<HarnessEvent>>>>;
+
 pub struct AcpSession {
     /// The `configOptions` the agent returned from `session/new` (a JSON array).
     pub config_options: serde_json::Value,
     token: String,
     resumed: bool,
     commands: mpsc::UnboundedSender<Command>,
-    events: broadcast::Sender<HarnessEvent>,
+    events: EventSlot,
     /// The task that owns the connection and its agent process.
     driver: tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
@@ -71,13 +75,29 @@ const CLOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// model list) on a cold start, 7s each on a slow network, so 10s was never enough.
 const SESSION_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
+fn event_stream(events: &EventSlot) -> EventStream {
+    let sender = events.lock().ok().and_then(|slot| slot.clone());
+    let Some(sender) = sender else {
+        return Box::pin(tokio_stream::empty());
+    };
+    Box::pin(BroadcastStream::new(sender.subscribe()).filter_map(|event| event.ok()))
+}
+
+fn end_event_stream(events: &EventSlot) {
+    if let Ok(mut slot) = events.lock() {
+        slot.take();
+    }
+}
+
 /// Spawn the agent, open one ACP session on it and return once it is ready.
 pub async fn start(launch: AcpLaunch, session_id: &str) -> Result<AcpSession, HarnessError> {
     let label = launch.label;
-    let (events, _) = broadcast::channel(256);
+    let (sender, _) = broadcast::channel(256);
     let (commands, mut receiver) = mpsc::unbounded_channel();
     let (ready, mut ready_rx) = mpsc::channel(1);
-    let event_sink = events.clone();
+    let event_sink = sender.clone();
+    let events: EventSlot = Arc::new(std::sync::Mutex::new(Some(sender)));
+    let driver_events = Arc::clone(&events);
     let connection_sink = event_sink.clone();
     let ready_sender = ready.clone();
     let AcpLaunch {
@@ -92,8 +112,6 @@ pub async fn start(launch: AcpLaunch, session_id: &str) -> Result<AcpSession, Ha
         forward_thoughts,
         ..
     } = launch;
-    // The agent replays a loaded conversation as notifications; those are
-    // history the feed already has, not news.
     let replaying = Arc::new(AtomicBool::new(false));
 
     let driver = tokio::spawn(async move {
@@ -164,8 +182,6 @@ pub async fn start(launch: AcpLaunch, session_id: &str) -> Result<AcpSession, Ha
                         }
                         None => None,
                     };
-                    // Kept alive for the life of the connection when a new
-                    // session had to be opened.
                     let mut opened_new = None;
                     let (session_id, options, resumed): (
                         agent_client_protocol::v1::schema::SessionId,
@@ -228,7 +244,12 @@ pub async fn start(launch: AcpLaunch, session_id: &str) -> Result<AcpSession, Ha
                     }
                     let _ = ready_sender.try_send(Ok((session_id.clone(), options, resumed)));
 
-                    while let Some(command) = receiver.recv().await {
+                    loop {
+                        let command = tokio::select! {
+                            command = receiver.recv() => command,
+                            () = connection.incoming_closed() => None,
+                        };
+                        let Some(command) = command else { break };
                         match command {
                             Command::Close => break,
                             Command::Prompt(content) => {
@@ -321,6 +342,7 @@ pub async fn start(launch: AcpLaunch, session_id: &str) -> Result<AcpSession, Ha
             let _ = ready.try_send(Err(error.to_string()));
             let _ = event_sink.send(HarnessEvent::Error(error.to_string()));
         }
+        end_event_stream(&driver_events);
     });
 
     let (acp_session, config_options, resumed): (
@@ -330,7 +352,6 @@ pub async fn start(launch: AcpLaunch, session_id: &str) -> Result<AcpSession, Ha
     ) = tokio::time::timeout(SESSION_READY_TIMEOUT, ready_rx.recv())
         .await
         .map_err(|_| {
-            // A stalled start must not keep its agent process alive.
             driver.abort();
             HarnessError::Protocol(format!("{label} did not create session {session_id}"))
         })?
@@ -397,8 +418,6 @@ async fn configure(
         .block_task()
         .await
         .map_err(|error| error.to_string())?;
-    // The model change is what the caller asked for; a level the agent does not offer is
-    // best-effort, like the one applied when the session opens.
     if let Some(level) = effort {
         let _ = connection
             .send_request(SetSessionConfigOptionRequest::new(
@@ -582,11 +601,10 @@ impl HarnessSession for AcpSession {
     }
 
     fn events(&self) -> EventStream {
-        Box::pin(BroadcastStream::new(self.events.subscribe()).filter_map(|event| event.ok()))
+        event_stream(&self.events)
     }
 
     async fn close(&self) -> Result<(), HarnessError> {
-        // A closed connection has nothing to send to; the process is gone either way.
         let _ = self.commands.send(Command::Close);
         let driver = self.driver.lock().await.take();
         if let Some(mut driver) = driver {
@@ -656,6 +674,27 @@ impl HarnessSession for AcpSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_event_stream_ends_when_the_agent_connection_ends() {
+        let (sender, _) = broadcast::channel(8);
+        let slot: EventSlot = Arc::new(std::sync::Mutex::new(Some(sender)));
+        let (commands, _receiver) = mpsc::unbounded_channel();
+        let session = AcpSession {
+            config_options: serde_json::json!([]),
+            token: "s1".into(),
+            resumed: true,
+            commands,
+            events: Arc::clone(&slot),
+            driver: tokio::sync::Mutex::new(None),
+        };
+        let mut events = session.events();
+        let open = tokio::time::timeout(std::time::Duration::from_millis(50), events.next()).await;
+        assert!(open.is_err(), "a live connection keeps the stream open");
+        end_event_stream(&slot);
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(1), events.next()).await;
+        assert!(ended.unwrap().is_none(), "the pump must see the stream end");
+    }
     #[test]
     fn level_option_follows_the_advertised_id() {
         let options = serde_json::json!([

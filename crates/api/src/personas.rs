@@ -6,6 +6,7 @@ use axum::extract::{Query, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use tools::personas::{self, Persona};
+use utoipa::{IntoParams, ToSchema};
 
 use crate::state::AppState;
 
@@ -25,18 +26,28 @@ pub fn available(global_skills: Option<&Path>, project_root: &Path) -> Vec<Perso
 }
 
 /// `?project=<id>` picks the project whose roots are searched.
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct PersonasQuery {
-    project: Option<String>,
+    pub project: Option<String>,
 }
 
-#[derive(Serialize)]
+/// One installable goldfish persona.
+#[derive(Serialize, ToSchema)]
+#[schema(as = PersonaSummary)]
 pub struct PersonaSummary {
-    name: String,
-    description: String,
-    path: String,
+    pub name: String,
+    pub description: String,
+    pub path: String,
 }
 
+/// Personas visible from the chosen project, in search order.
+#[utoipa::path(
+    get,
+    path = "/api/personas",
+    params(PersonasQuery),
+    responses((status = 200, description = "Personas found", body = Vec<PersonaSummary>))
+)]
 pub async fn list_personas(
     State(state): State<AppState>,
     Query(query): Query<PersonasQuery>,

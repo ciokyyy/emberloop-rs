@@ -1,18 +1,12 @@
-// Compact feed model: turns a toolstrip block's runs into the compact structure.
-// Pure model with no rendering and no side effects.
-// Rules from .scratch/tool-feed-clarity/spec.md.
 
 import { family, primaryArg, executeCode, parseMcpName, bareName } from './toolfeed';
 
-// parseExitCode extracts the integer exit code from [exit status N] in bash output.
 export function parseExitCode(output: any = '') {
-  // el's bash tool prints `exit code: N` as its first line; the Go tools print `[exit status N]`.
   const text = String(output ?? '');
   const match = text.match(/\[exit status\s+(\d+)\]/i) ?? text.match(/^exit code:\s*(\d+)/);
   return match ? parseInt(match[1], 10) : null;
 }
 
-// parseErrorTail extracts the last two non-empty error lines preceding [exit status N].
 export function parseErrorTail(output: any = '') {
   const text = String(output ?? '').trim();
   if (!text) return '';
@@ -24,7 +18,6 @@ export function parseErrorTail(output: any = '') {
   return lines.slice(-2).join('\n');
 }
 
-// parseDiffStats counts additions and deletions from a unified diff string.
 export function parseDiffStats(diff: any = '', inputPath: any = '') {
   let path = inputPath;
   let additions = 0;
@@ -46,7 +39,6 @@ export function parseDiffStats(diff: any = '', inputPath: any = '') {
   return { path, additions, deletions };
 }
 
-// formatDuration formats elapsed milliseconds as a readable second string (e.g. "12s").
 export function formatDuration(ms: any = 0) {
   const s = Math.round((Number(ms) || 0) / 1000);
   return `${Math.max(1, s)}s`;
@@ -55,11 +47,10 @@ export function formatDuration(ms: any = 0) {
 function formatVisibleDuration(ms: any = 0, isRunning = false) {
   const n = Number(ms) || 0;
   if (n <= 0) return isRunning ? '0s' : null;
-  if (n < 1000) return isRunning ? '0s' : '<1s';
+  if (n < 1000) return isRunning ? '0s' : null;
   if (n >= 60000) return formatTotalTime(n);
   return formatDuration(n);
 }
-// formatTotalTime formats total elapsed milliseconds into "4m 02s" or "12s".
 export function formatTotalTime(ms: any = 0) {
   const totalSec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
   const mins = Math.floor(totalSec / 60);
@@ -70,7 +61,6 @@ export function formatTotalTime(ms: any = 0) {
   return `${secs}s`;
 }
 
-// isReadOnly reports whether a run is a successful read-only exploration call.
 const READ_ONLY_FAMS = new Set(['read', 'grep', 'find']);
 
 function isReadOnlyFam(fam: any, run: any) {
@@ -85,7 +75,6 @@ function isReadOnlyFam(fam: any, run: any) {
   return READ_ONLY_FAMS.has(fam);
 }
 
-// isReadOnly reports whether a run is a successful read-only exploration call.
 function isReadOnly(run: any) {
   if (!run) return false;
   const mcp = parseMcpName(run.name);
@@ -95,7 +84,6 @@ function isReadOnly(run: any) {
   return isReadOnlyFam(family(run.name, run.input), run);
 }
 
-// verbForKind capitalizes the call kind for child display.
 function verbForKind(kind: any = '') {
   switch (String(kind).toLowerCase()) {
     case 'read':
@@ -109,7 +97,6 @@ function verbForKind(kind: any = '') {
   }
 }
 
-// getPartsForRun returns the list of parts for a read-only run.
 function getBashParts(run: any) {
   let parts = run.display?.parts;
   if (typeof parts === 'string') {
@@ -145,7 +132,6 @@ const STATIC_PARTS: Record<string, any> = {
   execute: (run: any) => (Array.isArray(run.children) ? run.children : []).flatMap(getPartsForRun),
 };
 
-// getPartsForRun returns the list of parts for a read-only run.
 function getPartsForRun(run: any) {
   const fam = family(run.name, run.input);
   if (fam === 'bash') return getBashParts(run);
@@ -153,7 +139,6 @@ function getPartsForRun(run: any) {
   return handler ? handler(run) : [];
 }
 
-// formatGroupLabel renders "Explored 2 listings · 1 search · 1 file".
 export function formatGroupLabel(counts: any = {}) {
   const listings = counts.list || 0;
   const search = counts.search || 0;
@@ -174,7 +159,6 @@ export function formatGroupLabel(counts: any = {}) {
   return `Explored ${bits.join(' · ')}`;
 }
 
-// compactFeed turns a toolstrip block's runs into the compact feed model.
 function isRunFailed(run: any) {
   const exitCode = parseExitCode(run.output);
   return run.status === 'failed' || (exitCode !== null && exitCode !== 0);
@@ -381,7 +365,7 @@ function createEditItem(run: any, meta: any) {
   return {
     type: 'edit',
     path: stats.path,
-    title: intent || stats.path || 'Edited file',
+    title: intent || shortTarget(stats.path) || 'Edited file',
     target: intent && stats.path && intent !== stats.path ? stats.path : '',
     additions: stats.additions,
     deletions: stats.deletions,
@@ -463,6 +447,18 @@ function createBgItem(run: any, meta: any) {
   return { type: 'background', title: intent || arg, target: intent && intent !== arg ? arg : '', ...meta, run };
 }
 
+export function stripShellNoise(command: any = '') {
+  let cmd = String(command ?? '').trim();
+  const prefix = /^(?:(?:cd\s+[^\s;&]+|unset\s+[^;&|]+|export\s+[^;&|]+|sleep\s+[\d.]+|[A-Za-z_]\w*=[^\s;&]*)\s*(?:;|&&)\s*|[A-Za-z_]\w*=[^\s;&]*\s+)/;
+  for (let m = prefix.exec(cmd); m; m = prefix.exec(cmd)) cmd = cmd.slice(m[0].length);
+  return cmd || String(command ?? '').trim();
+}
+
+function outputHint(output: any = '') {
+  const n = String(output ?? '').split('\n').filter((l) => l.trim() && !/^exit code:\s*\d+$/.test(l.trim())).length;
+  return n > 1 ? `${n} lines` : '';
+}
+
 function createRanItem(run: any, meta: any, exitCode: any, isFailed: any) {
   const command = primaryArg(run.name, run.input) || run.name;
   const errorTail = isFailed ? parseErrorTail(run.output) : '';
@@ -470,8 +466,9 @@ function createRanItem(run: any, meta: any, exitCode: any, isFailed: any) {
   return {
     type: 'ran',
     command,
-    title: intent || command,
+    title: intent || stripShellNoise(command),
     target: intent && command && intent !== command ? command : '',
+    hint: isFailed || meta.running ? '' : outputHint(run.output),
     exitCode,
     errorTail,
     ...meta,
@@ -618,7 +615,6 @@ function makeRunMeta(run: any, isRunning: any, isFailed: any) {
   return { running: isRunning, failed: isFailed, elapsedMs, duration };
 }
 
-// compactFeed turns a toolstrip block's runs into the compact feed model.
 export function compactFeed(block: any, options: any = {}) {
   const runs = block?.runs ?? [];
   if (!Array.isArray(runs) || runs.length === 0) return [];
@@ -662,7 +658,6 @@ export function compactFeed(block: any, options: any = {}) {
   closeGroup();
   return items;
 }
-// summarizeChildren formats child tools into a one-liner like "3 read · 1 edit · 1 bash".
 export function summarizeChildren(children: any = []) {
   if (!Array.isArray(children) || children.length === 0) return '';
   const counts = new Map();
@@ -678,7 +673,6 @@ export function summarizeChildren(children: any = []) {
   return bits.join(' · ');
 }
 
-// childMutationStats finds diff stats for edit/write children.
 export function childMutationStats(children: any = []) {
   if (!Array.isArray(children)) return [];
   const stats = [];
@@ -694,7 +688,6 @@ export function childMutationStats(children: any = []) {
   return stats;
 }
 
-// markChildOverlap tags children that ran concurrently.
 export function markChildOverlap(children: any = []) {
   if (!Array.isArray(children) || children.length <= 1) return children;
   const ranges = children.map((c: any) => {

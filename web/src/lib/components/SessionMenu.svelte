@@ -24,8 +24,6 @@
       ? `${baseUrl || window.location.origin}/p/${project.id}/s/${session.id}`
       : window.location.href
   );
-  // A paste-ready block: the title, where the Project lives, and the link the app itself cannot
-  // show while installed (it has no URL bar).
   const reference = $derived(
     [
       `Session: ${session?.title || 'Untitled'}`,
@@ -43,7 +41,6 @@
     }
   }
 
-  // Long press (or a right click) on the header opens the menu; a scroll or a drag cancels the hold.
   function press(event: PointerEvent) {
     holdToLift(event, 450, {
       lift: () => (open = true),

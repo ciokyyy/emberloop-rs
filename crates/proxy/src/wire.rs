@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::protect::is_system_item;
-use crate::server::{ProxyCall, PROXY_TOOLS};
+use crate::server::ProxyCall;
 use crate::turnkeys;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +42,7 @@ pub fn prompt_text(pins: &PinnedPrompts, catalog: &str) -> String {
     let ids = [
         prompts::POLICY,
         prompts::PONYTAIL,
-        prompts::CAVEMAN,
+        prompts::VOICE,
         prompts::SUPERPOWERS,
     ];
     let mut text = String::new();
@@ -134,7 +134,6 @@ fn append_text_content(msg: &mut Value, text: &str) {
 /// Anthropic accepts at most this many `cache_control` breakpoints in one request.
 const MAX_BREAKPOINTS: usize = 4;
 
-/// Counts the `cache_control` marks anywhere in a request.
 fn breakpoints(value: &Value) -> usize {
     match value {
         Value::Object(map) => {
@@ -208,25 +207,13 @@ pub fn remove_edit_tool(request: &mut Value) {
     remove_tools(request, is_edit_tool);
 }
 
-/// Remove write declarations for read-only scout Sessions.
 pub fn remove_write_tool(request: &mut Value) {
     remove_tools(request, is_write_tool);
 }
 
-/// The only tools a goldfish may declare: read-only research, its plan and its report. No context
-/// tools: compression is off for a goldfish.
-pub const GOLDFISH_TOOLS: [&str; 7] = [
-    "read",
-    "grep",
-    "find",
-    "websearch",
-    "ctx_search",
-    "todo",
-    "submit",
-];
-
 /// Isolates a goldfish request: its system prompt becomes the persona plus the proxy policy, and
-/// only the `GOLDFISH_TOOLS` stay declared. Allowlist: any other name, built-in or not, goes.
+/// only the catalogue's `Role::Goldfish` tools stay declared. Every other name, built-in or not,
+/// goes.
 pub fn isolate_goldfish(wire: WireKind, request: &mut Value, pins: &PinnedPrompts, persona: &str) {
     remove_tools(request, outside_goldfish_allowlist);
     let mut text = persona.trim_end().to_string();
@@ -265,7 +252,10 @@ fn outside_goldfish_allowlist(tool: &Value) -> bool {
     if tool.get("functionDeclarations").is_some() {
         return false;
     }
-    !GOLDFISH_TOOLS.contains(&tool_name(tool))
+    // A goldfish declares only catalogue tools its role allows: `allows` alone would keep a
+    // harness tool the catalogue does not know.
+    !emberloop_core::toolset::get(tool_name(tool))
+        .is_some_and(|entry| entry.allows(emberloop_core::toolset::Role::Goldfish))
 }
 
 fn remove_tools(request: &mut Value, matches_tool: fn(&Value) -> bool) {
@@ -341,7 +331,7 @@ pub fn tool_aliases(request: &Value) -> HashMap<String, String> {
     let mut candidates: HashMap<&str, Option<&str>> = HashMap::new();
     for full in declared.iter().copied() {
         let bare = strip_tool_prefix(full);
-        if bare == full || known.contains(bare) || PROXY_TOOLS.contains(&bare) {
+        if bare == full || known.contains(bare) || emberloop_core::toolset::is_proxy(bare) {
             continue;
         }
         match candidates.get_mut(bare) {
@@ -462,7 +452,7 @@ pub fn note_unknown_tool_names(
     visit_response_tool_names(wire, payload, |name| {
         if declared.contains(name.as_str())
             || aliases.contains_key(name.as_str())
-            || PROXY_TOOLS.contains(&name.as_str())
+            || emberloop_core::toolset::is_proxy(name)
         {
             return;
         }
@@ -499,87 +489,38 @@ fn is_write_tool(tool: &Value) -> bool {
 struct ToolSpec {
     name: &'static str,
     description: String,
-    google_props: Value,
-    json_props: Value,
-    required: Value,
+    schema: &'static Value,
 }
 
 fn tool_specs(pins: &PinnedPrompts) -> Vec<ToolSpec> {
-    let text = |id: &str| pins.text(id).unwrap_or("").to_string();
-    vec![
-        ToolSpec {
-            name: "compress",
-            description: text(prompts::COMPRESS),
-            google_props: json!({
-                "ranges": {
-                    "type": "ARRAY",
-                    "description": "Every range to fold, numbered against the conversation as it is now",
-                    "items": {
-                        "type": "OBJECT",
-                        "properties": {
-                            "start": {"type": "INTEGER", "description": "First turn index to fold"},
-                            "end": {"type": "INTEGER", "description": "Turn index after the last folded turn"},
-                            "summary": {"type": "STRING", "description": "Summary of the folded turns, the only record kept"},
-                            "topic": {"type": "STRING", "description": "Optional short topic"}
-                        },
-                        "required": ["start", "end", "summary"]
-                    }
-                }
-            }),
-            json_props: json!({
-                "ranges": {
-                    "type": "array",
-                    "description": "Every range to fold, numbered against the conversation as it is now",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "start": {"type": "integer", "description": "First turn index to fold"},
-                            "end": {"type": "integer", "description": "Turn index after the last folded turn"},
-                            "summary": {"type": "string", "description": "Summary of the folded turns, the only record kept"},
-                            "topic": {"type": "string", "description": "Optional short topic"}
-                        },
-                        "required": ["start", "end", "summary"]
-                    }
-                }
-            }),
-            required: json!(["ranges"]),
-        },
-        ToolSpec {
-            name: "decompress",
-            description: text(prompts::DECOMPRESS),
-            google_props: json!({
-                "blockId": {"type": "STRING", "description": "Block id returned by compress"},
-                "toFile": {"type": "STRING", "description": "Plain file name under the session spill dir"},
-                "full": {"type": "BOOLEAN", "description": "Accepted for parity; phase 1 has one tier"}
-            }),
-            json_props: json!({
-                "blockId": {"type": "string", "description": "Block id returned by compress"},
-                "toFile": {"type": "string", "description": "Plain file name under the session spill dir"},
-                "full": {"type": "boolean", "description": "Accepted for parity; phase 1 has one tier"}
-            }),
-            required: json!(["blockId"]),
-        },
-        ToolSpec {
-            name: "search_context",
-            description: text(prompts::SEARCH_CONTEXT),
-            google_props: json!({
-                "query": {"type": "STRING", "description": "Words to find, case-insensitive"},
-                "limit": {"type": "INTEGER", "description": "Maximum results"}
-            }),
-            json_props: json!({
-                "query": {"type": "string", "description": "Words to find, case-insensitive"},
-                "limit": {"type": "integer", "description": "Maximum results"}
-            }),
-            required: json!(["query"]),
-        },
-        ToolSpec {
-            name: "acp_status",
-            description: text(prompts::ACP_STATUS_DESCRIPTION),
-            google_props: json!({}),
-            json_props: json!({}),
-            required: json!([]),
-        },
-    ]
+    emberloop_core::toolset::proxy()
+        .filter_map(|entry| {
+            Some(ToolSpec {
+                name: entry.name,
+                description: pins.text(entry.prompt).unwrap_or("").to_string(),
+                schema: emberloop_core::toolset::schema_json(entry.name)?,
+            })
+        })
+        .collect()
+}
+
+/// The Google dialect spells every JSON Schema type in capitals; nothing else changes.
+fn google_schema(schema: &Value) -> Value {
+    match schema {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, value)| {
+                    let rendered = match (key.as_str(), value) {
+                        ("type", Value::String(name)) => Value::String(name.to_uppercase()),
+                        _ => google_schema(value),
+                    };
+                    (key.clone(), rendered)
+                })
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(google_schema).collect()),
+        other => other.clone(),
+    }
 }
 
 fn inject_google_tools(request: &mut Value, specs: &[ToolSpec]) {
@@ -589,11 +530,7 @@ fn inject_google_tools(request: &mut Value, specs: &[ToolSpec]) {
             json!({
                 "name": s.name,
                 "description": s.description,
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": s.google_props,
-                    "required": s.required
-                }
+                "parameters": google_schema(s.schema),
             })
         })
         .collect();
@@ -632,11 +569,7 @@ fn inject_chat_tools(request: &mut Value, specs: &[ToolSpec]) {
                 "function": {
                     "name": s.name,
                     "description": s.description,
-                    "parameters": {
-                        "type": "object",
-                        "properties": s.json_props,
-                        "required": s.required
-                    }
+                    "parameters": s.schema
                 }
             })
         })
@@ -651,11 +584,7 @@ fn inject_anthropic_tools(request: &mut Value, specs: &[ToolSpec]) {
             json!({
                 "name": s.name,
                 "description": s.description,
-                "input_schema": {
-                    "type": "object",
-                    "properties": s.json_props,
-                    "required": s.required
-                }
+                "input_schema": s.schema
             })
         })
         .collect();
@@ -678,11 +607,7 @@ fn inject_responses_tools(request: &mut Value, specs: &[ToolSpec]) {
                 "type": "function",
                 "name": s.name,
                 "description": s.description,
-                "parameters": {
-                    "type": "object",
-                    "properties": s.json_props,
-                    "required": s.required
-                }
+                "parameters": s.schema
             })
         })
         .collect();
@@ -714,7 +639,6 @@ where
     }
 }
 
-/// The wire's own key for its conversation items.
 fn items_key(wire: WireKind) -> &'static str {
     match wire {
         WireKind::Google => "contents",
@@ -725,8 +649,11 @@ fn items_key(wire: WireKind) -> &'static str {
 
 /// The conversation turns, without system and developer items: those are protected and never
 /// fold, so they are not turns at all. `write_core_contents` writes them back.
+///
+/// Every wire's turns pass `turnkeys::files_tool_results_under_user` on the way out, so a tool
+/// result is a user turn here before it is stored, folded, carried or written to another wire.
 pub fn extract_core_contents(wire: WireKind, request: &Value) -> Option<Vec<Value>> {
-    match wire {
+    let mut turns = match wire {
         WireKind::Google => request
             .get("contents")
             .and_then(Value::as_array)
@@ -736,11 +663,13 @@ pub fn extract_core_contents(wire: WireKind, request: &Value) -> Option<Vec<Valu
                     .filter(|item| !is_system_item(item))
                     .cloned()
                     .collect()
-            }),
-        WireKind::OpenAiChat => chat_to_core(request.get("messages")?.as_array()?),
-        WireKind::Anthropic => anthropic_to_core(request.get("messages")?.as_array()?),
-        WireKind::OpenAiResponses => responses_to_core(request.get("input")?.as_array()?),
-    }
+            })?,
+        WireKind::OpenAiChat => chat_to_core(request.get("messages")?.as_array()?)?,
+        WireKind::Anthropic => anthropic_to_core(request.get("messages")?.as_array()?)?,
+        WireKind::OpenAiResponses => responses_to_core(request.get("input")?.as_array()?)?,
+    };
+    turnkeys::files_tool_results_under_user(&mut turns);
+    Some(turns)
 }
 
 /// Writes the turns back in the wire's shape. The request's system and developer items come first,
@@ -838,6 +767,9 @@ fn chat_msg_parts(msg: &Value, role: &str) -> Vec<Value> {
 fn core_to_chat(contents: &[Value]) -> Vec<Value> {
     let mut out = Vec::new();
     for turn in contents {
+        // A turn read from this wire is replayed byte for byte, role included: the `_raw` copy
+        // outranks the core role below, so a turn built for another wire would be written here in
+        // that wire's shape. Only same-wire turns and stored originals carry `_raw`.
         if let Some(raw) = turn.get(turnkeys::RAW) {
             out.push(raw.clone());
             continue;
@@ -1100,7 +1032,7 @@ fn is_harness_call(block: &Value) -> bool {
         && block
             .get("name")
             .and_then(Value::as_str)
-            .is_some_and(|name| !PROXY_TOOLS.contains(&name))
+            .is_some_and(|name| !emberloop_core::toolset::is_proxy(name))
 }
 
 /// Identity of a block the proxy does not model (thinking, images, unknown types): a digest of
@@ -1123,6 +1055,10 @@ fn opaque_part(block: &Value) -> Value {
 fn core_to_anthropic(contents: &[Value]) -> Vec<Value> {
     let mut out = Vec::new();
     for turn in contents {
+        // A turn read from this wire is replayed byte for byte, role included: the `_raw` copy
+        // outranks the core role below, so a turn built for another wire would be written here in
+        // that wire's shape — a `tool_result` under `assistant` is the 400 this rule prevents.
+        // Only same-wire turns and stored originals carry `_raw`.
         if let Some(raw) = turn.get(turnkeys::RAW) {
             out.push(raw.clone());
             continue;
@@ -1214,6 +1150,9 @@ fn responses_to_core(items: &[Value]) -> Option<Vec<Value>> {
 fn core_to_responses(contents: &[Value]) -> Vec<Value> {
     let mut out = Vec::new();
     for turn in contents {
+        // A turn read from this wire is replayed byte for byte, role included: the `_raw` copy
+        // outranks the core role below, so a turn built for another wire would be written here in
+        // that wire's shape. Only same-wire turns and stored originals carry `_raw`.
         if let Some(raw) = turn.get(turnkeys::RAW) {
             out.push(raw.clone());
             continue;
@@ -1273,7 +1212,7 @@ fn anthropic_call_in(payload: &Value) -> Option<ProxyCall> {
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        if !PROXY_TOOLS.contains(&name) {
+        if !emberloop_core::toolset::is_proxy(name) {
             continue;
         }
         let id = block
@@ -1301,7 +1240,7 @@ fn chat_call_in(payload: &Value) -> Option<ProxyCall> {
         for call in calls {
             let func = call.get("function").unwrap_or(call);
             let name = func.get("name").and_then(Value::as_str).unwrap_or_default();
-            if !PROXY_TOOLS.contains(&name) {
+            if !emberloop_core::toolset::is_proxy(name) {
                 continue;
             }
             let id = call
@@ -1333,7 +1272,7 @@ fn responses_call_in(payload: &Value) -> Option<ProxyCall> {
             continue;
         }
         let name = item.get("name").and_then(Value::as_str).unwrap_or_default();
-        if !PROXY_TOOLS.contains(&name) {
+        if !emberloop_core::toolset::is_proxy(name) {
             continue;
         }
         let id = item
@@ -1512,6 +1451,135 @@ mod tests {
         let text = prompt_text(&pins, "");
         assert!(!text.contains("Codebase memory"));
         assert!(prompt_text(&pins, "- a: b").ends_with("\n\n- a: b"));
+    }
+
+    // The hand-written table as it stood before the catalogue owned it:
+    // name, prompt id, and the JSON-dialect schema. Frozen on purpose.
+    const FROZEN: [(&str, &str, &str); 4] = [
+        (
+            "compress",
+            "compress",
+            r#"{"type":"object","properties":{"ranges":{"type":"array","description":"Every range to fold, numbered against the conversation as it is now","items":{"type":"object","properties":{"start":{"type":"integer","description":"First turn index to fold"},"end":{"type":"integer","description":"Turn index after the last folded turn"},"summary":{"type":"string","description":"Summary of the folded turns, the only record kept"},"topic":{"type":"string","description":"Optional short topic"}},"required":["start","end","summary"]}}},"required":["ranges"]}"#,
+        ),
+        (
+            "decompress",
+            "decompress",
+            r#"{"type":"object","properties":{"blockId":{"type":"string","description":"Block id returned by compress"},"toFile":{"type":"string","description":"Plain file name under the session spill dir"},"full":{"type":"boolean","description":"Accepted for parity; phase 1 has one tier"}},"required":["blockId"]}"#,
+        ),
+        (
+            "search_context",
+            "search_context",
+            r#"{"type":"object","properties":{"query":{"type":"string","description":"Words to find, case-insensitive"},"limit":{"type":"integer","description":"Maximum results"}},"required":["query"]}"#,
+        ),
+        (
+            "acp_status",
+            "acp_status.description",
+            r#"{"type":"object","properties":{},"required":[]}"#,
+        ),
+    ];
+
+    fn frozen_declarations(pins: &PinnedPrompts) -> Vec<(String, String, Value)> {
+        FROZEN
+            .iter()
+            .map(|(name, prompt, schema)| {
+                (
+                    (*name).to_string(),
+                    pins.text(prompt).unwrap_or("").to_string(),
+                    serde_json::from_str(schema).unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn proxy_tool_declarations_are_byte_identical_to_the_hand_written_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let pins =
+            PinnedPrompts::pin(&PromptStore::new(dir.path()), &PromptVars::default()).unwrap();
+        let rows = frozen_declarations(&pins);
+        assert_eq!(rows.len(), 4);
+
+        let mut google = json!({});
+        inject_tools_for_wire(WireKind::Google, &mut google, &pins);
+        let declarations: Vec<Value> = rows
+            .iter()
+            .map(|(name, description, schema)| {
+                json!({
+                    "name": name,
+                    "description": description,
+                    "parameters": google_schema(schema),
+                })
+            })
+            .collect();
+        assert_eq!(
+            google["tools"][0]["functionDeclarations"],
+            Value::Array(declarations)
+        );
+
+        for wire in [
+            WireKind::OpenAiChat,
+            WireKind::Anthropic,
+            WireKind::OpenAiResponses,
+        ] {
+            let mut request = json!({});
+            inject_tools_for_wire(wire, &mut request, &pins);
+            let tools = request["tools"].as_array().unwrap();
+            assert_eq!(tools.len(), rows.len(), "{wire:?}");
+            for (tool, (name, description, schema)) in tools.iter().zip(&rows) {
+                let parameters = json!({
+                    "type": "object",
+                    "properties": schema["properties"],
+                    "required": schema["required"],
+                });
+                let expected = match wire {
+                    WireKind::OpenAiChat => json!({
+                        "type": "function",
+                        "function": {"name": name, "description": description, "parameters": parameters},
+                    }),
+                    WireKind::Anthropic => json!({
+                        "name": name,
+                        "description": description,
+                        "input_schema": parameters,
+                    }),
+                    _ => json!({
+                        "type": "function",
+                        "name": name,
+                        "description": description,
+                        "parameters": parameters,
+                    }),
+                };
+                assert_eq!(tool, &expected, "{wire:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn google_schema_only_uppercases_type_values() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "rows": {
+                    "type": "array",
+                    "description": "a type of row",
+                    "items": {"type": "object", "properties": {"n": {"type": "integer"}}},
+                },
+            },
+            "required": ["rows"],
+        });
+        assert_eq!(
+            google_schema(&schema),
+            json!({
+                "type": "OBJECT",
+                "properties": {
+                    "rows": {
+                        "type": "ARRAY",
+                        "description": "a type of row",
+                        "items": {"type": "OBJECT", "properties": {"n": {"type": "INTEGER"}}},
+                    },
+                },
+                "required": ["rows"],
+            })
+        );
     }
 
     fn breakpoint() -> Value {
@@ -1756,31 +1824,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let pins =
             PinnedPrompts::pin(&PromptStore::new(dir.path()), &PromptVars::default()).unwrap();
-        let drop = [
-            "edit",
-            "write",
-            "bash",
-            "background",
-            "execute",
-            "skill_search",
-            "retry_call",
-            "compress",
-            "decompress",
-            "search_context",
-            "acp_status",
-            "Read",
-            "Bash",
-            "WebFetch",
-        ];
-        let keep = [
-            "read",
-            "grep",
-            "find",
-            "websearch",
-            "ctx_search",
-            "todo",
-            "submit",
-        ];
+        // Which catalogue tools a goldfish keeps and which it loses is the catalogue's answer, so
+        // this test cannot drift from it; the capitalised names are the harness's own.
+        let keep: Vec<&str> = emberloop_core::toolset::ALL
+            .iter()
+            .filter(|entry| entry.surface != emberloop_core::toolset::Surface::Internal)
+            .filter(|entry| entry.allows(emberloop_core::toolset::Role::Goldfish))
+            .map(|entry| entry.name)
+            .collect();
+        let drop: Vec<&str> = emberloop_core::toolset::ALL
+            .iter()
+            .filter(|entry| !entry.allows(emberloop_core::toolset::Role::Goldfish))
+            .map(|entry| entry.name)
+            .collect();
         let google = |names: Vec<&str>| json!([{"functionDeclarations": names.iter().map(|n| json!({"name": n})).collect::<Vec<_>>()}]);
         let chat = |names: Vec<&str>| {
             Value::Array(
@@ -1801,6 +1857,7 @@ mod tests {
         // The harness mangles allowed names too: `mcp__el__read`, `el_grep`.
         let mut all: Vec<&str> = drop.to_vec();
         all.extend(keep);
+        all.extend(["Read", "Bash", "WebFetch"]);
         all.extend(["mcp__el__read", "el_grep", "mcp_el_read", "mcp_el_grep"]);
         all.extend(["mcp_el_edit", "mcp_el_write", "mcp_el_execute"]);
         let shapes = [
@@ -1850,7 +1907,12 @@ mod tests {
                 .collect();
             names.sort();
             names.dedup();
-            let mut want: Vec<String> = GOLDFISH_TOOLS.iter().map(|n| n.to_string()).collect();
+            let mut want: Vec<String> = emberloop_core::toolset::ALL
+                .iter()
+                .filter(|entry| entry.allows(emberloop_core::toolset::Role::Goldfish))
+                .filter(|entry| entry.surface != emberloop_core::toolset::Surface::Internal)
+                .map(|entry| entry.name.to_string())
+                .collect();
             want.sort();
             assert_eq!(names, want, "{wire:?}");
 
@@ -1871,7 +1933,7 @@ mod tests {
                 assert!(!text.contains(absent), "{wire:?} carried {absent}");
             }
             assert!(!request.to_string().contains(marker), "{wire:?}");
-            for id in [prompts::PONYTAIL, prompts::CAVEMAN, prompts::SUPERPOWERS] {
+            for id in [prompts::PONYTAIL, prompts::VOICE, prompts::SUPERPOWERS] {
                 let part = pins.text(id).unwrap_or_default().trim();
                 assert!(part.is_empty() || !text.contains(part), "{wire:?} {id}");
             }
@@ -1889,6 +1951,29 @@ mod tests {
             agy["tools"][0]["functionDeclarations"],
             json!([{"name": "mcp_el_read"}, {"name": "mcp_el_grep"}])
         );
+    }
+
+    #[test]
+    fn the_tool_tables_live_in_the_catalogue() {
+        // G3, G4, G5: one home for a tool name, and none of these modules keeps a list beside it.
+        // Each needle is spelled through `concat!` so this test's own text is not a hit.
+        const TABLES: [&str; 3] = [
+            concat!("GOLDFISH", "_TOOLS"),
+            concat!("PROXY", "_TOOLS"),
+            concat!("\"ctx", "_search\""),
+        ];
+        for (file, source) in [
+            ("wire.rs", include_str!("wire.rs")),
+            ("server.rs", include_str!("server.rs")),
+            ("ctx.rs", include_str!("ctx.rs")),
+        ] {
+            for table in TABLES {
+                assert!(
+                    !source.contains(table),
+                    "{file} names {table}; ask `emberloop_core::toolset` instead"
+                );
+            }
+        }
     }
 
     #[test]
@@ -2044,5 +2129,89 @@ mod tests {
             &mut payload,
             &HashMap::new()
         ));
+    }
+
+    /// A Google history files its tool results under `model`; every other wire must take them as a
+    /// user turn, or Anthropic answers `400 messages.1: tool_result blocks can only be in user
+    /// messages` (D7, CUJ 1).
+    #[test]
+    fn a_tool_result_is_a_user_turn_on_every_wire() {
+        let google = json!({"contents": [
+            {"role": "user", "parts": [{"text": "look"}]},
+            {"role": "model", "parts": [{"functionCall": {"id": "c1", "name": "read", "args": {}}}]},
+            {"role": "model", "parts": [{"functionResponse": {"id": "c1", "name": "read", "response": {"result": "ok"}}}]},
+        ]});
+        let contents = extract_core_contents(WireKind::Google, &google).expect("google contents");
+
+        let mut anthropic = json!({"messages": []});
+        write_core_contents(WireKind::Anthropic, &mut anthropic, &contents);
+        let result = &anthropic["messages"][2];
+        assert_eq!(result["role"], "user");
+        assert_eq!(result["content"][0]["type"], "tool_result");
+        assert_eq!(result["content"][0]["tool_use_id"], "c1");
+        assert_no_assistant_tool_result(WireKind::Anthropic, &anthropic);
+
+        let mut chat = json!({"messages": []});
+        write_core_contents(WireKind::OpenAiChat, &mut chat, &contents);
+        assert_eq!(chat["messages"][2]["role"], "tool");
+        assert_eq!(chat["messages"][2]["tool_call_id"], "c1");
+        assert_no_assistant_tool_result(WireKind::OpenAiChat, &chat);
+
+        let mut responses = json!({"input": []});
+        write_core_contents(WireKind::OpenAiResponses, &mut responses, &contents);
+        assert_eq!(responses["input"][2]["type"], "function_call_output");
+        assert_eq!(responses["input"][2]["call_id"], "c1");
+        assert_no_assistant_tool_result(WireKind::OpenAiResponses, &responses);
+
+        let mut back = json!({"contents": []});
+        write_core_contents(WireKind::Google, &mut back, &contents);
+        assert_eq!(back["contents"][2]["role"], "user");
+    }
+
+    /// The ingress rule changes nothing a well-formed body already satisfies, so a Session's bytes
+    /// stay stable on every wire.
+    #[test]
+    fn a_well_formed_history_passes_ingress_unchanged() {
+        let google = json!({"contents": [
+            {"role": "user", "parts": [{"text": "look"}]},
+            {"role": "model", "parts": [{"functionCall": {"id": "c1", "name": "read", "args": {}}}]},
+            {"role": "user", "parts": [{"functionResponse": {"id": "c1", "name": "read", "response": {"result": "ok"}}}]},
+        ]});
+        let contents = extract_core_contents(WireKind::Google, &google).expect("google contents");
+        let mut once = json!({"contents": []});
+        write_core_contents(WireKind::Google, &mut once, &contents);
+        assert_eq!(once, google);
+
+        let again = extract_core_contents(WireKind::Google, &once).expect("google contents");
+        assert_eq!(again, contents);
+        let mut twice = json!({"contents": []});
+        write_core_contents(WireKind::Google, &mut twice, &again);
+        assert_eq!(twice, once);
+    }
+
+    fn assert_no_assistant_tool_result(wire: WireKind, body: &Value) {
+        let key = match wire {
+            WireKind::OpenAiChat | WireKind::Anthropic => "messages",
+            _ => "input",
+        };
+        for item in body[key].as_array().expect("items") {
+            let role = item.get("role").and_then(Value::as_str).unwrap_or("");
+            if !matches!(role, "assistant" | "model") {
+                continue;
+            }
+            let blocks = item
+                .get("content")
+                .or_else(|| item.get("parts"))
+                .and_then(Value::as_array);
+            let carries_result = blocks.is_some_and(|blocks| {
+                blocks.iter().any(|block| {
+                    block["type"] == "tool_result" || block.get("functionResponse").is_some()
+                })
+            });
+            assert!(
+                !carries_result,
+                "{wire:?} files a tool result under {role}: {item}"
+            );
+        }
     }
 }

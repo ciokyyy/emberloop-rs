@@ -27,10 +27,8 @@ fn write_override(dir: &Path, id: &str, text: &str) {
 fn tool_guidance_keeps_edits_anchored_and_find_graph_aware() {
     assert!(default_text(POLICY).contains("Use hashline `edit` for existing files"));
     assert!(default_text(TOOL_EDIT).contains("PUT 4.=4:"));
-    // A short body must not eat the lines a range covers.
     assert!(default_text(TOOL_EDIT).contains("replaces every line from N through M"));
     assert!(default_text(COMPRESS_PROMPT).contains("pending step"));
-    // Python edits route through the hashline tool, not around it.
     assert!(default_text(TOOL_EXECUTE).contains("tools.edit(input="));
     let find = default_text(TOOL_FIND);
     for named in ["`direction`", "`depth`", "`inbound`", "`outbound`"] {
@@ -115,6 +113,8 @@ const SHELL_COMMANDS: &[&str] = &["npm", "ls"];
 fn backticked_identifiers_in_model_text_name_a_real_tool_or_argument() {
     let texts = [
         POLICY,
+        VOICE,
+        PONYTAIL,
         COMPRESS,
         SEARCH_CONTEXT,
         NUDGE_FIRST,
@@ -316,27 +316,25 @@ fn ponytail_off_is_empty_and_levels_keep_their_row() {
 }
 
 #[test]
-fn caveman_register_keeps_only_the_ultra_row_and_examples() {
+fn voice_is_pinned_whole_and_ponytail_filter_drops_only_other_level_rows() {
     let dir = tempdir().unwrap();
     let store = PromptStore::new(dir.path());
-    let text = caveman_text(&store, &vars()).unwrap();
+    let mut vars = vars();
+    vars.level = "off".into();
+    let pins = PinnedPrompts::pin(&store, &vars).unwrap();
 
-    assert!(text.starts_with("CAVEMAN MODE ACTIVE — level: ultra"));
-    assert!(text.contains("| **ultra** |"));
-    assert!(!text.contains("| **lite** |"));
-    assert!(!text.contains("| **full** |"));
-    assert!(!text.contains("| **wenyan-ultra** |"));
-    assert!(text.contains("- ultra: \"Inline obj prop, new ref, re-render. `useMemo`.\""));
-    assert!(!text.contains("- full: "));
-    assert!(!text.contains("- wenyan-ultra: "));
-    // The skill's frontmatter is not model-facing.
-    assert!(!text.contains("argument-hint"));
-    assert!(text.ends_with(
-        "CAVEMAN MODE ACTIVE (ultra). Enforce this reply: Drop articles, filler, \
-         pleasantries, hedging, and excess conjunctions. Prefer fragments over full \
-         natural-prose sentences. State each fact once. No preamble or recap. \
-         Technical terms, code, commands, paths, and errors stay exact."
-    ));
+    let voice = pins.text(VOICE).unwrap();
+    assert_eq!(voice.trim_end(), default_text(VOICE).trim_end());
+    assert!(voice.starts_with("# Voice"));
+    assert!(!voice.contains("CAVEMAN"));
+
+    let body = strip_frontmatter(default_text(PONYTAIL)).lines().count();
+    let full = ponytail_text(&store, "full", &vars).unwrap();
+    assert_eq!(
+        full.lines().count(),
+        body - 2,
+        "only the lite and ultra rows go"
+    );
 }
 
 #[test]
@@ -375,8 +373,6 @@ fn listing_reports_hashes_and_difference() {
 }
 
 fn wait_until(mut done: impl FnMut() -> bool) {
-    // The watcher is a real thread on a real interval, so the wait is a real
-    // deadline: yielding keeps it out of the check's sleep budget.
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while !done() {
         assert!(

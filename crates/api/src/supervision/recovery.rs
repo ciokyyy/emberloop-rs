@@ -1,15 +1,13 @@
 //! Subagent fallback ladder recovery engine: error classification, same-rung retries, and rung escalation.
+use super::{notify_failure, prompt_child_raw, Error, Supervisor};
 use crate::state::AppState;
 use axum::http::StatusCode;
 use emberloop_core::events::{EventKind, SessionEvent};
 use std::sync::Arc;
 use tokio::sync::Notify;
 
-type Error = (StatusCode, String);
-
 pub(crate) const CONTINUATION_PROMPT: &str = "The previous model attempt was interrupted after partial progress. Continue the same task from the existing conversation history without repeating completed work.";
 
-// Hard rules run before transient rules so a 429 quota/billing error escalates immediately instead of retrying.
 const HARD_STATUS_CODES: &[&str] = &["401", "402", "403", "400"];
 const HARD_ERROR_NEEDLES: &[&str] = &[
     "unauthorized",
@@ -77,7 +75,7 @@ enum RunPhase {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct SubagentRun {
+pub(super) struct SubagentRun {
     generation: u64,
     ladder: Vec<crate::state::ModelRung>,
     rung_index: usize,
@@ -86,6 +84,20 @@ pub(crate) struct SubagentRun {
     had_progress: bool,
     phase: RunPhase,
     wake_cancel: Arc<Notify>,
+}
+
+impl SubagentRun {
+    /// Marks the run terminal and wakes any in-flight backoff wait.
+    pub(super) fn mark_terminal(&mut self) {
+        self.generation += 1;
+        self.phase = RunPhase::Terminal;
+        self.wake_cancel.notify_waiters();
+    }
+
+    /// Wakes a backoff wait when the run is pruned instead of finished.
+    pub(super) fn stop_waiting(&self) {
+        self.wake_cancel.notify_waiters();
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,33 +168,16 @@ fn prompt_for_recovery(run: &SubagentRun) -> String {
     }
 }
 
-pub async fn mark_cancelled(state: &AppState, session_id: &str) {
-    let mut runs = state.subagent_runs.lock().await;
-    if let Some(run) = runs.get_mut(session_id) {
-        run.generation += 1;
-        run.phase = RunPhase::Terminal;
-        run.wake_cancel.notify_waiters();
-    }
-}
-
-pub async fn remove_run(state: &AppState, session_id: &str) {
-    let mut runs = state.subagent_runs.lock().await;
-    if let Some(run) = runs.remove(session_id) {
-        run.wake_cancel.notify_waiters();
-    }
-}
-
 async fn finish_exhausted(state: &AppState, child_id: &str, final_error: &str) {
     if let Some(current) = state.sessions.get(child_id).await {
-        if let Err(error) =
-            crate::subagents::notify_failure(state, &current, "error", final_error).await
-        {
+        if let Err(error) = notify_failure(state, &current, "error", final_error).await {
             tracing::error!(?error, "could not notify parent of subagent error");
         }
     }
 }
 
-pub(crate) async fn execute_subagent_prompt(
+pub(super) async fn execute_subagent_prompt(
+    supervisor: &Supervisor,
     state: &AppState,
     child_id: &str,
     ladder: Vec<crate::state::ModelRung>,
@@ -190,12 +185,12 @@ pub(crate) async fn execute_subagent_prompt(
     prompt: String,
 ) -> Result<(), Error> {
     let generation = {
-        let mut runs = state.subagent_runs.lock().await;
-        let next_gen = runs.get(child_id).map_or(1, |prev| {
+        let mut inner = supervisor.state.lock().await;
+        let next_gen = inner.runs.get(child_id).map_or(1, |prev| {
             prev.wake_cancel.notify_waiters();
             prev.generation + 1
         });
-        runs.insert(
+        inner.runs.insert(
             child_id.to_string(),
             SubagentRun {
                 generation: next_gen,
@@ -211,10 +206,10 @@ pub(crate) async fn execute_subagent_prompt(
         next_gen
     };
 
-    let send_res = crate::subagents::prompt_child_raw(state, child_id, prompt).await;
+    let send_res = prompt_child_raw(state, child_id, prompt).await;
     let initial_error = {
-        let mut runs = state.subagent_runs.lock().await;
-        let Some(run) = runs.get_mut(child_id) else {
+        let mut inner = supervisor.state.lock().await;
+        let Some(run) = inner.runs.get_mut(child_id) else {
             return Ok(());
         };
         if run.generation != generation {
@@ -238,7 +233,7 @@ pub(crate) async fn execute_subagent_prompt(
         }
     };
 
-    match recover_loop(state, child_id, generation, initial_error).await {
+    match recover_loop(supervisor, state, child_id, generation, initial_error).await {
         RecoveryOutcome::Recovered | RecoveryOutcome::Aborted => Ok(()),
         RecoveryOutcome::Exhausted(final_error) => {
             finish_exhausted(state, child_id, &final_error).await;
@@ -262,7 +257,6 @@ async fn reconfigure_for_rung(
         crate::session_setup::configure(state, &mut meta, Some(rung.model.clone()), effort.clone())
             .await;
     if let Err((StatusCode::CONFLICT, _)) = &configured {
-        // If configure_model just evicted a dead harness handle on rollback failure, retry once on fresh spawn state.
         if !state.steers.queue(child_id).is_turn_active() {
             crate::session_setup::configure(state, &mut meta, Some(rung.model.clone()), effort)
                 .await?;
@@ -281,20 +275,20 @@ async fn reconfigure_for_rung(
 }
 
 async fn next_recovery_step(
-    state: &AppState,
+    supervisor: &Supervisor,
     child_id: &str,
     generation: u64,
     current_error: &str,
 ) -> Result<RecoveryStep, RecoveryOutcome> {
-    let mut runs = state.subagent_runs.lock().await;
-    let Some(run) = runs.get_mut(child_id) else {
+    let mut inner = supervisor.state.lock().await;
+    let Some(run) = inner.runs.get_mut(child_id) else {
         return Err(RecoveryOutcome::Exhausted(current_error.to_string()));
     };
     if run.generation != generation || matches!(run.phase, RunPhase::Terminal) {
         return Err(RecoveryOutcome::Aborted);
     }
     if classify_error(current_error) == ErrorClass::Transient && run.transient_attempts < 2 {
-        let delay = state.subagent_retry_backoffs[run.transient_attempts as usize];
+        let delay = supervisor.retry_backoffs[run.transient_attempts as usize];
         run.transient_attempts += 1;
         return Ok(RecoveryStep::RetrySameRung {
             delay,
@@ -326,16 +320,16 @@ async fn wait_retry_backoff(delay: std::time::Duration, wake_cancel: &Notify) ->
 }
 
 async fn send_recovery_prompt(
+    supervisor: &Supervisor,
     state: &AppState,
     child_id: &str,
     generation: u64,
     prompt: String,
 ) -> Result<RecoveryOutcome, String> {
-    // Let watch_errors drain any EventKind::Error emitted before the previous attempt returned.
     tokio::task::yield_now().await;
     {
-        let mut runs = state.subagent_runs.lock().await;
-        let Some(run) = runs.get_mut(child_id) else {
+        let mut inner = supervisor.state.lock().await;
+        let Some(run) = inner.runs.get_mut(child_id) else {
             return Ok(RecoveryOutcome::Aborted);
         };
         if run.generation != generation || matches!(run.phase, RunPhase::Terminal) {
@@ -343,9 +337,9 @@ async fn send_recovery_prompt(
         }
         run.phase = RunPhase::InSyncPrompt { sync_error: None };
     }
-    let send_res = crate::subagents::prompt_child_raw(state, child_id, prompt).await;
-    let mut runs = state.subagent_runs.lock().await;
-    let Some(run) = runs.get_mut(child_id) else {
+    let send_res = prompt_child_raw(state, child_id, prompt).await;
+    let mut inner = supervisor.state.lock().await;
+    let Some(run) = inner.runs.get_mut(child_id) else {
         return Ok(RecoveryOutcome::Aborted);
     };
     if run.generation != generation {
@@ -372,6 +366,7 @@ async fn send_recovery_prompt(
 }
 
 async fn recover_loop(
+    supervisor: &Supervisor,
     state: &AppState,
     child_id: &str,
     generation: u64,
@@ -379,7 +374,8 @@ async fn recover_loop(
 ) -> RecoveryOutcome {
     let mut current_error = initial_error;
     loop {
-        let step = match next_recovery_step(state, child_id, generation, &current_error).await {
+        let step = match next_recovery_step(supervisor, child_id, generation, &current_error).await
+        {
             Ok(step) => step,
             Err(outcome) => return outcome,
         };
@@ -402,33 +398,33 @@ async fn recover_loop(
                 prompt
             }
         };
-        match send_recovery_prompt(state, child_id, generation, prompt).await {
+        match send_recovery_prompt(supervisor, state, child_id, generation, prompt).await {
             Ok(outcome) => return outcome,
             Err(err) => current_error = err,
         }
     }
 }
 
-async fn handle_status_event(state: &AppState, event: &SessionEvent) {
+async fn handle_status_event(supervisor: &Supervisor, event: &SessionEvent) {
     match event.data["state"].as_str().unwrap_or("") {
-        "cancelled" => mark_cancelled(state, &event.session_id).await,
+        "cancelled" => supervisor.mark_cancelled(&event.session_id).await,
         "working" => {
-            let mut runs = state.subagent_runs.lock().await;
+            let mut inner = supervisor.state.lock().await;
             if let Some(SubagentRun {
                 phase: RunPhase::Running { errored_this_turn },
                 ..
-            }) = runs.get_mut(&event.session_id)
+            }) = inner.runs.get_mut(&event.session_id)
             {
                 *errored_this_turn = false;
             }
         }
         "idle" => {
-            let mut runs = state.subagent_runs.lock().await;
+            let mut inner = supervisor.state.lock().await;
             if let Some(SubagentRun {
                 had_progress,
                 phase: RunPhase::Running { errored_this_turn },
                 ..
-            }) = runs.get_mut(&event.session_id)
+            }) = inner.runs.get_mut(&event.session_id)
             {
                 if !*errored_this_turn {
                     *had_progress = true;
@@ -439,23 +435,23 @@ async fn handle_status_event(state: &AppState, event: &SessionEvent) {
     }
 }
 
-async fn handle_progress_event(state: &AppState, session_id: &str) {
-    let mut runs = state.subagent_runs.lock().await;
-    if let Some(run) = runs.get_mut(session_id) {
+async fn handle_progress_event(supervisor: &Supervisor, session_id: &str) {
+    let mut inner = supervisor.state.lock().await;
+    if let Some(run) = inner.runs.get_mut(session_id) {
         if !matches!(run.phase, RunPhase::Terminal) {
             run.had_progress = true;
         }
     }
 }
 
-async fn handle_error_event(state: &AppState, event: &SessionEvent) {
+async fn handle_error_event(supervisor: &Supervisor, state: &AppState, event: &SessionEvent) {
     let message = event.data["message"]
         .as_str()
         .unwrap_or("Subagent failed")
         .to_string();
     let spawn_gen = {
-        let mut runs = state.subagent_runs.lock().await;
-        match runs.get_mut(&event.session_id) {
+        let mut inner = supervisor.state.lock().await;
+        match inner.runs.get_mut(&event.session_id) {
             None => None,
             Some(run) => match &mut run.phase {
                 RunPhase::Terminal | RunPhase::Recovering => return,
@@ -479,38 +475,58 @@ async fn handle_error_event(state: &AppState, event: &SessionEvent) {
         }
         return;
     };
+    let supervisor_clone = supervisor.clone();
     let state_clone = state.clone();
     let child_id = event.session_id.clone();
     tokio::spawn(async move {
-        if let RecoveryOutcome::Exhausted(final_error) =
-            recover_loop(&state_clone, &child_id, generation, message).await
+        if let RecoveryOutcome::Exhausted(final_error) = recover_loop(
+            &supervisor_clone,
+            &state_clone,
+            &child_id,
+            generation,
+            message,
+        )
+        .await
         {
             finish_exhausted(&state_clone, &child_id, &final_error).await;
         }
     });
 }
 
-pub fn watch_errors(state: AppState) -> tokio::task::JoinHandle<()> {
-    let mut events = state.event_bus.subscribe();
-    tokio::spawn(async move {
-        loop {
-            match events.recv().await {
-                Ok(event) if event.seq > 0 => match event.kind {
-                    EventKind::Status => handle_status_event(&state, &event).await,
-                    EventKind::AssistantChunk | EventKind::ToolFinished => {
-                        handle_progress_event(&state, &event.session_id).await
-                    }
-                    EventKind::Error => handle_error_event(&state, &event).await,
-                    _ => {}
-                },
-                Ok(_) => {}
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(count)) => {
-                    tracing::error!(count, "subagent error watcher lagged");
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
-            }
+/// A refusal ends the turn as a normal `idle`, so no `Error` event reaches the ladder; the model's
+/// own text (a quota notice, for one) is the reason, and the ladder must escalate on it.
+pub(super) fn is_refusal(event: &SessionEvent) -> bool {
+    event.kind == EventKind::Status
+        && event.data["state"] == "idle"
+        && event.data["stopReason"] == "refusal"
+}
+
+async fn handle_refusal(supervisor: &Supervisor, state: &AppState, event: &SessionEvent) {
+    let said = super::submit::take_turn_text(supervisor, &event.session_id).await;
+    let message = format!("model refused the turn: {}", said.trim());
+    let error = SessionEvent::new(
+        &event.session_id,
+        event.seq,
+        EventKind::Error,
+        serde_json::json!({ "message": message }),
+    );
+    handle_error_event(supervisor, state, &error).await;
+}
+
+/// The recovery half of the one watcher: only sequenced events move a run.
+pub(super) async fn handle(supervisor: &Supervisor, state: &AppState, event: &SessionEvent) {
+    if event.seq == 0 {
+        return;
+    }
+    match event.kind {
+        EventKind::Status if is_refusal(event) => handle_refusal(supervisor, state, event).await,
+        EventKind::Status => handle_status_event(supervisor, event).await,
+        EventKind::AssistantChunk | EventKind::ToolFinished => {
+            handle_progress_event(supervisor, &event.session_id).await
         }
-    })
+        EventKind::Error => handle_error_event(supervisor, state, event).await,
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -560,7 +576,6 @@ mod tests {
 
     #[test]
     fn status_codes_require_non_alphanumeric_boundaries() {
-        // Numeric substrings inside identifiers or larger numbers do not trigger status code rules.
         assert_eq!(
             classify_error("timeout connecting on port 5000"),
             ErrorClass::Transient

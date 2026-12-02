@@ -14,6 +14,16 @@ pub struct Project {
     pub tools: Vec<ProjectTool>,
 }
 
+impl Project {
+    /// The Project's tool names whose `enabled` flag is on, in file order.
+    pub fn enabled_tools(&self) -> impl Iterator<Item = &str> + '_ {
+        self.tools
+            .iter()
+            .filter(|tool| tool.enabled)
+            .map(|tool| tool.name.as_str())
+    }
+}
+
 /// One MCP server a Project's Sessions may use, matched to `mcp.json` by `name`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ProjectTool {
@@ -205,7 +215,6 @@ mod tests {
         let updated = store.get("proj_1").await.unwrap();
         assert_eq!(updated.name, "Updated Name");
 
-        // Reload
         let store2 = ProjectsStore::load(&file).await.unwrap();
         assert_eq!(store2.get("proj_1").await.unwrap().name, "Updated Name");
 
@@ -314,6 +323,24 @@ mod tests {
         assert_eq!(
             reject(&store, vec![tool("photos", "ftp://box/mcp", true)]).await,
             "project tools: url must be http(s)"
+        );
+    }
+
+    #[test]
+    fn enabled_tools_keeps_file_order_and_skips_disabled() {
+        let project = Project {
+            id: "proj_1".into(),
+            name: "Test Project".into(),
+            root: PathBuf::from("/tmp/test"),
+            tools: vec![
+                tool("zeta", "", true),
+                tool("alpha", "", false),
+                tool("mid", "", true),
+            ],
+        };
+        assert_eq!(
+            project.enabled_tools().collect::<Vec<_>>(),
+            vec!["zeta", "mid"]
         );
     }
 }

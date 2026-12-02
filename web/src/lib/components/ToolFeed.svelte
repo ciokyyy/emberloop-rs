@@ -1,4 +1,3 @@
-<!-- Quiet dot tool feed: 32px rows (44px mobile), 5px status dot, intent title, always-visible duration, all rows closed by default except failed. -->
 <script lang="ts">
   import { collapse } from '$lib/motion';
   import { compactFeed } from '$lib/compactFeed';
@@ -89,7 +88,6 @@
   >›</span>
 {/snippet}
 
-<!-- Turn collapse line -->
 {#snippet turnLine(item: any, idx: number)}
   {@const open = isRowExpanded(`turn-${idx}`, false)}
   <button
@@ -118,7 +116,6 @@
   {/if}
 {/snippet}
 
-<!-- Explored Group -->
 {#snippet exploredGroup(item: any, idx: number)}
   {@const open = isGroupExpanded(idx)}
   <div class="explored-group my-0.5">
@@ -185,7 +182,6 @@
 
 {#snippet shellCommand(command: any)}{#each highlightShell(command) as tok, t (t)}{#if tok.cls}<span class={tok.cls}>{tok.text}</span>{:else}{tok.text}{/if}{/each}{/snippet}
 
-<!-- Ran row -->
 {#snippet ranRow(item: any, idx: number)}
   {#if item.failed}
     {@render ranFailed(item, idx)}
@@ -209,6 +205,9 @@
         {#if item.target}
           <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg-4">{item.target}</span>
         {/if}
+        {#if item.hint}
+          <span class="shrink-0 text-xs text-fg-4 tabular-nums">{item.hint}</span>
+        {/if}
         {#if item.duration}
           <span class="shrink-0 text-xs {item.running ? 'text-status-working' : 'text-fg-4'} tabular-nums">{item.duration}</span>
         {/if}
@@ -225,7 +224,6 @@
   {/if}
 {/snippet}
 
-<!-- Failed row with tint, open by default -->
 {#snippet ranFailed(item: any, idx: number)}
   {@const key = `ran-${idx}`}
   {@const open = isRowExpanded(key, true)}
@@ -260,7 +258,6 @@
   </div>
 {/snippet}
 
-<!-- Edit / Write row -->
 {#snippet editRow(item: any, idx: number)}
   {@const key = `edit-${idx}`}
   {@const open = isRowExpanded(key, item.failed)}
@@ -301,7 +298,6 @@
   </div>
 {/snippet}
 
-<!-- Thinking row -->
 {#snippet thinkingRow(item: any, idx: number)}
   {#if item.empty}
     <div class="thinking-pulse my-0.5 flex min-h-[44px] items-center gap-2.5 px-2 text-[13px] text-fg-4 sm:min-h-[32px]" data-testid="thinking-pulse">
@@ -345,7 +341,6 @@
   </div>
 {/snippet}
 
-<!-- Shared dot row for web, agent, submit, background, compress, decompress, mcp -->
 {#snippet simpleRow(item: any, key: string, cls: string, language: string = '')}
   {@const open = isRowExpanded(key, item.failed)}
   <div class="{cls} my-0.5 {item.failed ? 'rounded-lg bg-[var(--tool-failed-tint)] p-1.5' : ''}">
@@ -378,7 +373,6 @@
   </div>
 {/snippet}
 
-<!-- Execute row: always closed unless failed -->
 {#snippet executeRow(item: any, idx: number)}
   {@const key = `exec-${idx}`}
   {@const open = isRowExpanded(key, item.failed)}
@@ -494,7 +488,6 @@
     padding: 2px 0;
   }
 
-  /* The embed icon carries its own right margin for inline text; a flex row already has a gap. */
   .tool-feed :global(.md-file-icon) {
     margin-right: 0;
   }

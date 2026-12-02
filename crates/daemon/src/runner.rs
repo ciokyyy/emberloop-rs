@@ -12,18 +12,18 @@ use emberloop_core::steer::{
     deliver_idle, SteerEntry, SteerImage, SteerKind, SteerQueue, SteerQueues, SteerWaker,
 };
 use futures::StreamExt;
-use harness::{Harness, HarnessEvent, HarnessSession, HarnessWiring, PromptImage};
+use harness::{Harness, HarnessEvent, HarnessSession, PromptImage};
 use prompts::PromptStore;
 use proxy::ProxyState;
 use std::sync::Mutex as StdMutex;
 use std::time::{Duration, Instant};
-use store::{DataRoot, EventLog, Project, ProjectsStore, SessionMeta, SessionsStore};
+use store::{DataRoot, EventLog, ProjectsStore, SessionMeta, SessionsStore};
 use tokio::sync::{Mutex, RwLock};
 
-/// How often the idle watcher checks the Sessions.
 const IDLE_CHECK_EVERY: Duration = Duration::from_secs(30);
-/// How often the background watcher checks for exited background commands.
 const BACKGROUND_CHECK_EVERY: Duration = Duration::from_secs(2);
+/// How long a cancelled turn may take to end before the runner ends it by force.
+const CANCEL_GRACE: Duration = Duration::from_secs(10);
 /// The daemon's turn loop: one harness process per Session, its event stream
 /// folded into the Session log, and idle steer delivery at turn end.
 pub struct SessionRunner {
@@ -48,6 +48,7 @@ pub struct SessionRunner {
     prompts: Option<Arc<PromptStore>>,
     clock: Arc<dyn Clock>,
     idle_timeout: Duration,
+    cancel_grace: Duration,
 }
 
 fn log_failure(error: Option<impl std::fmt::Display>, what: &str) {
@@ -141,6 +142,7 @@ impl SessionRunner {
             prompts: None,
             clock: Arc::new(SystemClock),
             idle_timeout: DEFAULT_IDLE_TIMEOUT,
+            cancel_grace: CANCEL_GRACE,
         }
     }
 
@@ -150,7 +152,11 @@ impl SessionRunner {
         self
     }
 
-    /// How long a Session may sit idle before its harness is closed.
+    pub fn with_cancel_grace(mut self, grace: Duration) -> Self {
+        self.cancel_grace = grace;
+        self
+    }
+
     pub fn with_idle_timeout(mut self, timeout: Duration) -> Self {
         self.idle_timeout = timeout;
         self
@@ -163,8 +169,6 @@ impl SessionRunner {
         let now = self.clock.now();
         let mut reaped = Vec::new();
         {
-            // The decision and the removal share one lock, so a prompt that finds its
-            // handle after this point spawns a fresh harness.
             let mut handles = self.handles.lock().await;
             let idle = self.idle_ids(&handles, now).await;
             for id in idle {
@@ -353,61 +357,6 @@ impl SessionRunner {
         )
     }
 
-    fn wiring(
-        &self,
-        session_id: &str,
-        project: &Project,
-        meta: &SessionMeta,
-        image_input: bool,
-        ctx_spill_enabled: bool,
-    ) -> HarnessWiring {
-        let spill = self.data_root.session_spill_dir(session_id);
-        // The Session's HOME is a harness pi-home, so name the daemon's real config root.
-        let mcp_command = crate::daemon_exe().map(|exe| {
-            crate::mcp_argv(
-                &exe,
-                self.config_root.as_deref(),
-                self.global_skills.as_deref(),
-                project,
-                &spill,
-            )
-        });
-        HarnessWiring {
-            proxy_url: format!(
-                "{}/proxy/{}",
-                self.proxy_base.trim_end_matches('/'),
-                self.proxy.token_for(session_id)
-            ),
-            mcp_url: None,
-            mcp_command,
-            env: {
-                let mut env = vec![
-                    (
-                        "EMBERLOOP_SESSION_URL".into(),
-                        format!(
-                            "{}/api/sessions/{session_id}",
-                            self.proxy_base.trim_end_matches('/')
-                        ),
-                    ),
-                    (
-                        "EMBERLOOP_IMAGE_INPUT".into(),
-                        if image_input { "1" } else { "0" }.into(),
-                    ),
-                    (
-                        "EMBERLOOP_CTX_SPILL".into(),
-                        if ctx_spill_enabled { "1" } else { "0" }.into(),
-                    ),
-                ];
-                crate::Daemon::push_subagent_env(&mut env, meta);
-                env
-            },
-            model: Some(meta.model.clone()),
-            thought_level: meta.thought_level.clone(),
-            resume_token: meta.resume_token.clone(),
-            workdir: Some(self.data_root.session_dir(session_id).join("agent-work")),
-        }
-    }
-
     /// Remember the harness's id for the conversation, and drop the proxy's
     /// stored history when that conversation started over instead of loading.
     async fn settle_conversation(
@@ -485,7 +434,18 @@ impl SessionRunner {
             None => true,
         };
         let ctx_spill_enabled = self.settings.read().await.ctx_spill_enabled;
-        let wiring = self.wiring(session_id, &project, &meta, image_input, ctx_spill_enabled);
+        let launch = crate::SessionLaunch::build(crate::LaunchParams {
+            data_root: &self.data_root,
+            project: &project,
+            meta: &meta,
+            image_input,
+            ctx_spill_enabled,
+            config_root: self.config_root.as_deref(),
+            global_skills: self.global_skills.as_deref(),
+            base_url: &self.proxy_base,
+            proxy_token: &self.proxy.token_for(session_id),
+        });
+        let wiring = launch.wiring();
         self.freeze_catalog(session_id, &project.root);
         let session = Arc::<dyn HarnessSession>::from(
             self.harness
@@ -588,6 +548,28 @@ impl SessionRunner {
             tracing::warn!(%error, "released batch entries remain queued");
         }
     }
+
+    /// A harness that ignores a cancel never reports the turn over, and a running turn blocks a
+    /// model change and is spared by the idle reaper for good. End it here and drop the harness;
+    /// the stored resume token carries the conversation to the next one.
+    #[allow(clippy::disallowed_methods)] // real-time poll of a live harness; no clock to inject
+    async fn end_stuck_turn(&self, session_id: &str, handle: &Arc<Handle>) {
+        let settled = tokio::time::timeout(self.cancel_grace, async {
+            while handle.queue.is_turn_active() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        if settled.is_ok() {
+            return;
+        }
+        tracing::warn!(session = %session_id, "the harness ignored a cancel; ending its turn");
+        let released = self.seal_turn(session_id, &handle.queue).await;
+        self.evict(session_id, handle).await;
+        if !released.is_empty() {
+            self.deliver_pending(session_id).await;
+        }
+    }
 }
 
 #[async_trait::async_trait]
@@ -643,14 +625,16 @@ impl SessionDriver for SessionRunner {
     }
 
     async fn cancel(&self, session_id: &str) -> Result<(), String> {
-        match self.handle(session_id).await {
-            Some(handle) => handle
-                .session
-                .cancel()
-                .await
-                .map_err(|error| error.to_string()),
-            None => Ok(()),
-        }
+        let Some(handle) = self.handle(session_id).await else {
+            return Ok(());
+        };
+        handle
+            .session
+            .cancel()
+            .await
+            .map_err(|error| error.to_string())?;
+        self.end_stuck_turn(session_id, &handle).await;
+        Ok(())
     }
 
     async fn wake(

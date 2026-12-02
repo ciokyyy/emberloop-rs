@@ -1,12 +1,5 @@
 import { fade, slide as slideHeight, type TransitionConfig } from 'svelte/transition';
 
-// Ported from emberloop-go `motion.js`. The CSS tokens (--dur-*, --ease-smooth)
-// own every duration and easing; reduced motion or a missing token yields a zero
-// duration, so the end state wins at once without a second code path. Parameters
-// are read when a transition runs, so call the helpers: `out:fade={motionParams()}`.
-// Not ported: stagger, skeletonSwap, swapParams (nothing here uses them yet).
-
-// flip is Svelte's reorder animation; `animate:flip` compiles to a call of this binding.
 export { flip } from 'svelte/animate';
 
 type Step = 'instant' | 'standard' | 'emphasis';
@@ -23,7 +16,6 @@ const bezier = (p1: number, p2: number, t: number) => {
   return 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t;
 };
 
-// cubicBezier turns a CSS cubic-bezier() token into an easing; bisection on x finds t.
 function cubicBezier(value: string): (t: number) => number {
   const numbers = value.match(/-?\d*\.?\d+/g)?.map(Number) ?? [];
   if (numbers.length !== 4) return (t) => t;
@@ -49,7 +41,6 @@ function prefersReducedMotion(): boolean {
 const token = (name: string) =>
   typeof document === 'undefined' ? '' : getComputedStyle(document.documentElement).getPropertyValue(name);
 
-// Lightningcss minifies `180ms` to `.18s`, so the unit is read, not assumed.
 function durationMs(value: string) {
   const n = Number.parseFloat(value);
   if (!Number.isFinite(n)) return 0;
@@ -63,7 +54,6 @@ export function motionParams(step: Step = 'standard') {
   return { duration, easing: cubicBezier(token('--ease-smooth')) };
 }
 
-// slide: opacity plus a short offset on one axis; `delay` is the place in a stagger.
 export function slide(_node: Element | null, options: SlideOptions = {}): TransitionConfig {
   const { axis = 'y', amount = 8, step = 'emphasis', delay = 0 } = options;
   const { duration, easing } = motionParams(step);
@@ -78,7 +68,6 @@ export function slide(_node: Element | null, options: SlideOptions = {}): Transi
   };
 }
 
-// `skip` is for a block that must not animate (a bulk-loaded history).
 const travel = (node: Element | null, { skip = false, ...options }: SlideOptions = {}) =>
   skip ? ({ duration: 0 } as TransitionConfig) : slide(node, options);
 
@@ -91,12 +80,10 @@ export function fadeAt(node: Element, options?: { step?: Step; skip?: boolean })
   return fade(node, motionParams(options?.step ?? 'standard'));
 }
 
-// collapse gives up the row's height as it leaves; Svelte measures, the scale times it.
 export function collapse(node: Element, options?: { step?: Step }) {
   return slideHeight(node, motionParams(options?.step ?? 'standard'));
 }
 
-// flipAnimation: animate:flip parameters; rows change place at once under reduced motion.
 export function flipAnimation() {
   const { duration, easing } = motionParams('standard');
   return duration ? { duration, easing } : { duration: 0 };
@@ -104,7 +91,6 @@ export function flipAnimation() {
 
 export const rowEnter: SlideOptions = { amount: 8, step: 'standard' };
 
-// flipReady: a test DOM has no getAnimations and a reordered row must still move.
 export function flipReady(node: Element) {
   if (typeof node.getAnimations !== 'function') node.getAnimations = () => [];
 }

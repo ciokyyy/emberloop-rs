@@ -10,17 +10,27 @@ use store::{DataRoot, ProjectsStore, SessionsStore};
 use tempfile::tempdir;
 use tower::ServiceExt;
 
-// Split the retired literal so a repo-wide removal grep stays clean.
-#[test]
-fn settings_load_an_old_review_interval_key_and_stop_writing_it() {
+#[tokio::test]
+async fn settings_load_an_old_review_interval_key_and_stop_writing_it() {
     let key = concat!("skills_review_", "interval");
-    let stored: Settings = serde_json::from_str(&format!("{{\"{key}\": 5}}")).unwrap();
+    let dir = tempdir().unwrap();
+    let root = DataRoot::new(dir.path());
+    std::fs::write(
+        dir.path().join("settings.json"),
+        format!("{{\"{key}\": 5}}"),
+    )
+    .unwrap();
+    let stored = state(&root).await.settings.read().await.clone();
     let defaults = Settings::default();
     assert_eq!(stored.title_generation, defaults.title_generation);
     assert_eq!(stored.default_model, defaults.default_model);
     assert_eq!(stored.tier2_trigger, defaults.tier2_trigger);
     assert_eq!(stored.tier3_trigger, defaults.tier3_trigger);
     assert_eq!(stored.max_context_limit, defaults.max_context_limit);
+    assert_eq!(
+        serde_json::to_value(&stored).unwrap(),
+        serde_json::to_value(&defaults).unwrap()
+    );
     let written = serde_json::to_value(Settings::default()).unwrap();
     assert!(written.get(key).is_none());
 }
@@ -99,7 +109,6 @@ async fn reviewer_models_survive_a_daemon_restart() {
             reasoning_effort: Some("medium".into()),
         },
     ]);
-    // Only one goldfish tier is overridden; the other two stay empty and inherit.
     settings.goldfish_tiers.top =
         api::state::FallbackLadder::single("claude-opus-5-5", Some("high".into()));
     let response = app
@@ -154,7 +163,6 @@ async fn reviewer_models_survive_a_daemon_restart() {
     assert!(loaded.goldfish_tiers.smol.is_empty());
     assert!(loaded.goldfish_tiers.mid.is_empty());
 
-    // Empty ladder rejected.
     let empty_ladder = Settings {
         spec_reviewer: api::state::FallbackLadder(Vec::new()),
         ..Default::default()
@@ -172,7 +180,6 @@ async fn reviewer_models_survive_a_daemon_restart() {
         .unwrap();
     assert_eq!(empty_res.status(), StatusCode::BAD_REQUEST);
 
-    // Invalid model on second rung rejected.
     let mut bad_tier_model = Settings::default();
     bad_tier_model.subagent_tiers.mid = api::state::FallbackLadder(vec![
         api::state::ModelRung {
@@ -213,7 +220,6 @@ async fn reviewer_models_survive_a_daemon_restart() {
         .unwrap();
     assert_eq!(effort_res.status(), StatusCode::BAD_REQUEST);
 
-    // A non-empty goldfish ladder is validated like the others, and an empty one is accepted.
     let mut bad_goldfish_model = Settings::default();
     bad_goldfish_model.goldfish_tiers.mid =
         api::state::FallbackLadder::single("nonexistent-model", None);
@@ -355,4 +361,54 @@ async fn settings_put_rejects_a_bad_base_url_and_persists_a_good_one() {
         .unwrap();
     let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(body["base_url"], "https://box.ts.net");
+}
+
+#[tokio::test]
+async fn settings_put_rejects_a_partial_body_and_keeps_the_stored_settings() {
+    let dir = tempdir().unwrap();
+    let root = DataRoot::new(dir.path());
+    let app = build_router(state(&root).await);
+    let stored = Settings {
+        ctx_spill_enabled: true,
+        ..Default::default()
+    };
+    let response = app.clone().oneshot(put(&stored)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/api/settings")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"ctx_spill_enabled": false}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let reloaded = state(&root).await.settings.read().await.clone();
+    assert!(reloaded.ctx_spill_enabled);
+    assert_eq!(reloaded.title_model, stored.title_model);
+}
+
+#[tokio::test]
+async fn a_stored_ctx_spill_enabled_survives_a_restart() {
+    let dir = tempdir().unwrap();
+    let root = DataRoot::new(dir.path());
+    let stored = Settings {
+        ctx_spill_enabled: true,
+        ..Default::default()
+    };
+    let response = build_router(state(&root).await)
+        .oneshot(put(&stored))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let reloaded = state(&root).await.settings.read().await.clone();
+    assert!(reloaded.ctx_spill_enabled);
+    let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    assert!(written.contains("\"ctx_spill_enabled\": true"), "{written}");
 }

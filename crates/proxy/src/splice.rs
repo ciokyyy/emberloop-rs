@@ -655,7 +655,6 @@ mod tests {
         assert_eq!(reloaded.apply(&mut contents).unwrap().applied, 0);
     }
 
-    /// The proxy's own pair for a call id: the model's call and the user-role result.
     fn proxy_pair(id: &str) -> Vec<Value> {
         vec![
             json!({"role": "model", "parts": [{"functionCall": {"id": id, "name": "acp_status", "args": {}}, "thoughtSignature": "sig"}]}),

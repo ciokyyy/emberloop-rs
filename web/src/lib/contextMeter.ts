@@ -1,9 +1,8 @@
-// The context meter's voice: the ring warns as the window fills.
 export const METER_AMBER = 'text-status-needs';
 export const METER_RED = 'text-status-failed';
 export const METER_QUIET = 'text-fg-2';
 
-export interface Usage {
+interface Usage {
   used: number;
   size: number;
 }

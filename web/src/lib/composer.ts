@@ -1,4 +1,4 @@
-export type ComposerAction = 'prompt' | 'steer';
+type ComposerAction = 'prompt' | 'steer';
 
 export function shouldSend(event: Pick<KeyboardEvent, 'key' | 'shiftKey'>): boolean {
   return event.key === 'Enter' && !event.shiftKey;

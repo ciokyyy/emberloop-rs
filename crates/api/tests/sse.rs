@@ -69,7 +69,6 @@ async fn replay_then_live_has_no_gap_and_no_duplicate() {
     .await
     .into_response();
 
-    // A duplicate of a replayed event, then a new one.
     state.event_bus.publish(event(3));
     state.event_bus.publish(event(4));
 
@@ -215,7 +214,6 @@ async fn first_load_ends_with_a_snapshot_of_the_current_status_and_usage() {
     ))
     .await
     .unwrap();
-    // Far more blocks than the window, so neither event is inside it.
     for _ in 0..10 {
         log.append(block_event()).await.unwrap();
     }
@@ -230,7 +228,6 @@ async fn first_load_ends_with_a_snapshot_of_the_current_status_and_usage() {
     .await
     .into_response();
 
-    // Two window events, then the snapshot.
     let got = frames(response.into_body(), 3).await;
     let snapshot = got.last().unwrap();
     assert!(snapshot.contains("event: snapshot"), "{snapshot}");
@@ -314,4 +311,169 @@ async fn a_cursor_reconnect_sends_no_snapshot() {
     .into_response();
     let got = frames(response.into_body(), 2).await;
     assert!(got.iter().all(|frame| !frame.contains("snapshot")));
+}
+
+#[tokio::test]
+async fn opening_an_archived_session_restores_its_events_and_wipes_stray_hot_files() {
+    let dir = tempdir().unwrap();
+    let state = state(&dir).await;
+    state
+        .sessions
+        .insert(store::SessionMeta {
+            id: "s1".into(),
+            last_used_at: Some(1),
+            ..store::SessionMeta::default()
+        })
+        .await
+        .unwrap();
+    let log = state.get_event_log("s1").await.unwrap();
+    for (kind, data) in [
+        (EventKind::Prompt, serde_json::json!({"text": "hello"})),
+        (EventKind::AssistantChunk, serde_json::json!({"text": "hi"})),
+        (EventKind::Status, serde_json::json!({"state": "idle"})),
+        (
+            EventKind::Usage,
+            serde_json::json!({"inputTokens": 1200, "contextWindow": 100000}),
+        ),
+    ] {
+        log.append(SessionEvent::new("s1", 0, kind, data))
+            .await
+            .unwrap();
+    }
+    store::archive::ArchivalSweeper::new(
+        state.data_root.clone(),
+        state.sessions.clone(),
+        store::archive::ArchivalConfig {
+            archive_after_days: 0,
+            ..Default::default()
+        },
+    )
+    .sweep_at(10_000)
+    .await
+    .unwrap();
+    assert_eq!(
+        state.sessions.get("s1").await.unwrap().state,
+        store::SessionState::Archived
+    );
+    let stray = store::EventLog::open(state.data_root.session_events_dir("s1"))
+        .await
+        .unwrap();
+    stray
+        .append(SessionEvent::new(
+            "s1",
+            0,
+            EventKind::SteerQueued,
+            serde_json::json!({"id": "stray", "text": "only summary"}),
+        ))
+        .await
+        .unwrap();
+    drop(stray);
+
+    let response = session_events_handler(
+        state.clone(),
+        "s1".into(),
+        Query(EventsQuery {
+            after: None,
+            limit: Some(8),
+        }),
+    )
+    .await
+    .into_response();
+
+    let got = frames(response.into_body(), 5).await;
+    let kinds: Vec<_> = got
+        .iter()
+        .take(4)
+        .map(|frame| {
+            let data = frame.lines().find_map(|l| l.strip_prefix("data:")).unwrap();
+            serde_json::from_str::<SessionEvent>(data.trim())
+                .unwrap()
+                .kind
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            EventKind::Prompt,
+            EventKind::AssistantChunk,
+            EventKind::Status,
+            EventKind::Usage,
+        ]
+    );
+    assert!(got[4].contains("event: snapshot"));
+    assert_eq!(
+        state.sessions.get("s1").await.unwrap().state,
+        store::SessionState::Restored
+    );
+
+    let page = api::sse::session_history_handler(
+        State(state.clone()),
+        axum::extract::Path("s1".to_string()),
+        Query(api::sse::HistoryQuery {
+            before: Some(4),
+            limit: Some(2),
+        }),
+    )
+    .await;
+    assert_eq!(
+        page.0.iter().map(|event| event.seq).collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
+}
+
+#[tokio::test]
+async fn status_events_handler_skips_archived_sessions_without_restoring_them() {
+    let dir = tempdir().unwrap();
+    let state = state(&dir).await;
+    state
+        .sessions
+        .insert(store::SessionMeta {
+            id: "s_arch".into(),
+            last_used_at: Some(1),
+            ..store::SessionMeta::default()
+        })
+        .await
+        .unwrap();
+    state
+        .get_event_log("s_arch")
+        .await
+        .unwrap()
+        .append(SessionEvent::new(
+            "s_arch",
+            0,
+            EventKind::Status,
+            serde_json::json!({"state": "idle"}),
+        ))
+        .await
+        .unwrap();
+    store::archive::ArchivalSweeper::new(
+        state.data_root.clone(),
+        state.sessions.clone(),
+        store::archive::ArchivalConfig {
+            archive_after_days: 0,
+            ..Default::default()
+        },
+    )
+    .sweep_at(10_000)
+    .await
+    .unwrap();
+    assert!(!state.data_root.session_events_dir("s_arch").exists());
+    let root = state.data_root.clone();
+    drop(state);
+    let reloaded = AppState::new(
+        root.clone(),
+        ProjectsStore::load(root.projects_file()).await.unwrap(),
+        SessionsStore::load(root).await.unwrap(),
+        Arc::new(EventBus::default()),
+    );
+
+    let _response = status_events_handler(State(reloaded.clone()))
+        .await
+        .into_response();
+
+    assert!(!reloaded.data_root.session_events_dir("s_arch").exists());
+    assert_eq!(
+        reloaded.sessions.get("s_arch").await.unwrap().state,
+        store::SessionState::Archived
+    );
 }

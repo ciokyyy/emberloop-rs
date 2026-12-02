@@ -18,7 +18,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 pub const PONYTAIL: &str = "ponytail";
-pub const CAVEMAN: &str = "caveman";
+pub const VOICE: &str = "voice";
 /// The Superpowers bootstrap: a pointer at the installed skill, not a copy of it.
 pub const SUPERPOWERS: &str = "superpowers";
 pub const POLICY: &str = "policy";
@@ -69,7 +69,7 @@ pub const PROMPT_IDS: &[&str] = &[
     POLICY_GOLDFISH,
     COMPRESS,
     PONYTAIL,
-    CAVEMAN,
+    VOICE,
     SUPERPOWERS,
     DECOMPRESS,
     SEARCH_CONTEXT,
@@ -136,7 +136,7 @@ pub fn tool_name(id: &str) -> Option<&str> {
 pub fn default_text(id: &str) -> &'static str {
     match id {
         PONYTAIL => defaults::PONYTAIL,
-        CAVEMAN => defaults::CAVEMAN,
+        VOICE => defaults::VOICE,
         SUPERPOWERS => defaults::SUPERPOWERS,
         POLICY => defaults::POLICY,
         POLICY_GOLDFISH => defaults::POLICY_GOLDFISH,
@@ -566,20 +566,6 @@ pub fn ponytail_text(
     Ok(filter_skill(&text, level))
 }
 
-/// The always-ultra caveman register: the plugin's banner, its ultra ruleset and
-/// its one-line reminder. Copied from emberloop-go's `el/voice.go`.
-pub fn caveman_text(store: &PromptStore, vars: &PromptVars) -> Result<String, PromptError> {
-    let skill = filter_skill(&store.render(CAVEMAN, vars)?, "ultra");
-    Ok(format!("{CAVEMAN_BANNER}\n\n{skill}\n\n{CAVEMAN_REMINDER}"))
-}
-
-const CAVEMAN_BANNER: &str = "CAVEMAN MODE ACTIVE — level: ultra";
-
-const CAVEMAN_REMINDER: &str = "CAVEMAN MODE ACTIVE (ultra). Enforce this reply: \
-     Drop articles, filler, pleasantries, hedging, and excess conjunctions. Prefer \
-     fragments over full natural-prose sentences. State each fact once. No preamble or \
-     recap. Technical terms, code, commands, paths, and errors stay exact.";
-
 /// A skill body for one level: frontmatter stripped, only that level's row of the
 /// intensity table and its example lines kept.
 fn filter_skill(skill: &str, level: &str) -> String {
@@ -608,8 +594,6 @@ fn keep_skill_line(line: &str, level: &str) -> bool {
             .nth(1)
             .is_some_and(|name| name.trim() == level);
     }
-    // A `- lite: ...` example names its level in one token; prose bullets that
-    // happen to hold a colon are not examples.
     if let Some(after) = trimmed.strip_prefix("- ") {
         if let Some((name, _)) = after.split_once(':') {
             if !name.is_empty() && !name.contains(char::is_whitespace) {
@@ -633,7 +617,6 @@ impl PinnedPrompts {
         for id in PROMPT_IDS {
             let text = match *id {
                 PONYTAIL => ponytail_text(store, &vars.level, vars)?,
-                CAVEMAN => caveman_text(store, vars)?,
                 NUDGE_FIRST | NUDGE_PRESSURE | NUDGE_EMERGENCY | NUDGE_TIER2 | NUDGE_TIER3
                 | ACP_STATUS_REPORT | TODO_REMINDER => {
                     let raw = store.text(id).unwrap_or_default();
@@ -687,10 +670,6 @@ impl Drop for PromptWatcher {
 
 /// Watch the override directory by polling. A reload that fails reports its
 /// error and keeps the last good text on the next request that pins a Session.
-///
-/// shortcut: polling every `interval`, replace with `notify` when inotify
-/// events matter more than one small dependency. The real wait is the product
-/// behaviour; the check bans direct sleeps everywhere else, tests included.
 #[allow(clippy::disallowed_methods)]
 pub fn watch<F>(store: Arc<PromptStore>, interval: Duration, on_error: F) -> PromptWatcher
 where

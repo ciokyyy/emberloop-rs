@@ -15,7 +15,6 @@
   const scope = $derived(skills.filter((skill) => skill.project));
   const shared = $derived(skills.filter((skill) => !skill.project));
 
-  // One call covers both scopes: the project root first, then the global root, whatever the origin.
   $effect(() => {
     void (async () => {
       try {

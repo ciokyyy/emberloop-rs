@@ -1,15 +1,15 @@
-// URL grammar: `/p/<project>/s/<session>` for a Session and its `/cache` page, `/p/<project>/<view>`
-// for Settings and Providers, and the bare `/<view>` when there is no Project to hang them on yet.
 
-export type View = 'session' | 'new' | 'settings' | 'providers' | 'usage' | 'status' | 'skills' | 'skill' | 'cache' | 'design';
+export type View = 'session' | 'new' | 'settings' | 'providers' | 'usage' | 'status' | 'skills' | 'skill' | 'cache' | 'design' | 'spec';
 
 /** A page hung on a Project, as opposed to a Session, its cache page or the new-Session draft. */
-export type Page = Exclude<View, 'session' | 'new' | 'cache' | 'skill'>;
+export type Page = Exclude<View, 'session' | 'new' | 'cache' | 'skill' | 'spec'>;
 
 export const sessionPath = (projectId: string, sessionId: string) => `/p/${projectId}/s/${sessionId}`;
 
-/** The prompt-cache page of a Session. */
 export const cachePath = (projectId: string, sessionId: string) => `${sessionPath(projectId, sessionId)}/cache`;
+
+/** The spec page of a Session's build: tickets, parked questions and the log tail. */
+export const specPath = (projectId: string, sessionId: string) => `${sessionPath(projectId, sessionId)}/spec`;
 
 /** newPath is the draft: a Session that exists only once the first prompt is sent. */
 export const newPath = (projectId: string) => `/p/${projectId}/new`;
@@ -28,6 +28,7 @@ export const viewPath = (projectId: string | null, view: Page) =>
 export function viewOf(routeId: string | null | undefined): View {
   if (routeId?.endsWith('/new')) return 'new';
   if (routeId?.endsWith('/cache')) return 'cache';
+  if (routeId?.endsWith('/spec')) return 'spec';
   if (routeId?.endsWith('/settings')) return 'settings';
   if (routeId?.endsWith('/providers')) return 'providers';
   if (routeId?.endsWith('/usage')) return 'usage';

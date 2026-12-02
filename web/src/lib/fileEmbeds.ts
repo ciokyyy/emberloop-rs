@@ -1,9 +1,6 @@
 import { getIcon } from 'material-file-icons';
 import { highlightCode, highlightDiff, highlightJson, highlightShell } from './highlight';
 
-// Turns the `file://` links and images of an answer (rewritten to the daemon's file route by
-// `renderMarkdown`, each carrying `data-file`) into something to look at: an image inline, an HTML
-// page in a sandboxed frame, a text file in a disclosure that fetches on first open.
 const IMAGE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
 const PAGE = /\.html?$/i;
 const TEXT =
@@ -12,7 +9,6 @@ const MAX_TEXT = 200_000;
 
 export const fileName = (path: string) => decodeURIComponent(path.split('#')[0].split('/').pop() ?? path);
 
-// The tokenizer already colors tool output; a text file picks its per-line rules by extension.
 const highlighter = (path: string) => {
   if (/\.(json|jsonl)$/i.test(path)) return highlightJson;
   if (/\.(diff|patch)$/i.test(path)) return highlightDiff;
@@ -81,7 +77,7 @@ function pageFrame(link: HTMLAnchorElement, path: string) {
   frame.src = link.href;
   frame.title = link.textContent || fileName(path);
   frame.loading = 'lazy';
-  frame.setAttribute('sandbox', ''); // no scripts, no daemon-origin access
+  frame.setAttribute('sandbox', '');
   frame.className = 'md-frame';
   return frame;
 }
@@ -99,8 +95,6 @@ function image(link: HTMLAnchorElement, path: string) {
 }
 
 export function embedFiles(root: HTMLElement) {
-  // Text files and pages collect below the answer: a card in the middle of a sentence splits it
-  // and leaves its punctuation dangling. Images stay inline where they were written.
   for (const old of root.querySelectorAll(':scope > .md-files')) old.remove();
   const shelf = document.createElement('div');
   shelf.className = 'md-files';
@@ -111,7 +105,6 @@ export function embedFiles(root: HTMLElement) {
   for (const link of root.querySelectorAll<HTMLAnchorElement>('a[data-file]')) {
     const rawPath = link.dataset.file ?? '';
     const filePath = rawPath.split('#')[0];
-    // Everything stays a link as well, so a file that does not embed still opens in a new tab.
     link.target = '_blank';
     link.rel = 'noopener';
     if (IMAGE.test(filePath)) {

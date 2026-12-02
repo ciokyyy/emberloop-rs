@@ -5,7 +5,6 @@
 
 use serde_json::{json, Value};
 
-/// One Craft app: its `mcp.json` key, display label, CLI, server summary and web page.
 pub struct Craft {
     pub name: &'static str,
     pub label: &'static str,
@@ -127,7 +126,6 @@ pub fn default_entry(app: &Craft) -> Value {
     })
 }
 
-/// Whether the app's CLI is on `PATH`.
 pub fn installed(cli: &str) -> bool {
     std::env::var_os("PATH")
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(cli).is_file()))

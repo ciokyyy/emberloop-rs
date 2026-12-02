@@ -10,7 +10,6 @@ fn ev(kind: EventKind, data: serde_json::Value) -> SessionEvent {
 #[tokio::test]
 async fn kind_tail_returns_the_newest_n_of_one_kind_oldest_first_across_segments() {
     let dir = tempdir().unwrap();
-    // A tiny segment size spreads the usage events over several files.
     let log = EventLog::open_with_segment_bytes(dir.path().join("events"), 2048)
         .await
         .unwrap();
@@ -27,7 +26,6 @@ async fn kind_tail_returns_the_newest_n_of_one_kind_oldest_first_across_segments
             .unwrap();
         }
     }
-    // More than the in-memory ring holds after the last usage event.
     for _ in 0..300 {
         log.append(ev(
             EventKind::ThinkingChunk,

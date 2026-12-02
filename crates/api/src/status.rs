@@ -1526,7 +1526,6 @@ fn year_month_from_ms(ms: u64) -> (i32, u32) {
     (y, m)
 }
 
-// Howard Hinnant's civil-from-days / days-from-civil (UTC proleptic Gregorian).
 fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
     let y = i64::from(year) - if month <= 2 { 1 } else { 0 };
     let era = y.div_euclid(400);

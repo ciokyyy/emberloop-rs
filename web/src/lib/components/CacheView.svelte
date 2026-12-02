@@ -5,9 +5,7 @@
   import CacheTrend from './CacheTrend.svelte';
   import * as Table from './ui/table';
 
-  // The table shows the newest requests; the trend and the Session figure use every row loaded.
   const RECENT = 10;
-  // The server's default history window; a full window means older requests are not shown.
   const HISTORY = 200;
 
   let { sessionId, status = 'idle' }: { sessionId: string; status?: SessionStatus } = $props();
@@ -16,8 +14,6 @@
   let failure = $state('');
   let shownFor = '';
 
-  // Loads the history of a Session, then again whenever its status changes, so a turn that just
-  // ended shows its requests. Another Session's rows never stay on screen.
   $effect(() => {
     const id = sessionId;
     void status;

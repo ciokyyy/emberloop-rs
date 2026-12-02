@@ -240,7 +240,6 @@ it('keeps a working subagent with its parent and siblings, foldable and remember
   expect(view.getByText('Parent')).toBeTruthy();
   view.unmount();
 
-  // A reload keeps it folded: the page remembers the parent id, not the whole Session list.
   const again = render(Sidebar, props);
   expect(again.queryByText('Worker')).toBeNull();
   await fireEvent.click(again.getByRole('button', { name: 'Expand subagents' }));
@@ -282,4 +281,44 @@ it('marks a goldfish row with a badge and leaves other subagents unmarked', () =
     ]
   });
   expect(view.getAllByText('Goldfish')).toHaveLength(1);
+});
+
+it('shows the build line under the Session that builds a spec, not inside its button', () => {
+  const now = Date.now();
+  const view = render(Sidebar, {
+    ...base,
+    projects: [{ id: 'p', name: 'P', root: '/p', tools: [] }],
+    projectId: 'p',
+    selectedId: null,
+    sessions: [
+      { id: 's', projectId: 'p', title: 'Building', model: 'x', createdAt: 0, updatedAt: now },
+      { id: 't', projectId: 'p', title: 'Plain', model: 'x', createdAt: 0, updatedAt: now - 1 }
+    ],
+    builds: new Map([
+      [
+        's',
+        { sessionId: 's', projectId: 'p', spec: 'demo', total: 4, done: 1, parked: 0, building: true, ageMs: 1000 }
+      ]
+    ])
+  });
+  const link = view.getByRole('link', { name: 'Spec demo: 1 of 4 done' });
+  expect(link.getAttribute('href')).toBe('/p/p/s/s/spec');
+  expect(link.closest('button')).toBeNull();
+  expect(view.getAllByRole('link', { name: /^Spec / })).toHaveLength(1);
+  const row = view.getByText('Building').closest('button')!;
+  const wrapper = row.parentElement?.parentElement;
+  expect(wrapper?.className).toContain('flex-col');
+  expect(wrapper?.contains(link)).toBe(true);
+});
+
+it('renders no build line for a Session without a link', () => {
+  const now = Date.now();
+  render(Sidebar, {
+    ...base,
+    projects: [{ id: 'p', name: 'P', root: '/p', tools: [] }],
+    projectId: 'p',
+    selectedId: null,
+    sessions: [{ id: 's', projectId: 'p', title: 'Plain', model: 'x', createdAt: 0, updatedAt: now }]
+  });
+  expect(screen.queryByRole('link', { name: /^Spec / })).toBeNull();
 });

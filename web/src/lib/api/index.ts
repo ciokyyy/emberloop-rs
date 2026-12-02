@@ -1,216 +1,119 @@
+import { base, call, requestJson, sessionFileBase } from './client';
 import type {
-  UsageRecord,
-  UsageView,
-  LoginView,
-  Model,
-  Project,
-  ProjectTool,
-  ProjectDesign,
-  ProviderView,
+  BuildDetail,
   PromptFile,
   PromptImage,
-  PromptInfo,
-  PromptText,
-  CraftApp,
-  Session,
+  ProjectTool,
   SessionEvent,
-  Settings,
-  SkillDetail,
-  SkillHistory,
-  SkillSummary,
-  SystemStatus,
-  BinariesStatus,
-  TokenStatus,
-  ToolKey
+  Settings
 } from './types';
 
-const base = String(import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
-/** The daemon route that serves a file of the Session's Project, for `renderMarkdown`. */
-export const sessionFileBase = (sessionId: string) =>
-  `${base}/api/sessions/${encodeURIComponent(sessionId)}/file`;
-
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(base + path, {
-    ...init,
-    headers: { 'content-type': 'application/json', ...init.headers }
-  });
-  if (!response.ok) {
-    const raw = await response.text();
-    const detail = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
-    throw new Error(`${response.status} ${detail}`.trim());
-  }
-  if (!(response.headers.get('content-type') ?? '').includes('application/json')) {
-    return undefined as T;
-  }
-  return (await response.json()) as T;
-}
+export { sessionFileBase };
 
 export const api = {
-  listProjects: () => request<Project[]>('/api/projects'),
+  listProjects: () => call('get', '/api/projects', {}),
   createProject: (name: string, root: string) =>
-    request<Project>('/api/projects', { method: 'POST', body: JSON.stringify({ name, root }) }),
+    call('post', '/api/projects', { json: { name, root } }),
   cloneProject: (repo: string, location: string) =>
-    request<Project>('/api/projects/clone', { method: 'POST', body: JSON.stringify({ repo, location }) }),
+    call('post', '/api/projects/clone', { json: { repo, location } }),
   updateProject: (id: string, patch: { name?: string; root?: string; tools?: ProjectTool[] }) =>
-    request<Project>(`/api/projects/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(patch)
-    }),
-  deleteProject: (id: string) =>
-    request<Project>(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    call('patch', '/api/projects/{id}', { path: { id }, json: patch }),
+  deleteProject: (id: string) => call('delete', '/api/projects/{id}', { path: { id } }),
   getProjectDesign: (projectId: string) =>
-    request<ProjectDesign>(`/api/projects/${encodeURIComponent(projectId)}/design`),
+    call('get', '/api/projects/{id}/design', { path: { id: projectId } }),
 
-  listSessions: (projectId?: string) =>
-    request<Session[]>(
-      `/api/sessions${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`
-    ),
+  listSessions: (projectId?: string) => call('get', '/api/sessions', { query: { projectId } }),
   createSession: (
     projectId: string,
     title: string | undefined,
     model?: string,
     thoughtLevel?: string
-  ) =>
-    request<Session>('/api/sessions', {
-      method: 'POST',
-      body: JSON.stringify({ projectId, title, model, thoughtLevel })
-    }),
+  ) => call('post', '/api/sessions', { json: { projectId, title, model, thoughtLevel } }),
   updateSession: (id: string, patch: { title?: string; model?: string; thoughtLevel?: string }) =>
-    request<Session>(`/api/sessions/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(patch)
-    }),
-  deleteSession: (id: string) =>
-    request<Session>(`/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-
+    call('patch', '/api/sessions/{id}', { path: { id }, json: patch }),
+  deleteSession: (id: string) => call('delete', '/api/sessions/{id}', { path: { id } }),
+  builds: () => call('get', '/api/builds', {}),
+  /** One Session's linked spec for the spec page. The spec types `state` as a plain string. */
+  sessionBuild: (id: string) =>
+    call('get', '/api/sessions/{id}/build', { path: { id } }) as Promise<BuildDetail>,
   prompt: (id: string, text: string, images: PromptImage[], files: PromptFile[] = []) =>
-    request<void>(`/api/sessions/${encodeURIComponent(id)}/prompt`, {
-      method: 'POST',
-      body: JSON.stringify({ text, images, files })
-    }),
+    call('post', '/api/sessions/{id}/prompt', { path: { id }, json: { text, images, files } }),
   steer: (id: string, text: string, images: PromptImage[], files: PromptFile[] = []) =>
-    request<void>(`/api/sessions/${encodeURIComponent(id)}/steer`, {
-      method: 'POST',
-      body: JSON.stringify({ text, images, files })
-    }),
-  cancel: (id: string) =>
-    request<void>(`/api/sessions/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+    call('post', '/api/sessions/{id}/steer', { path: { id }, json: { text, images, files } }),
+  cancel: (id: string) => call('post', '/api/sessions/{id}/cancel', { path: { id } }),
 
-  listModels: () => request<Model[]>('/api/models'),
-  refreshModels: () => request<Model[]>('/api/models/refresh', { method: 'POST' }),
+  listModels: () => call('get', '/api/models', {}),
+  refreshModels: () => call('post', '/api/models/refresh', {}),
 
-  listToolKeys: () => request<ToolKey[]>('/api/tool-keys'),
-  // Raw audio body; the content type overrides the JSON default in request().
+  listToolKeys: () => call('get', '/api/tool-keys', {}),
   transcribe: (audio: Blob) =>
-    request<{ text: string }>('/api/transcribe', {
-      method: 'POST',
+    call('post', '/api/transcribe', {
       headers: { 'content-type': audio.type || 'audio/webm' },
       body: audio
     }),
   setToolKey: (name: string, value: string) =>
-    request<ToolKey>(`/api/tool-keys/${encodeURIComponent(name)}`, {
-      method: 'PUT',
-      body: JSON.stringify({ value })
-    }),
+    call('put', '/api/tool-keys/{name}', { path: { name }, json: { value } }),
 
-  getSettings: () => request<Settings>('/api/settings'),
-  /** The Craft apps the Project drawer can switch on, with whether each CLI is installed. */
-  listCraft: () => request<CraftApp[]>('/api/craft'),
-  updateSettings: (settings: Settings) =>
-    request<Settings>('/api/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+  getSettings: () => call('get', '/api/settings', {}),
+  listCraft: () => call('get', '/api/craft', {}),
+  updateSettings: (settings: Settings) => call('put', '/api/settings', { json: settings }),
 
-  providerUsage: (provider: string, refresh = false): Promise<UsageView> =>
-    request(`/api/providers/${encodeURIComponent(provider)}/usage?refresh=${refresh}`),
-  listSkills: (projectId?: string | null, q?: string, limit?: number) => {
-    const params = new URLSearchParams();
-    if (projectId) params.set('project', projectId);
-    if (q) params.set('q', q);
-    if (limit !== undefined) params.set('limit', String(limit));
-    const query = params.toString();
-    return request<SkillSummary[]>(query ? `/api/skills?${query}` : '/api/skills');
-  },
-  skillDetail: (name: string) => request<SkillDetail>(`/api/skills/${encodeURIComponent(name)}`),
-  skillHistory: (name: string) => request<SkillHistory>(`/api/skills/${encodeURIComponent(name)}/history`),
+  providerUsage: (provider: string, refresh = false) =>
+    call('get', '/api/providers/{provider}/usage', { path: { provider }, query: { refresh } }),
+  listSkills: (projectId?: string | null, q?: string, limit?: number) =>
+    call('get', '/api/skills', { query: { project: projectId ?? undefined, q, limit } }),
+  skillDetail: (name: string) => call('get', '/api/skills/{name}', { path: { name } }),
+  skillHistory: (name: string) => call('get', '/api/skills/{name}/history', { path: { name } }),
   /** The newest `limit` model requests of a Session, oldest first; the server default is 200. */
   sessionUsage: (id: string, limit?: number) =>
-    request<UsageRecord[]>(
-      `/api/sessions/${encodeURIComponent(id)}/usage${limit ? `?limit=${limit}` : ''}`
-    ),
-  listProviders: () => request<ProviderView[]>('/api/providers'),
+    call('get', '/api/sessions/{id}/usage', { path: { id }, query: { limit } }),
+  listProviders: () => call('get', '/api/providers', {}),
   startAgyLogin: (label: string) =>
-    request<LoginView>('/api/providers/agy/login', {
-      method: 'POST',
-      body: JSON.stringify({ label })
-    }),
-  getAgyLogin: (id: string) =>
-    request<LoginView>(`/api/providers/agy/login/${encodeURIComponent(id)}`),
-  cancelAgyLogin: (id: string) =>
-    request<{ ok: boolean }>(`/api/providers/agy/login/${encodeURIComponent(id)}`, {
-      method: 'DELETE'
-    }),
+    call('post', '/api/providers/agy/login', { json: { label } }),
+  getAgyLogin: (id: string) => call('get', '/api/providers/agy/login/{id}', { path: { id } }),
+  cancelAgyLogin: (id: string) => call('delete', '/api/providers/agy/login/{id}', { path: { id } }),
   completeAgyLogin: (id: string, address: string) =>
-    request<LoginView>(`/api/providers/agy/login/${encodeURIComponent(id)}/complete`, {
-      method: 'POST',
-      body: JSON.stringify({ address })
-    }),
+    call('post', '/api/providers/agy/login/{id}/complete', { path: { id }, json: { address } }),
   signOutAccount: (id: string) =>
-    request<{ ok: boolean }>(`/api/providers/agy/accounts/${encodeURIComponent(id)}`, {
-      method: 'DELETE'
-    }),
+    call('delete', '/api/providers/agy/accounts/{id}', { path: { id } }),
   setProviderKey: (id: string, key: string) =>
-    request<{ ok: boolean }>(`/api/providers/${encodeURIComponent(id)}/key`, {
-      method: 'PUT',
-      body: JSON.stringify({ key })
-    }),
+    call('put', '/api/providers/{id}/key', { path: { id }, json: { key } }),
   startCodexLogin: (label = '') =>
-    request<LoginView>('/api/providers/openai-codex/login', {
-      method: 'POST',
-      body: JSON.stringify({ label })
-    }),
+    call('post', '/api/providers/openai-codex/login', { json: { label } }),
   getCodexLogin: (id: string) =>
-    request<LoginView>(`/api/providers/openai-codex/login/${encodeURIComponent(id)}`),
+    call('get', '/api/providers/openai-codex/login/{id}', { path: { id } }),
   startClaudeLogin: (label = '') =>
-    request<LoginView>('/api/providers/claude/login', {
-      method: 'POST',
-      body: JSON.stringify({ label })
-    }),
+    call('post', '/api/providers/claude/login', { json: { label } }),
   getClaudeLogin: (id: string) =>
-    request<LoginView>(`/api/providers/claude/login/${encodeURIComponent(id)}`),
+    call('get', '/api/providers/claude/login/{id}', { path: { id } }),
   cancelClaudeLogin: (id: string) =>
-    request<{ ok: boolean }>(`/api/providers/claude/login/${encodeURIComponent(id)}`, {
-      method: 'DELETE'
-    }),
+    call('delete', '/api/providers/claude/login/{id}', { path: { id } }),
   completeClaudeLogin: (id: string, code: string) =>
-    request<LoginView>(`/api/providers/claude/login/${encodeURIComponent(id)}/complete`, {
-      method: 'POST',
-      body: JSON.stringify({ code })
-    }),
+    call('post', '/api/providers/claude/login/{id}/complete', { path: { id }, json: { code } }),
   cancelCodexLogin: (id: string) =>
-    request<{ ok: boolean }>(`/api/providers/openai-codex/login/${encodeURIComponent(id)}`, {
-      method: 'DELETE'
-    }),
-  listPrompts: () => request<PromptInfo[]>('/api/prompts'),
-  getPrompt: (id: string) =>
-    request<PromptText>(`/api/prompts/${encodeURIComponent(id)}`),
+    call('delete', '/api/providers/openai-codex/login/{id}', { path: { id } }),
+  listPrompts: () => call('get', '/api/prompts', {}),
+  getPrompt: (id: string) => call('get', '/api/prompts/{id}', { path: { id } }),
   updatePrompt: (id: string, text: string) =>
-    request<PromptInfo>(`/api/prompts/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      body: JSON.stringify({ text })
-    }),
-  deletePrompt: (id: string) =>
-    request<PromptInfo>(`/api/prompts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  // history is one page older than `before`, oldest first: the client walks back from the tail
-  // window one page at a time, so a refresh never pays for the whole Session.
+    call('put', '/api/prompts/{id}', { path: { id }, json: { text } }),
+  deletePrompt: (id: string) => call('delete', '/api/prompts/{id}', { path: { id } }),
   history: (id: string, before: number, limit = 8) =>
-    request<SessionEvent[]>(
+    requestJson<SessionEvent[]>(
       `/api/sessions/${encodeURIComponent(id)}/history?before=${before}&limit=${limit}`
     ),
   systemStatus: (refresh = false) =>
-    request<SystemStatus>(`/api/status/system${refresh ? '?refresh=true' : ''}`),
+    call('get', '/api/status/system', { query: refresh ? { refresh } : undefined }),
   binariesStatus: (refresh = false) =>
-    request<BinariesStatus>(`/api/status/binaries${refresh ? '?refresh=true' : ''}`),
-  tokenStatus: (month?: string) =>
-    request<TokenStatus>(`/api/status/tokens${month ? `?month=${encodeURIComponent(month)}` : ''}`)
+    call('get', '/api/status/binaries', { query: refresh ? { refresh } : undefined }),
+  tokenStatus: (month?: string) => call('get', '/api/status/tokens', { query: { month } }),
+
+  pushKey: () => call('get', '/api/push/key', {}),
+  pushSubscribe: (subscription: { endpoint: string; p256dh: string; auth: string }) =>
+    call('post', '/api/push/subscribe', { json: subscription }),
+  pushUnsubscribe: (endpoint: { endpoint: string }) =>
+    call('post', '/api/push/unsubscribe', { json: endpoint }),
+  pushTest: () => call('post', '/api/push/test', {}),
+  pushVisible: (sessionId: string) => call('post', '/api/push/visible', { json: { sessionId } })
 };
 
 export function eventsUrl(sessionId: string, after = 0, limit = 0): string {
@@ -218,7 +121,6 @@ export function eventsUrl(sessionId: string, after = 0, limit = 0): string {
   return `${base}/api/sessions/${encodeURIComponent(sessionId)}/events?after=${after}${window}`;
 }
 
-/** Every Session's status, live: the sidebar marks Sessions this page never opened. */
 export function statusEventsUrl(): string {
   return `${base}/api/status/sessions/events`;
 }

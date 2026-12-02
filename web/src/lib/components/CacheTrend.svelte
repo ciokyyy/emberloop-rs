@@ -2,7 +2,6 @@
   import type { CachePoint } from '$lib/cache';
   import { percentLabel } from '$lib/cache';
 
-  // The plot is drawn in a fixed viewBox and scales with its column; the axes sit in the margins.
   const W = 640;
   const H = 200;
   const M = { top: 14, right: 14, bottom: 34, left: 44 };

@@ -10,6 +10,7 @@ import {
   summarizeChildren,
   childMutationStats,
   markChildOverlap,
+  stripShellNoise,
 } from './compactFeed';
 
 describe('compactFeed helper parsers', () => {
@@ -143,7 +144,6 @@ describe('compactFeed grouping and breakout', () => {
     expect(items[2].type).toBe('group');
     expect(items[2].children.length).toBe(1);
 
-    // Turn boundary collapse: reports failure
     const collapsed = compactFeed(block, { collapsed: true });
     expect(collapsed.length).toBe(1);
     expect(collapsed[0].type).toBe('turn-line');
@@ -187,19 +187,16 @@ describe('compactFeed grouping and breakout', () => {
     const items = compactFeed(block);
     expect(items.length).toBe(3);
 
-    // Item 0: group holding read a.go, thinking, read b.go
     expect(items[0].type).toBe('group');
     expect(items[0].children.length).toBe(3);
     expect(items[0].children[0].verb).toBe('Read');
     expect(items[0].children[1].verb).toBe('Thinking');
     expect(items[0].children[2].verb).toBe('Read');
 
-    // Item 1: edit row
     expect(items[1].type).toBe('edit');
     expect(items[1].path).toBe('src/b.go');
     expect(items[1].additions).toBe(1);
 
-    // Item 2: standalone thinking row after edit
     expect(items[2].type).toBe('thinking');
     expect(items[2].text).toBe('now checking results...');
   });
@@ -230,7 +227,6 @@ describe('compactFeed grouping and breakout', () => {
           name: 'bash',
           input: '{"command":"ls -la"}',
           status: 'completed',
-          // no display object (kill switch or old log)
         },
         {
           name: 'read',
@@ -248,11 +244,9 @@ describe('compactFeed grouping and breakout', () => {
   });
 
   it('covers table tests: empty block, running tail, interleaved agents', () => {
-    // Empty block
     expect(compactFeed(null)).toEqual([]);
     expect(compactFeed({ runs: [] })).toEqual([]);
 
-    // Running tail
     const runningBlock = {
       runs: [
         {
@@ -274,7 +268,6 @@ describe('compactFeed grouping and breakout', () => {
     expect(runningItems[0].type).toBe('group');
     expect(runningItems[0].running).toBe(true);
 
-    // Interleaved agent
     const agentBlock = {
       runs: [
         {
@@ -473,7 +466,7 @@ describe('dots feed intent, thinking, and submit classification', () => {
     expect(items[0].title).toBe('Inspect session logs');
     expect(items[0].duration).toBe('1s');
     expect(items[1].title).toBe('Script: read, grep');
-    expect(items[1].duration).toBe('<1s');
+    expect(items[1].duration).toBeNull();
   });
 
   it('skips finished empty thinking, keeps live empty pulse, and extracts first sentence', () => {
@@ -499,6 +492,16 @@ describe('dots feed intent, thinking, and submit classification', () => {
     const items = compactFeed({
       runs: [{ name: 'submit', input: JSON.stringify({ status: 'done', summary: 'Shipped v1' }), status: 'completed', elapsedMs: 300 }],
     });
-    expect(items[0]).toMatchObject({ type: 'submit', title: 'Submitted report', target: 'Shipped v1', duration: '<1s' });
+    expect(items[0]).toMatchObject({ type: 'submit', title: 'Submitted report', target: 'Shipped v1', duration: null });
+  });
+
+  it('starts a bash row at the real command and hints the output size', () => {
+    expect(stripShellNoise('cd /root/p; unset NO_PROXY no_proxy; export A=1 && agent-browser open x')).toBe('agent-browser open x');
+    expect(stripShellNoise('cd /root/p')).toBe('cd /root/p');
+    expect(stripShellNoise('sleep 4; U=http://a; FOO=1 bun run dev --port 3001')).toBe('bun run dev --port 3001');
+    const items = compactFeed({
+      runs: [{ name: 'bash', input: JSON.stringify({ command: 'cd /r; ls' }), output: 'exit code: 0\na\nb\nc', status: 'completed', elapsedMs: 40 }],
+    });
+    expect(items[0]).toMatchObject({ type: 'ran', title: 'ls', command: 'cd /r; ls', hint: '3 lines', duration: null });
   });
 });

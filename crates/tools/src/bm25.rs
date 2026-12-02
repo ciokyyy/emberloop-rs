@@ -3,7 +3,6 @@
 //! OR-ed, term frequency saturates, and long documents are normalized, as in Go's FTS5 search.
 
 /// Lowercased alphanumeric words of `text`.
-// shortcut: no Porter stemming or persistent index; use FTS5 when per-call scans become too slow.
 pub(crate) fn tokens(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())

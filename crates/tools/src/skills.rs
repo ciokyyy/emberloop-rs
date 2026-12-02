@@ -134,8 +134,6 @@ pub(crate) struct Front {
     pub(crate) body: String,
 }
 
-/// Reads the frontmatter: `name:`, `description:`, `disable-model-invocation:` and the nested
-/// `metadata:` `origin:`.
 pub(crate) fn parse(text: &str) -> Option<Front> {
     let rest = text.strip_prefix("---\n")?;
     let (head, body) = rest.split_once("\n---")?;
@@ -143,11 +141,22 @@ pub(crate) fn parse(text: &str) -> Option<Front> {
     let mut description = None;
     let mut origin = None;
     let mut hidden = false;
-    for line in head.lines() {
+    let mut lines = head.lines().peekable();
+    while let Some(line) = lines.next() {
         if let Some(value) = line.strip_prefix("name:") {
             name = Some(scalar(value));
         } else if let Some(value) = line.strip_prefix("description:") {
-            description = Some(scalar(value));
+            description = Some(if value.trim().starts_with(['>', '|']) {
+                let mut block = Vec::new();
+                while let Some(next) = lines.next_if(|l| l.is_empty() || l.starts_with([' ', '\t']))
+                {
+                    block.push(next.trim());
+                }
+                block.retain(|l| !l.is_empty());
+                block.join(" ")
+            } else {
+                scalar(value)
+            });
         } else if let Some(value) = line.strip_prefix("  origin:") {
             origin = Some(scalar(value));
         } else if let Some(value) = line.strip_prefix("disable-model-invocation:") {
@@ -212,8 +221,8 @@ const CATALOG_LINES: usize = 50;
 
 /// The catalog a Session freezes: `intro`, then one `- name: description` line per skill. Project
 /// skills come first, each group ordered by latest `view`. A skill in a module is not listed
-/// individually; each module with a member follows the list as one line. Empty when no skill is
-/// found.
+/// individually; each module with a member follows the list as one line that names its members,
+/// so a skill inside a module stays findable by name. Empty when no skill is found.
 pub fn catalog(intro: &str, global: Option<&Path>, project: &Path) -> String {
     let mut skills = discover(global, project);
     if skills.is_empty() {
@@ -252,9 +261,10 @@ pub fn catalog(intro: &str, global: Option<&Path>, project: &Path) -> String {
     for module in modules.iter().filter(|module| !module.skills.is_empty()) {
         let about: String = module.about.chars().take(DESCRIPTION_CHARS).collect();
         out.push_str(&format!(
-            "- {} ({} skills): {about}. Use skill_search \"{}\" to list.\n",
+            "- {} ({} skills): {about}. Holds: {}. Use skill_search \"{}\" to list.\n",
             module.name,
             module.skills.len(),
+            module.skills.join(", "),
             module.name
         ));
     }
@@ -549,6 +559,18 @@ mod tests {
     }
 
     #[test]
+    fn a_folded_or_literal_description_reads_as_one_line() {
+        let folded = "---\nname: fold\ndescription: >\n  First part,\n  second part.\nmetadata:\n  origin: agent\n---\nBody\n";
+        let front = super::parse(folded).unwrap();
+        assert_eq!(front.description, "First part, second part.");
+        assert_eq!(front.origin, "agent");
+        let literal = "---\nname: lit\ndescription: |-\n  One\n\n  Two\n---\nBody\n";
+        assert_eq!(super::parse(literal).unwrap().description, "One Two");
+        let empty = "---\nname: empty\ndescription: >\n---\nBody\n";
+        assert!(super::parse(empty).is_none());
+    }
+
+    #[test]
     fn discover_reads_both_roots_and_project_wins_on_collision() {
         let dir = tempfile::tempdir().unwrap();
         let global = dir.path().join("global");
@@ -697,7 +719,7 @@ mod tests {
         let text = catalog("INTRO", Some(&global), dir.path());
         assert!(text.contains("- plain: short\n"), "{text}");
         assert!(!text.contains("- audio:"), "{text}");
-        let line = "- media (2 skills): audio and video. Use skill_search \"media\" to list.";
+        let line = "- media (2 skills): audio and video. Holds: audio, video. Use skill_search \"media\" to list.";
         assert!(text.contains(line), "{text}");
         let plain = text
             .lines()
@@ -878,7 +900,7 @@ mod tests {
         );
 
         let text = catalog("INTRO", Some(&global), dir.path());
-        let line = "- media (1 skills): audio and video. Use skill_search \"media\" to list.";
+        let line = "- media (1 skills): audio and video. Holds: visible. Use skill_search \"media\" to list.";
         assert!(text.contains(line), "{text}");
 
         let text = index(Some(&global), dir.path());

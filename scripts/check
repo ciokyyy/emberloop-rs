@@ -8,9 +8,6 @@ if [ -f "$HOME/.cargo/env" ]; then
     . "$HOME/.cargo/env"
 fi
 
-# The stages below each fan out over every core; on a small VPS that is how the
-# check exhausts RAM. Cap build jobs and test workers at what memory can hold
-# beyond a 4 GiB reserve for the daemon and its Sessions, 1.5 GiB per job.
 jobs=1
 if [ -r /proc/meminfo ]; then
     total_mb=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)
@@ -31,8 +28,6 @@ failures=()
 names=()
 pids=()
 
-# A stage runs in the background, logs to target/<name>.log and records its
-# milliseconds. The caller waits with wait_stage.
 run_stage() {
     local name=$1
     shift
@@ -73,12 +68,11 @@ report_failures() {
     [ ${#failures[@]} -eq 0 ]
 }
 
-# Independent stages run together; cargo locks its own target dir, so clippy
-# and nextest never overlap.
-echo "==> fmt, deny and machete"
+echo "==> fmt, deny, machete and comment budget"
 run_stage fmt cargo fmt --check
 run_stage deny cargo deny check
 run_stage machete cargo machete
+run_stage comments scripts/check-comments
 wait_stage
 
 echo "==> clippy"
@@ -92,8 +86,6 @@ cargo run -p api --bin dump_openapi
 cd web
 cp -p src/lib/api/schema.d.ts ../target/schema.d.ts.before
 bun run generate:api
-# Keep the mtime of an unchanged client, so the web stage stays skippable and the bundle stays
-# newer than every web source.
 if cmp -s ../target/schema.d.ts.before src/lib/api/schema.d.ts; then
     touch -r ../target/schema.d.ts.before src/lib/api/schema.d.ts
 fi
@@ -104,17 +96,13 @@ echo "==> generated files are committed"
 run_stage generated git diff --exit-code -- openapi.json web/src/lib/api/schema.d.ts
 wait_stage
 
-# The installable app's icons are rendered, never exported by hand: a committed PNG that no longer
-# matches docs/logo.png is a brand image the User edited and never saw in the app.
 echo "==> icons match docs/logo.png"
 run_stage icons scripts/gen-icons --check
+
+echo "==> dumped request bodies diff by path"
+run_stage wire-diff bun scripts/wire-prefix-diff.ts --selftest
 wait_stage
 
-# The web stage is the slowest (install, type-check, tests, build) and its whole input is one
-# directory tree, so an unchanged tree reuses the green run before it. The stamp is only written
-# after the stage passes, and a missing build always runs it, because the daemon embeds web/build.
-# web_sources names every path web_bundle.rs calls a source, and the bundle must also stay newer
-# than all of them: that test compares modification times, and a checkout rewrites them.
 web_sources() {
     printf '%s\n' web/src web/static web/package.json web/tsconfig.json web/vite.config.ts
 }

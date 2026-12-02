@@ -15,7 +15,7 @@ use crate::update;
 const CACHE_FILE: &str = "binaries-cache.json";
 const CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 const REFRESH_AFTER: Duration = Duration::from_secs(30);
-const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(20); // agy_acp_server.par --version takes 5-6s
 const HTTP_TIMEOUT_SECS: u64 = 8;
 
 #[derive(Debug, Clone)]

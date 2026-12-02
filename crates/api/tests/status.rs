@@ -130,7 +130,6 @@ async fn token_status_aggregates_active_archived_latency_and_tool_sinks() {
         json!({"id": "c1", "name": "mcp__el__execute", "input": {}}),
     );
     t1.at = nov_ms;
-    // Streaming partial-arg chunks arrive with empty tool name and must not erase "execute".
     let mut t1_chunk = SessionEvent::new(
         "s-active",
         2,
@@ -196,7 +195,6 @@ async fn token_status_aggregates_active_archived_latency_and_tool_sinks() {
         .join("\n");
     std::fs::write(ev_path.join("0001.jsonl"), format!("{jsonl}\n")).unwrap();
 
-    // Archived session in same month with inferred latency
     state
         .sessions
         .insert(SessionMeta {
@@ -230,7 +228,6 @@ async fn token_status_aggregates_active_archived_latency_and_tool_sinks() {
     );
     std::fs::write(arch_ev_dir.join("0001.jsonl"), arch_jsonl).unwrap();
 
-    // Archive s-arch using ArchivalSweeper with 0-day threshold while keeping s-active untouched via newer timestamp.
     let sweeper = ArchivalSweeper::new(
         state.data_root.clone(),
         state.sessions.clone(),

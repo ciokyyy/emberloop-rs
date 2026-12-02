@@ -18,6 +18,9 @@ use store::{DataRoot, Project, ProjectsStore, SessionMeta, SessionsStore};
 use tempfile::tempdir;
 use tower::ServiceExt;
 
+use crate::compressor::{Compressor, NativeCompressor};
+use crate::history::{Prepare, PrepareOutcome};
+
 #[test]
 fn the_skill_catalog_is_read_once_so_a_later_skill_never_changes_the_prompt() {
     let dir = tempdir().unwrap();
@@ -2590,7 +2593,7 @@ async fn a_folded_proxy_exchange_does_not_replay_on_the_next_request() {
     .await;
     assert_eq!(status, StatusCode::OK);
     let runtime = fixture.state.runtime("ses_1").await.unwrap();
-    assert_eq!(lock(&runtime.compressor).unwrap().status().active_blocks, 1);
+    assert_eq!(runtime.history().unwrap().status().active_blocks, 1);
     let folded = extract_core_contents(
         WireKind::Google,
         &fixture.fake.body(fixture.fake.calls() - 1),
@@ -2728,48 +2731,6 @@ async fn the_nudge_is_the_last_turn_and_stays_transient() {
     assert!(!splices_file_text(&fixture).contains("nudge"));
 }
 
-/// The nudge appends: a request whose newest turn is a user prompt keeps every turn where the
-/// harness put it, which is the prefix the provider cache hashes.
-#[tokio::test]
-async fn a_nudge_after_a_later_user_prompt_moves_no_turn() {
-    let fixture = fixture().await;
-    let runtime = fixture.state.runtime("ses_1").await.unwrap();
-    runtime.last_input_tokens.store(200_000, Ordering::Relaxed);
-    let turns = heavy_conversation().as_array().expect("contents").clone();
-    let mut contents = std::borrow::Cow::Borrowed(turns.as_slice());
-    let settings = api::state::Settings {
-        preserve_recent_messages: 1,
-        ..api::state::Settings::default()
-    };
-    let (report, _) = inject_nudge(&runtime, &mut contents, 1_000_000, &settings).unwrap();
-    assert!(
-        report.is_some(),
-        "the first nudge fires on a heavy conversation"
-    );
-    assert_eq!(
-        &contents[..turns.len()],
-        turns.as_slice(),
-        "the nudge moves no turn the harness sent"
-    );
-    assert_eq!(
-        contents
-            .iter()
-            .filter(|turn| turn["_nudge"] == Value::Bool(true))
-            .count(),
-        1,
-        "one nudge turn"
-    );
-    assert_eq!(
-        contents.len(),
-        turns.len() + 1,
-        "the nudge adds exactly one turn"
-    );
-    assert!(
-        contents.last().is_some_and(turnkeys::is_transient),
-        "the nudge is the last turn"
-    );
-}
-
 #[tokio::test]
 async fn a_compress_drops_the_stale_usage_so_the_next_request_does_not_renudge() {
     let fixture = fixture().await;
@@ -2872,17 +2833,11 @@ async fn nudge_turn_numbers_match_the_final_contents_after_a_stored_steer() {
     let fixture = fixture().await;
     fixture.settings.write().await.preserve_recent_messages = 3;
     let runtime = fixture.state.runtime("ses_1").await.unwrap();
-    lock(&runtime.splices)
-        .unwrap()
-        .insert(Splice {
-            id: "steer-drift".into(),
-            tool_result_id: "call_9".into(),
-            marker: String::new(),
-            turns: vec![json!({ "role": "user", "parts": [{ "text": "steer: keep the tests" }] })],
-            append_parts: Vec::new(),
-            after_turn: None,
-        })
-        .unwrap();
+    runtime.history().unwrap().record_steer(
+        "call_9",
+        "drift".into(),
+        json!({ "role": "user", "parts": [{ "text": "steer: keep the tests" }] }),
+    );
 
     let (status, _) = send(
         &fixture.state,
@@ -3305,106 +3260,6 @@ fn acp_status_report_bytes_are_pinned() {
 }
 
 #[test]
-fn forged_markers_are_stripped_from_model_text() {
-    let mut contents = vec![
-        json!({"role": "model", "parts": [{"text": "📦 [acp] compress\nanswer"}]}),
-        json!({"role": "user", "parts": [{"text": "📦 [acp] keep me"}]}),
-    ];
-    strip_forged_markers(&mut contents);
-    assert_eq!(contents[0]["parts"][0]["text"], "answer");
-    assert_eq!(
-        contents[1]["parts"][0]["text"], "📦 [acp] keep me",
-        "only model text is cleaned"
-    );
-}
-
-#[test]
-fn emergency_truncation_shortens_tool_output_but_not_a_summary() {
-    let big = "x".repeat(10_000);
-    let mut contents = vec![
-        json!({"role": "user", "parts": [{"text": "📦 [acp] Compressed turns 1–2"}]}),
-        json!({"role": "model", "parts": [{"functionResponse": {"id": "c1", "name": "bash", "response": {"result": big}}}]}),
-    ];
-    truncate_emergency(&mut contents);
-    assert_eq!(
-        contents[0]["parts"][0]["text"],
-        "📦 [acp] Compressed turns 1–2"
-    );
-    let result = contents[1]["parts"][0]["functionResponse"]["response"]["result"]
-        .as_str()
-        .unwrap();
-    assert!(result.contains("emergency truncation"), "{}", result.len());
-    assert!(result.len() < 4_000);
-}
-
-#[tokio::test]
-async fn preflight_folds_until_the_request_fits_the_window() {
-    let fixture = fixture().await;
-    let runtime = fixture.state.runtime("ses_1").await.unwrap();
-    let mut contents = (0..12)
-        .map(|index| json!({"role": "user", "parts": [{"text": format!("turn {index} {}", "x".repeat(400))}]}))
-        .collect::<Vec<_>>();
-    let before = turns_tokens(&contents);
-    let settings = api::state::Settings::default();
-    let folded = preflight_fold(&runtime, &mut contents, 20, &settings).unwrap();
-    assert!(folded.is_some());
-    assert!(turns_tokens(&contents) < before);
-    assert!(contents[1]["parts"][0]["text"]
-        .as_str()
-        .unwrap()
-        .contains("Preflight fold"));
-}
-
-#[tokio::test]
-async fn preflight_folds_a_long_single_turn_whose_only_user_message_is_turn_zero() {
-    let fixture = fixture().await;
-    let runtime = fixture.state.runtime("ses_1").await.unwrap();
-    // One user prompt at turn 0 and a long agent tail: no fold may include turn 0, but the
-    // tail after it is compressible, so the backstop must still fold it.
-    let mut contents: Vec<Value> = (0..10)
-        .map(|index| match index {
-            0 => json!({"role": "user", "parts": [{"text": "start the task"}]}),
-            _ => json!({"role": "model", "parts": [{"text": format!("step {index} {}", "x".repeat(400))}]}),
-        })
-        .collect();
-    let before = turns_tokens(&contents);
-    let settings = api::state::Settings {
-        preserve_recent_messages: 2,
-        ..Default::default()
-    };
-    let folded = preflight_fold(&runtime, &mut contents, 20, &settings).unwrap();
-    assert!(folded.is_some(), "the backstop folds the tail after turn 0");
-    assert!(turns_tokens(&contents) < before);
-    assert_eq!(contents[0]["parts"][0]["text"], "start the task");
-    assert!(contents[1]["parts"][0]["text"]
-        .as_str()
-        .unwrap()
-        .contains("Preflight fold"));
-}
-
-#[tokio::test]
-async fn preflight_folds_the_old_turns_and_keeps_the_latest_user_message_verbatim() {
-    let fixture = fixture().await;
-    let runtime = fixture.state.runtime("ses_1").await.unwrap();
-    // The latest user prompt is turn 10, followed by a long model tail: a fold of everything but
-    // the preserved tail would reach it.
-    let mut contents: Vec<Value> = (0..14)
-        .map(|index| match index {
-            0 => json!({"role": "user", "parts": [{"text": "first prompt"}]}),
-            10 => json!({"role": "user", "parts": [{"text": "latest prompt"}]}),
-            _ => json!({"role": "model", "parts": [{"text": format!("step {index} with some text")}]}),
-        })
-        .collect();
-    let settings = api::state::Settings::default();
-    let folded = preflight_fold(&runtime, &mut contents, 20, &settings).unwrap();
-    assert!(folded.is_some());
-    assert!(contents.len() < 14);
-    assert!(contents
-        .iter()
-        .any(|turn| turn["parts"][0]["text"] == "latest prompt"));
-}
-
-#[test]
 fn the_compressible_range_ends_before_the_latest_user_message() {
     let turns = vec![
         json!({"role": "user", "parts": [{"text": "first prompt"}]}),
@@ -3473,52 +3328,6 @@ fn a_range_that_includes_a_block_is_refused() {
     };
     assert!(refuse_block_folds(&turns, &[call(1, 3)]).is_err());
     assert!(refuse_block_folds(&turns, &[call(2, 3)]).is_ok());
-}
-#[tokio::test]
-async fn a_nudge_is_silent_when_the_latest_user_message_blocks_the_only_mass() {
-    let fixture = fixture().await;
-    let runtime = fixture.state.runtime("ses_1").await.unwrap();
-    runtime.last_input_tokens.store(80_000, Ordering::Relaxed);
-    let settings = api::state::Settings {
-        preserve_recent_messages: 2,
-        ..Default::default()
-    };
-    // The 300000-character result sits after the latest user message at turn 2. Inside
-    // 1..len-2 it would be counted, but no fold may cover the latest message, so the
-    // range ends at turn 2 and holds too little mass to carry a nudge.
-    let contents = vec![
-        json!({"role": "user", "parts": [{"text": "first prompt"}]}),
-        json!({"role": "model", "parts": [{"text": "a".repeat(2_000)}]}),
-        json!({"role": "user", "parts": [{"text": "latest prompt"}]}),
-        json!({"role": "model", "parts": [{"functionCall": {"name": "bash", "id": "call_1", "args": {}}}]}),
-        json!({"role": "model", "parts": [{"functionResponse": {"name": "bash", "id": "call_1", "response": {"output": "x".repeat(300_000)}}}]}),
-        json!({"role": "model", "parts": [{"text": "ok"}]}),
-        json!({"role": "model", "parts": [{"text": "more"}]}),
-    ];
-    let mut outgoing = Cow::Borrowed(contents.as_slice());
-    let (nudge, gate) = inject_nudge(&runtime, &mut outgoing, 100_000, &settings).unwrap();
-    assert!(nudge.is_none(), "{:?}", nudge.map(|report| report.kind));
-    assert!(gate.is_some());
-    assert_eq!(outgoing.len(), 7, "no nudge turn was inserted");
-    assert!(
-        matches!(outgoing, Cow::Borrowed(_)),
-        "without a nudge the turns are never copied"
-    );
-
-    // Control: the same mass with the latest message at the end is compressible, so a nudge
-    // fires (emergency, as the usage is over 25 percent of this window).
-    let control = vec![
-        json!({"role": "user", "parts": [{"text": "first prompt"}]}),
-        json!({"role": "model", "parts": [{"text": "a".repeat(2_000)}]}),
-        json!({"role": "model", "parts": [{"functionCall": {"name": "bash", "id": "call_1", "args": {}}}]}),
-        json!({"role": "model", "parts": [{"functionResponse": {"name": "bash", "id": "call_1", "response": {"output": "x".repeat(300_000)}}}]}),
-        json!({"role": "model", "parts": [{"text": "ok"}]}),
-        json!({"role": "model", "parts": [{"text": "more"}]}),
-        json!({"role": "user", "parts": [{"text": "continue"}]}),
-    ];
-    let mut outgoing = Cow::Borrowed(control.as_slice());
-    let (nudge, _) = inject_nudge(&runtime, &mut outgoing, 100_000, &settings).unwrap();
-    assert_eq!(nudge.map(|report| report.kind), Some("emergency"));
 }
 
 #[tokio::test]
@@ -4289,6 +4098,33 @@ async fn a_compress_clears_the_sticky_emergency_flag() {
     assert!(!runtime.emergency_truncated.load(Ordering::Relaxed));
 }
 
+/// Runs one preparation through the runtime's history, as the request handler does.
+fn prepare(
+    runtime: &SessionRuntime,
+    wire: WireKind,
+    request: &mut Value,
+    window: usize,
+    settings: &api::state::Settings,
+) -> PrepareOutcome {
+    let step = Prepare {
+        wire,
+        settings,
+        window,
+        pins: &runtime.pins,
+        catalog: &runtime.catalog,
+        role: runtime.subagent_role.as_deref(),
+        goldfish: runtime.goldfish.as_ref(),
+        last_input_tokens: runtime.last_input_tokens.load(Ordering::Relaxed),
+    };
+    let outcome = runtime.history().unwrap().prepare(step, request).unwrap();
+    if let Some(emergency) = outcome.emergency {
+        runtime
+            .emergency_truncated
+            .store(emergency, Ordering::Relaxed);
+    }
+    outcome
+}
+
 #[tokio::test]
 async fn a_preflight_fold_clears_the_sticky_emergency_flag() {
     let fixture = fixture().await;
@@ -4302,8 +4138,7 @@ async fn a_preflight_fold_clears_the_sticky_emergency_flag() {
         preserve_recent_messages: 0,
         ..api::state::Settings::default()
     };
-    let outcome =
-        prepare_request(&runtime, WireKind::Google, &mut request, 50_000, &settings).unwrap();
+    let outcome = prepare(&runtime, WireKind::Google, &mut request, 50_000, &settings);
     assert!(outcome.preflight.is_some(), "the preflight fold ran");
     assert!(!runtime.emergency_truncated.load(Ordering::Relaxed));
 }
@@ -5093,7 +4928,12 @@ async fn a_goldfish_request_carries_the_persona_policy_and_the_exact_tool_allowl
         .filter_map(|d| d["name"].as_str())
         .collect();
     names.sort_unstable();
-    let mut want = crate::wire::GOLDFISH_TOOLS.to_vec();
+    let mut want: Vec<&str> = emberloop_core::toolset::ALL
+        .iter()
+        .filter(|entry| entry.allows(emberloop_core::toolset::Role::Goldfish))
+        .filter(|entry| entry.surface != emberloop_core::toolset::Surface::Internal)
+        .map(|entry| entry.name)
+        .collect();
     want.sort_unstable();
     assert_eq!(names, want, "no proxy tool joins a goldfish allowlist");
     let system = upstream["systemInstruction"]["parts"][0]["text"]
@@ -5123,8 +4963,7 @@ async fn a_goldfish_request_over_the_window_skips_preflight_and_nudge() {
         preserve_recent_messages: 0,
         ..api::state::Settings::default()
     };
-    let outcome =
-        prepare_request(&runtime, WireKind::Google, &mut request, 50_000, &settings).unwrap();
+    let outcome = prepare(&runtime, WireKind::Google, &mut request, 50_000, &settings);
     assert!(outcome.preflight.is_none(), "a goldfish is never folded");
     assert!(outcome.nudge.is_none(), "a goldfish gets no nudge");
 }

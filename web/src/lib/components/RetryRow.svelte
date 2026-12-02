@@ -1,6 +1,4 @@
-<!-- A harness retry banner is a status line, not prose: one dot and one truncated line. -->
 <script lang="ts">
-  // The row's own fields, so a leaf status line does not import the feed reducer model.
   let { text, retry }: { text?: string; retry?: 'retrying' | 'finished' } = $props();
 </script>
 

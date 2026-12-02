@@ -13,7 +13,6 @@ use crate::turnkeys;
 /// The tag Claude Code wraps harness context in, inside a user message's text.
 const SYSTEM_REMINDER: &str = "<system-reminder>";
 
-/// Whether a wire item carries the system or developer role.
 pub fn is_system_item(item: &Value) -> bool {
     item.get("role")
         .and_then(Value::as_str)

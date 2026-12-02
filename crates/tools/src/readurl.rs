@@ -58,7 +58,6 @@ pub async fn read_url(
             .await
             .map_err(|_| direct_err)?,
     };
-    // Same cap as a file read: the first 300 lines, unless `:raw` asks for all of it.
     let limit = if raw_mode {
         limit
     } else if limit == 0 {

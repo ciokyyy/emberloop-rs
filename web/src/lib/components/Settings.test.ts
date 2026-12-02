@@ -23,7 +23,7 @@ const saved: SettingsData = {
   todo_reminders_max: 3, todo_auto_expand: true, todo_hide_when_done: true,
   max_context_limit: 75, min_pressure_benefit_tokens: 0, emergency_threshold_percent: 95,
   preserve_recent_messages: 4, protected_tools: [], inject_tool: true, inject_nudge: true,
-  tier2_trigger: 1000, tier3_trigger: 2000, base_url: ''
+  tier2_trigger: 1000, tier3_trigger: 2000, base_url: '', ctx_spill_enabled: true
 };
 const models: Model[] = [
   { id: 'model', provider: 'pi', label: 'Model', kind: 'chat', efforts: ['low', 'high'],
@@ -100,10 +100,8 @@ it('adds, reorders, and removes fallback ladder rungs without mutating saved set
   const rung2Effort = within(view.getByRole('group', { name: 'Spec reviewer rung 2 reasoning effort', hidden: true }));
   await fireEvent.click(rung2Effort.getByRole('button', { name: 'low', hidden: true }));
 
-  // Move rung 2 up so Fast becomes primary and Model becomes fallback.
   await fireEvent.click(view.getByRole('button', { name: 'Move Spec reviewer rung 2 up', hidden: true }));
 
-  // Add two fallbacks on Mid tier then remove the middle one.
   await fireEvent.click(view.getByRole('button', { name: 'Add Mid tier fallback', hidden: true }));
   await fireEvent.click(view.getByRole('button', { name: 'Add Mid tier fallback', hidden: true }));
   await fireEvent.click(view.getByRole('button', { name: 'Show mid tier rung 3 model options', hidden: true }));
@@ -127,7 +125,7 @@ it('adds, reorders, and removes fallback ladder rungs without mutating saved set
   expect(saved.subagent_tiers.mid).toEqual([{ model: 'model', reasoning_effort: null }]);
 });
 
-it('saves the base URL used for share links', async () => {
+it('saves the base URL used for share links and carries the hidden flags through', async () => {
   const onsave = vi.fn();
   const view = render(Settings, { settings: saved, models, onsave });
 
@@ -136,5 +134,7 @@ it('saves the base URL used for share links', async () => {
   });
   await fireEvent.click(view.getByRole('button', { name: 'Save' }));
 
-  expect(onsave).toHaveBeenCalledWith(expect.objectContaining({ base_url: 'https://box.ts.net' }));
+  expect(onsave).toHaveBeenCalledWith(
+    expect.objectContaining({ base_url: 'https://box.ts.net', ctx_spill_enabled: true })
+  );
 });

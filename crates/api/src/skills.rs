@@ -8,6 +8,7 @@ use axum::Json;
 use serde::Deserialize;
 use tools::skills::{self, Skill};
 use tools::skillview::{self, Detail, History, Summary};
+use utoipa::IntoParams;
 
 use crate::state::AppState;
 
@@ -19,11 +20,15 @@ const MAX_SEARCH_LIMIT: usize = 50;
 
 /// `?project=<id>` narrows the list to one project's root plus the global root; `?q=` ranks the
 /// skills and `?limit=` caps the hits.
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct SkillsQuery {
-    project: Option<String>,
-    q: Option<String>,
-    limit: Option<usize>,
+    /// Project id; omit for the global skill root alone.
+    pub project: Option<String>,
+    /// Search text; with it the list is ranked and `limit` applies.
+    pub q: Option<String>,
+    /// Hits to keep, default 20, cap 50.
+    pub limit: Option<usize>,
 }
 
 /// The global skills root and every project root, the same roots a skill write reaches.
@@ -41,8 +46,6 @@ async fn roots(state: &AppState) -> (Option<PathBuf>, Vec<PathBuf>) {
 /// Resolves a name against every root, so a project skill shadows a global one of the same name.
 async fn find(state: &AppState, name: &str) -> Result<Skill, Failure> {
     let (global, projects) = roots(state).await;
-    // shortcut: a name held by a project and the global root resolves to the first one listed,
-    // the project skill; a path-based lookup would need the UI to carry a path, upgrade if needed.
     skillview::list(global.as_deref(), &projects)
         .into_iter()
         .find(|skill| skill.name == name)
@@ -52,6 +55,8 @@ async fn find(state: &AppState, name: &str) -> Result<Skill, Failure> {
         ))
 }
 
+#[utoipa::path(get, path = "/api/skills", params(SkillsQuery),
+    responses((status = 200, description = "Skill summaries, global and, with `project`, that Project's", body = Vec<Summary>)))]
 pub async fn list_skills(
     State(state): State<AppState>,
     Query(query): Query<SkillsQuery>,
@@ -86,7 +91,6 @@ fn ranked(
     text: &str,
     limit: Option<usize>,
 ) -> Vec<Summary> {
-    // `skills::valid_name` keeps names lowercase ASCII, so only the query needs folding.
     let needle = text.to_lowercase();
     let mut ranked: Vec<&Skill> = found
         .iter()
@@ -110,6 +114,9 @@ fn ranked(
         .collect()
 }
 
+#[utoipa::path(get, path = "/api/skills/{name}",
+    responses((status = 200, description = "One skill in full", body = Detail),
+              (status = 404, description = "No such skill, or its SKILL.md is unreadable")))]
 pub async fn skill_detail(
     State(state): State<AppState>,
     Path(name): Path<String>,
@@ -121,6 +128,9 @@ pub async fn skill_detail(
     ))
 }
 
+#[utoipa::path(get, path = "/api/skills/{name}/history",
+    responses((status = 200, description = "Backups and usage lines of one skill", body = History),
+              (status = 404, description = "No such skill")))]
 pub async fn skill_history(
     State(state): State<AppState>,
     Path(name): Path<String>,

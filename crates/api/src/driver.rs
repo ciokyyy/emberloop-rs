@@ -1,6 +1,8 @@
 use async_trait::async_trait;
 
-use crate::routes::PromptImageDto;
+use emberloop_core::steer::SteerImage;
+
+use crate::turn::PromptImageDto;
 
 /// The daemon's turn loop, reached from the API. The API records events and
 /// queues steers itself; everything that touches the harness goes through here.
@@ -65,5 +67,26 @@ impl SessionDriver for NoopDriver {
 
     async fn connect(&self, _session_id: &str) -> Result<(), String> {
         Err("no session driver attached".into())
+    }
+}
+
+/// Adapts the Session driver to the steer queue's waker.
+pub(crate) struct DriverWaker<'a> {
+    pub(crate) driver: &'a dyn SessionDriver,
+    pub(crate) session_id: &'a str,
+}
+
+#[async_trait]
+impl emberloop_core::steer::SteerWaker for DriverWaker<'_> {
+    async fn wake(&self, text: &str, images: &[SteerImage]) -> Result<(), String> {
+        let images = images
+            .iter()
+            .map(|image| PromptImageDto {
+                mime_type: image.mime_type.clone(),
+                data_base64: image.data_base64.clone(),
+                name: None,
+            })
+            .collect();
+        self.driver.wake(self.session_id, text, images).await
     }
 }

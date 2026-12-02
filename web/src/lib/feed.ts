@@ -1,7 +1,7 @@
 import { readBreakdown } from './contextBreakdown';
 import type { ContextBreakdown, SubagentReport, SessionEvent, SessionStatus, SteerRoute } from './api/types';
 
-export type ToolStatus = 'running' | 'completed' | 'failed';
+type ToolStatus = 'running' | 'completed' | 'failed';
 
 export interface FeedItem {
   id: string;
@@ -15,7 +15,6 @@ export interface FeedItem {
   tool?: string;
   /** Raw tool name as the harness sent it; the tool feed derives its family from it. */
   name?: string;
-  /** Tool arguments as a JSON string. */
   input?: string;
   output?: string;
   status?: ToolStatus;
@@ -76,7 +75,6 @@ function closeLive(items: FeedItem[], at?: number): FeedItem[] {
   return [...items.slice(0, -1), { ...last, live: false, ...(elapsedMs !== undefined ? { elapsedMs } : {}) }];
 }
 
-/** The `state` a status event carries, and the frame the all-Session stream sends. */
 export function statusOf(value: unknown): SessionStatus {
   if (value === 'working') return 'working';
   if (value === 'failed') return 'failed';
@@ -138,7 +136,6 @@ function statusFromFinish(data: Record<string, unknown>): ToolStatus {
   return status === 'failed' || status === 'error' ? 'failed' : 'completed';
 }
 
-/** The harness repeats `tool_started` as the arguments stream in; the row keeps the fullest copy. */
 function startTool(items: FeedItem[], event: SessionEvent): FeedItem[] {
   const data = event.data;
   const id = toolId(data);
@@ -183,9 +180,7 @@ function finishTool(items: FeedItem[], event: SessionEvent): FeedItem[] {
   const index = items.findLastIndex(
     (item) => item.kind === 'tool' && !item.finished && (id ? item.id === id : item.tool === named)
   );
-  // A harness may omit the name on the finish event; the started row still knows it.
   const tool = named || (index === -1 ? '' : (items[index].tool ?? ''));
-  // The todo tool returns the whole list for `set` and `read`; its row stays one line.
   const raw = outputText(event.data.output ?? event.data.body ?? event.data.diff);
   const output = tool === 'todo' ? (raw.split('\n')[0] ?? '') : raw;
   const meta = text(event.data.meta);
@@ -284,7 +279,6 @@ function appendChunk(state: FeedState, kind: 'assistant' | 'thinking', chunk: st
   };
 }
 
-/** The prompt-cache counts of a usage event or snapshot, absent when the provider reports none. */
 function cacheCounts(data: Record<string, unknown>): { cachedTokens?: number; cacheCreationTokens?: number } {
   return {
     ...(data.cachedTokens === undefined ? {} : { cachedTokens: number(data.cachedTokens) }),
@@ -295,7 +289,7 @@ function cacheCounts(data: Record<string, unknown>): { cachedTokens?: number; ca
 /** The server's view of a Session at open: its latest status and usage. A first load shows only a
  *  tail window, and a long Session's last status or usage event can sit far behind it, so without
  *  this a working Session opens as idle with a stale context ring. It touches no feed row. */
-export interface Snapshot {
+interface Snapshot {
   status?: Record<string, unknown> | null;
   usage?: Record<string, unknown> | null;
   todos?: { items?: unknown } | null;
@@ -321,7 +315,6 @@ export function applySnapshot(state: FeedState, snapshot: Snapshot): FeedState {
 
 const statuses: TodoStatus[] = ['pending', 'in_progress', 'completed', 'cancelled'];
 
-/** A `todos` event and the snapshot both carry the whole list as `{ items: [...] }`. */
 function todosOf(value: unknown): TodoItem[] {
   const items = (value as { items?: unknown } | null)?.items;
   if (!Array.isArray(items)) return [];
@@ -334,8 +327,6 @@ function todosOf(value: unknown): TodoItem[] {
       status: statuses.includes(item.status as TodoStatus) ? (item.status as TodoStatus) : 'pending'
     }));
 }
-// The daemon appends its own lines (saved attachment paths) to the text it stores, so the
-// server copy is no longer equal to the optimistic one; compare the user's own words only.
 function samePromptText(server: string, local: string | undefined): boolean {
   return server === local || (!!local && server.startsWith(`${local}\n`));
 }
@@ -426,7 +417,6 @@ export function applyEvent(state: FeedState, event: SessionEvent): FeedState {
       return { ...state, items: deliver(state.items, event, 'steer') };
 
     case 'notice':
-      // A harness retry banner is one status row: the finish replaces the attempt it followed.
       if (data.route === 'retry') return retryRow(state, data);
       if (data.route === 'pending') {
         return {
@@ -441,7 +431,6 @@ export function applyEvent(state: FeedState, event: SessionEvent): FeedState {
 
     case 'compression': {
       const action = text(data.action);
-      // Nudges are model-facing pressure hints; the UI shows only folds and restores.
       if (action === 'nudge') return state;
       const args = displayOf(data.args);
       const ranges = Array.isArray(args?.ranges) ? (args.ranges as Record<string, unknown>[]) : [];
@@ -457,7 +446,6 @@ export function applyEvent(state: FeedState, event: SessionEvent): FeedState {
             ? text(args?.blockId)
             : text(data.text);
       const body = text(data.result) || (args ? JSON.stringify(args, null, 2) : text(data.text));
-      // Folds and restores join the tool block like the ACP rows, so they share one look.
       if (action === 'compress' || action === 'decompress') {
         const input = JSON.stringify(action === 'compress' ? { range: target } : { blockId: target });
         return {

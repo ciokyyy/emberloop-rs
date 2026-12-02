@@ -1,19 +1,6 @@
-// Tool feed helpers: the pure layer that gives every tool call the same
-// display contract, whatever harness ran it.
-//
-//   head   what the call was — tool, the one argument that identifies it, and
-//          the result meta (exit, +a/−d, hits, lines, duration)
-//   chips  the other arguments that shaped it, only the ones that were passed
-//   body   the result in its own shape (the renderer picks that by kind)
-//
-// Names arrive from two harnesses (pig sends el names, claude sends its own)
-// and from MCP servers, so family() normalizes both to one vocabulary before
-// anything is read from the input JSON. Free of Svelte, so the tests pin it.
 export const CHIP_LIMIT = 3;
 const FEED_TAIL_LINES = 60;
 
-// One row per family; both spellings land on the same entry, so a pig Session
-// and a Claude Session render a shell call the same way.
 const FAMILIES = {
   bash: ['bash', 'sh', 'shell', 'terminal', 'execute_bash', 'killshell', 'kill_shell'],
   read: ['read', 'cat', 'view', 'ls', 'notebookread', 'notebook_read', 'glob', 'list_dir'],
@@ -44,9 +31,6 @@ for (const [family, names] of Object.entries(FAMILIES)) {
   for (const name of names) BY_NAME.set(name, family);
 }
 
-// The Daemon's one Subagent lifecycle tool carries its intent in the action
-// instead of the name, so a spawn renders as a spawn, a cancel as a cancel,
-// and a peek or a list as the child peek it is.
 const AGENT_FAMILIES: Record<string, any> = {
   spawn: 'spawn',
   list: 'check',
@@ -72,21 +56,16 @@ function fallbackFamily(bare: any) {
   return 'other';
 }
 
-// bareName drops the transport prefix, so a head reads `bash`, not `mcp__el__bash`.
 export function bareName(name: any = '') {
   const raw = String(name ?? '').trim();
   return raw.replace(/^mcp__[a-z0-9_-]+__/i, '').replace(/^el_+/i, '') || raw;
 }
 
-// shortTool trims a tool name to a few characters for the Working indicator.
 export function shortTool(name: any = '', max = 14) {
   const text = String(name ?? '').trim();
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-// family maps a raw tool name to the one vocabulary the head and the chips
-// read. An MCP prefix, a server suffix and claude's CamelCase all collapse;
-// the agents tool resolves through its action.
 export function family(name: any = '', input: any = '') {
   const bare = bareName(name).toLowerCase();
   if (bare === 'agents') {
@@ -97,9 +76,6 @@ export function family(name: any = '', input: any = '') {
   return BY_NAME.get(bare) ?? fallbackFamily(bare);
 }
 
-// toolInput parses the arguments a tool was called with. Harnesses send JSON;
-// anything that does not parse is kept as the raw text so a plain command
-// string still has somewhere to come from.
 function toolInput(input: any = '') {
   const text = String(input ?? '').trim();
   if (!text) return { json: null, raw: '' };
@@ -148,7 +124,6 @@ function primaryCtx(json: any, raw: any) {
   return list.length ? list.map((q: any) => `"${q}"`).join(' · ') : firstLine(raw);
 }
 
-// el's edit tool takes one hashline patch whose first line is `[path#TAG]`.
 function patchPath(json: any): string {
   for (const key of ['input', 'patch', 'text']) {
     const header = /^\s*\[([^\]#]+)(?:#[0-9A-Fa-f]+)?\]/.exec(String(json?.[key] ?? ''));
@@ -158,7 +133,7 @@ function patchPath(json: any): string {
 }
 
 const PRIMARY_HANDLERS: Record<string, any> = {
-  bash: (json: any) => firstLine(pick(json, ['command', 'cmd', 'script'])),
+  bash: (json: any) => firstLine(pick(json, ['command', 'cmd', 'script']), 240),
   read: (json: any) => pick(json, ['path', 'file_path', 'filePath', 'pattern', 'glob']),
   edit: (json: any) => pick(json, ['path', 'file_path', 'filePath']) || patchPath(json),
   write: (json: any) => pick(json, ['path', 'file_path', 'filePath']),
@@ -191,17 +166,11 @@ const PRIMARY_HANDLERS: Record<string, any> = {
   },
 };
 
-// parseMcpName splits a harness MCP tool name (mcp__server__tool or
-// mcp_server_tool) into its server and tool, or returns null.
 export function parseMcpName(name: any = '') {
   const m = /^(?:mcp__([a-z0-9_-]+)__|mcp_([a-z0-9_-]+?)_)(.+)$/i.exec(String(name));
   return m ? { server: m[1] || m[2], tool: m[3] } : null;
 }
 
-// primaryArg is the one argument that names the call: the path for a file
-// tool, the command for a shell, the pattern for a grep, the query for a
-// search, the Subagent's name for a spawn. It is the only argument the head
-// shows, so the row reads the same across every family.
 export function primaryArg(name: any = '', input: any = '') {
   const fam = family(name, input);
   const { json, raw } = toolInput(input);
@@ -217,10 +186,6 @@ export function primaryArg(name: any = '', input: any = '') {
   );
 }
 
-// bodyLabel is what a body's own bar names, in full: the command a shell ran,
-// the file a read opened, the pattern a search asked for, the url a fetch
-// hit. primaryArg stays the truncated head; this one is the whole string the
-// body is about, so the bar never repeats the row's ellipsis.
 const textVal = (value: any) => (value === undefined || value === null || value === '' ? '' : String(value).trim());
 
 function editBodyLabel(json: any, output: any) {
@@ -260,10 +225,6 @@ const BODY_HANDLERS: Record<string, any> = {
   },
 };
 
-// bodyLabel is what a body's own bar names, in full: the command a shell ran,
-// the file a read opened, the pattern a search asked for, the url a fetch
-// hit. primaryArg stays the truncated head; this one is the whole string the
-// body is about, so the bar never repeats the row's ellipsis.
 export function bodyLabel(name: any = '', input: any = '', output: any = '') {
   const fam = family(name, input);
   const { json, raw } = toolInput(input);
@@ -272,9 +233,6 @@ export function bodyLabel(name: any = '', input: any = '', output: any = '') {
   return handler ? handler(json, output) : null;
 }
 
-// paramChips are the arguments that shaped the call but are not its identity.
-// Only what the caller actually passed appears, and defaults stay out, so a
-// bare `read path.go` never grows a row of noise.
 const PARAM_HANDLERS: Record<string, any> = {
   bash: (json: any, { add, yes }: any) => {
     add('timeout', json.timeout, typeof json.timeout === 'number' ? 's' : '');
@@ -347,9 +305,6 @@ const PARAM_HANDLERS: Record<string, any> = {
   },
 };
 
-// paramChips are the arguments that shaped the call but are not its identity.
-// Only what the caller actually passed appears, and defaults stay out, so a
-// bare `read path.go` never grows a row of noise.
 export function paramChips(name: any = '', input: any = '') {
   const fam = family(name, input);
   const { json } = toolInput(input);
@@ -367,8 +322,6 @@ export function paramChips(name: any = '', input: any = '') {
   return chips;
 }
 
-// resultMeta is the quiet number at the right edge of the head: what the call
-// produced, in the unit that call is judged by.
 function formatElapsed(elapsedMs: any) {
   if (elapsedMs <= 0) return '';
   if (elapsedMs >= 60000) {
@@ -410,8 +363,6 @@ function contentMeta(fam: any, lines: any) {
   return fmt ? fmt(lines) : null;
 }
 
-// resultMeta is the quiet number at the right edge of the head: what the call
-// produced, in the unit that call is judged by.
 export function resultMeta({ name = '', status = '', output = '', elapsedMs = 0 }: any = {}) {
   const fam = family(name);
   const lines = String(output ?? '').split('\n');
@@ -423,26 +374,16 @@ export function resultMeta({ name = '', status = '', output = '', elapsedMs = 0 
   return `${exit}${seconds}`.trim();
 }
 
-// looksDiff tells a unified diff from a file the agent just wrote: a real diff
-// carries hunk headers and signed lines, while the result of a write is the
-// file itself (numbered, since el hands back the lines it changed).
 function looksDiff(text: any = '') {
   const body = String(text ?? '');
   if (/^(?:diff --git |@@ )/m.test(body)) return true;
   return /^\+/m.test(body) && /^-/m.test(body);
 }
 
-// numberedSource tells a result that is a file the tool printed with its own
-// line numbers ("  40→  const x = 1", the shape el and claude both use).
 function numberedSource(text: any = '') {
   return /^\s*\d+\s*→/m.test(String(text ?? ''));
 }
 
-// bodyKind names the renderer for a result: a diff wants red and green, a
-// shell wants a terminal, a grep wants marked hits, and the rest is JSON or
-// plain output. An edit or a write is judged by what it printed: a patch is a
-// diff, the file it wrote is source (so its lines are coloured by the same
-// tokenizer a read uses), and a bare receipt stays plain text.
 export function bodyKind(name: any = '', output: any = '') {
   const fam = family(name);
   const text = String(output ?? '');
@@ -459,9 +400,6 @@ export function bodyKind(name: any = '', output: any = '') {
   return 'stream';
 }
 
-// writtenContent is the file a write-family call carried in its arguments: the
-// tool's own result is only a receipt ("written (17 lines)"), so the body shows
-// what it wrote, coloured the way a read of that file would be.
 export function writtenContent(name: any = '', input: any = '') {
   const { json } = toolInput(input);
   if (!json) return '';
@@ -471,15 +409,11 @@ export function writtenContent(name: any = '', input: any = '') {
   return typeof content === 'string' ? content : '';
 }
 
-// visibleChips applies the fold: past three arguments the row shows three and
-// a count, because eight chips is a wall of grey on a phone.
 export function visibleChips(chips: any = [], expanded: any = false) {
   if (expanded || chips.length <= CHIP_LIMIT) return { shown: chips, hidden: 0 };
   return { shown: chips.slice(0, CHIP_LIMIT), hidden: chips.length - CHIP_LIMIT };
 }
 
-// executeCode extracts the Python code from an execute tool input payload.
-// Supports both direct {"code": ...} and nested {"arguments": {"code": ...}} shapes.
 export function executeCode(input: any = '') {
   const { json } = toolInput(input);
   if (!json) return '';
@@ -487,8 +421,6 @@ export function executeCode(input: any = '') {
   return typeof code === 'string' ? code : '';
 }
 
-// bashSingleFileView returns the single target file path if the bash run was classified
-// as a single-file read/view operation, otherwise empty string.
 function bashSingleFileView(run: any = {}) {
   const kind = run?.display?.kind;
   if (kind !== 'read') return '';

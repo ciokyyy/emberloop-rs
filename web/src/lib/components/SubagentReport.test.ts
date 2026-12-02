@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import SubagentReport from './SubagentReport.svelte';
 
@@ -75,3 +75,50 @@ describe('SubagentReport', () => {
     expect(screen.getByText('Standards reviewer')).toBeTruthy();
   });
 });
+
+  it('clamps summary to 2 lines when closed and unclamps when Full report is opened', async () => {
+    const { container } = render(SubagentReport, {
+      projectId: 'p',
+      route: 'injected',
+      report: {
+        sessionId: 'ses_c1',
+        role: 'scout',
+        ticketPath: 'tickets/t1.md',
+        status: 'done',
+        summary: 'Line one summary that is long enough to wrap past two lines on a narrow phone viewport when rendered in the feed.',
+        report: '**Detailed** body'
+      }
+    });
+    const summaryEl = screen.getByText(/Line one summary/);
+    const toggle = screen.getByText('Full report');
+    expect(summaryEl.className).toContain('line-clamp-2');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    await fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(summaryEl.className).not.toContain('line-clamp-2');
+    expect(container.querySelector('details strong')?.textContent).toBe('Detailed');
+  });
+
+  it('keeps role, status, and delivery on one non-wrapping first row and failed border intact', () => {
+    const { container } = render(SubagentReport, {
+      projectId: 'p',
+      route: 'injected',
+      report: {
+        sessionId: 'ses_f1',
+        role: 'worker',
+        ticketPath: 'src/app.ts',
+        status: 'error',
+        summary: 'Failed',
+        report: 'Trace'
+      }
+    });
+    const section = container.querySelector('section')!;
+    expect(section.className).toContain('border-status-failed');
+    const firstRow = section.firstElementChild!;
+    expect(firstRow.className).not.toContain('flex-wrap');
+    expect(firstRow.textContent).toContain('Worker');
+    expect(firstRow.textContent).toContain('error');
+    expect(firstRow.textContent).toContain('Delivered');
+    expect(container.querySelectorAll('.text-fg-4')).toHaveLength(0);
+  });

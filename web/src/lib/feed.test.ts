@@ -245,7 +245,6 @@ describe('todo tool row', () => {
 
 describe('open snapshot', () => {
   it('seeds working status and usage that the tail window did not contain', () => {
-    // The window holds only chunks: no status or usage event, so the reducer alone says idle.
     const windowed = run(ev('assistant_chunk', { text: 'x' }));
     expect(windowed.status).toBe('idle');
     const state = applySnapshot(windowed, {
@@ -254,7 +253,6 @@ describe('open snapshot', () => {
     });
     expect(state.status).toBe('working');
     expect(state.usage).toEqual({ used: 270000, window: 1_000_000 });
-    // Items are untouched: a snapshot is not a feed row.
     expect(state.items).toEqual(windowed.items);
   });
 

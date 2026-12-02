@@ -138,7 +138,6 @@ fn is_image(value: &Value, kind: &str) -> bool {
         || value.get("fileData").is_some()
 }
 
-// Account arbitrary structured tool output in tokens, excluding embedded image payloads.
 fn result_tokens(value: &Value) -> (u64, u64) {
     match value {
         Value::Null => (0, 0),

@@ -159,7 +159,6 @@ it('starts the recorder so a second mic tap can stop it', async () => {
   vi.stubGlobal('navigator', {
     mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [] }) }
   });
-  // Real MediaRecorder throws on stop() before start(), so this stub fails the test when start() is lost.
   vi.stubGlobal('MediaRecorder', class {
     static isTypeSupported = () => true;
     mimeType = 'audio/webm';

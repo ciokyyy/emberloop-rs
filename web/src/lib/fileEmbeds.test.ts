@@ -78,7 +78,6 @@ describe('file links', () => {
     const root = document.createElement('div');
     root.innerHTML = renderMarkdown('[tokens](file:///work/tokens.rs)', BASE);
     embedFiles(root);
-    // Svelte {@html} replaces the markdown nodes while keeping manually appended siblings.
     const shelf = root.querySelector('.md-files')!;
     const firstParagraph = root.firstElementChild!;
     const next = document.createElement('div');

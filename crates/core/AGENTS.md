@@ -12,6 +12,7 @@ Defines shared workspace foundational types:
 - `EventBus`: typed event publish/subscribe. It counts unnumbered (seq 0) events a persister has not stored yet; `settled(limit)` waits for that backlog so the runner numbers its own events after the proxy's thinking and usage (`persister_started`, `event_stored`, `events_lost` are the persister's side). Without a persister it never waits.
 - `id`: unique identifier generation
 - `providers`: the endpoint registry (`ProviderEndpoint`: id, name, pi’s default `baseUrl`). `KEY_PROVIDERS` / `key_provider` feed the key UI; `OAUTH_PROVIDERS` adds Codex at `https://chatgpt.com/backend-api`. `proxy_provider` resolves both kinds for signed proxy routing. The pi harness uses the same descriptors; OAuth endpoints never appear as API-key providers and the registry contains no credentials
+- `toolset`: the single declaration of every tool's name, input schema, Prompt Store id, caller roles, availability needs and spill category. `ALL` holds 18 MCP rows, 4 proxy rows and the internal `build` row; `mcp()`/`proxy()`/`schema_json()`/`allows()`/`available()`/`is_proxy()` are the questions the crates ask it, so a tool declaration changes here and nowhere else
 
 ## Steering
 

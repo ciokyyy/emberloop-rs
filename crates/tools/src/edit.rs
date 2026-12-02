@@ -666,7 +666,6 @@ fn stale_tag_error(
     let text = String::from_utf8_lossy(original);
     let lines = lines_of(&text);
     let shown = &lines[..lines.len().min(200)];
-    // `retry_call` may only fix the tag, so these lines must not force a fresh `read`.
     toolbox
         .seen()
         .record(key, &content_hash(original), 1..=shown.len() as u32);

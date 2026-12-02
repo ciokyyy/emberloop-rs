@@ -50,13 +50,11 @@ pub async fn session_events_handler(
     session_id: String,
     query: Query<EventsQuery>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>> + Send> {
-    // Subscribe before the replay so an event landing in between is not lost;
-    // live events at or below the replayed high-water mark are dropped as duplicates.
+    // See docs/adr/0012-api-sse-replay-ordering-and-first-load-window.md
     let rx = state.event_bus.subscribe();
     let mut initial_events = Vec::new();
     let mut high_water = query.after;
     if let Ok(log) = state.get_event_log(&session_id).await {
-        // `after=0` is "from the start", the same as no cursor: with a limit it is a first load.
         let replayed = match (query.after.filter(|after| *after > 0), query.limit) {
             (None, Some(limit)) => log.tail(limit.min(MAX_PAGE_LIMIT)).await,
             (cursor, _) => log.replay(cursor).await,
@@ -69,9 +67,6 @@ pub async fn session_events_handler(
                 }
             }
         }
-        // A first load shows only the tail window, which can sit far past the last status and
-        // usage event of a long Session. The snapshot carries both, last, so it wins over any
-        // older copy inside the window.
         if query.after.filter(|after| *after > 0).is_none() && query.limit.is_some() {
             if let Some(snapshot) = snapshot_event(&log).await {
                 initial_events.push(snapshot);
@@ -83,7 +78,6 @@ pub async fn session_events_handler(
 
     let target_session = session_id.clone();
     let live_stream = BroadcastStream::new(rx).filter_map(move |res| match res {
-        // Unnumbered events are stored and republished by the persister first.
         Ok(ev) if ev.session_id == target_session && Some(ev.seq) > high_water => {
             high_water = Some(ev.seq);
             serde_json::to_string(&ev)
@@ -119,14 +113,11 @@ async fn snapshot_event(log: &store::EventLog) -> Option<Event> {
 pub async fn status_events_handler(
     State(state): State<AppState>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>> + Send> {
-    // Subscribe before the seed, so a change landing while the logs are read is not lost.
     let rx = state.event_bus.subscribe();
     let mut initial_events = Vec::new();
     for meta in state.sessions.list(None).await {
-        if let Ok(log) = state.get_event_log(&meta.id).await {
-            if let Ok(Some(event)) = log.latest(&EventKind::Status).await {
-                initial_events.push(status_frame(&meta.id, event.data));
-            }
+        if let Some(status) = latest_status(&state, &meta).await {
+            initial_events.push(status_frame(&meta.id, status));
         }
     }
     let initial_stream = tokio_stream::iter(initial_events.into_iter().map(Ok));
@@ -145,4 +136,21 @@ pub async fn status_events_handler(
 fn status_frame(session_id: &str, status: serde_json::Value) -> Event {
     let body = serde_json::json!({ "sessionId": session_id, "status": status });
     Event::default().event("status").data(body.to_string())
+}
+
+/// The newest Status event of a Session, as the topic stream reads it. An Archived Session is
+/// never read: `AppState::get_event_log` would restore its archive on a GET.
+pub async fn latest_status(
+    state: &AppState,
+    meta: &store::SessionMeta,
+) -> Option<serde_json::Value> {
+    if meta.state == store::SessionState::Archived {
+        return None;
+    }
+    let log = state.get_event_log(&meta.id).await.ok()?;
+    log.latest(&EventKind::Status)
+        .await
+        .ok()
+        .flatten()
+        .map(|event| event.data)
 }

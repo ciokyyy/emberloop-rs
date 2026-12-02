@@ -16,7 +16,6 @@ fn default_tools() -> Value {
 fn main() {
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some("config") {
-        // A setup command: append its argv tail to FAKE_MCP_SETUP_LOG and leave.
         let rest: Vec<String> = args.collect();
         if let Some(log) = std::env::var_os("FAKE_MCP_SETUP_LOG") {
             if let Ok(mut file) = std::fs::OpenOptions::new()
@@ -34,7 +33,6 @@ fn main() {
         let _ = std::fs::write(log, argv.join(" "));
     }
     if let Some(path) = std::env::var_os("FAKE_MCP_CHILD_PID_FILE") {
-        // A grandchild that stays in this process group, as a real server's helper would.
         let child = std::process::Command::new("sleep")
             .arg("30")
             .stdin(std::process::Stdio::null())
@@ -81,7 +79,7 @@ fn main() {
         };
         let method = request["method"].as_str().unwrap_or_default();
         let Some(id) = request.get("id").cloned() else {
-            continue; // A notification is never answered.
+            continue;
         };
         let params = &request["params"];
         let reply = match method {
@@ -103,7 +101,6 @@ fn main() {
             break;
         }
         if exit_after == Some(calls) {
-            // Let the client read this reply before the transport goes away.
             std::thread::sleep(std::time::Duration::from_millis(100));
             break;
         }

@@ -13,7 +13,6 @@ const row = (seq: number, cached: number, creation: number, fresh: number, fold 
   };
 };
 
-// The first request wrote the cache, the second read most of it back.
 const fixture = [row(1, 0, 1000, 200), row(2, 900, 0, 100)];
 
 afterEach(() => vi.restoreAllMocks());
@@ -23,7 +22,6 @@ describe('cache page', () => {
     vi.spyOn(api, 'sessionUsage').mockResolvedValue(fixture);
     render(CacheView, { sessionId: 's1' });
     expect((await screen.findByTestId('latest-hit')).textContent).toBe('90%');
-    // 900 cached out of 2200 prompt tokens: 41%, not the 45% mean of the two requests.
     expect(screen.getByTestId('session-hit').textContent).toBe('41%');
     expect(screen.getByRole('img', { name: /prompt-cache hit rate per request/i })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Written' })).toBeTruthy();

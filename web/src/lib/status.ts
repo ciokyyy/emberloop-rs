@@ -30,7 +30,7 @@ export interface GroupedTokenRow {
   p95LatencyMs: number;
 }
 
-export interface TokenSummaryTotals {
+interface TokenSummaryTotals {
   calls: number;
   inputTokens: number;
   outputTokens: number;

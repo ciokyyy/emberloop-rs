@@ -1,4 +1,4 @@
-import { render } from '@testing-library/svelte';
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeedItem, FeedState } from '$lib/feed';
 import Feed from './Feed.svelte';
@@ -12,7 +12,6 @@ beforeEach(() => {
   root.setProperty('--dur-emphasis', '320ms');
   root.setProperty('--dur-standard', '180ms');
   root.setProperty('--ease-smooth', 'cubic-bezier(0.22, 1, 0.36, 1)');
-  // jsdom has no Web Animations; Svelte's transitions call element.animate.
   animate = vi.fn(() => ({ cancel() {}, finished: Promise.resolve(), onfinish: null, currentTime: 0 }));
   Element.prototype.animate = animate as never;
 });
@@ -29,7 +28,6 @@ describe('Feed motion', () => {
     expect(animate).toHaveBeenCalledTimes(1);
   });
 
-  // Svelte plays a delay animation first, so one transition is one animate call here.
   it('does not animate a bulk load into an empty feed', async () => {
     const view = render(Feed, { feed: state([]) });
     await view.rerender({ feed: state([msg('a'), msg('b'), msg('c'), msg('d')]) });
@@ -118,4 +116,102 @@ it('labels an old skill-review notice as a plain Context row', () => {
   const view = render(Feed, { feed: state([item]) });
   expect(view.getByText('Context')).toBeTruthy();
   expect(view.queryByText('Skill review')).toBeNull();
+});
+
+describe('spawn notices', () => {
+  const spawn = (id: string, title: string): FeedItem => ({
+    id,
+    kind: 'notice',
+    text: `${title} Session opened.`,
+    route: 'injected'
+  });
+
+  it('renders a single spawn notice as a compact one-line row without a card border', () => {
+    const view = render(Feed, { feed: state([spawn('n1', 'V1 T1_reel')]) });
+    const row = view.getByTestId('spawn-notice');
+    expect(row.textContent).toContain('V1 T1_reel Session opened.');
+    expect(row.className).not.toContain('rounded-xl');
+    expect(row.className).not.toContain('border-border');
+    expect(view.queryByText('injected')).toBeNull();
+    expect(view.queryByTestId('spawn-group')).toBeNull();
+  });
+
+  it('collapses consecutive spawn notices into one expandable row and toggles in place', async () => {
+    const view = render(Feed, {
+      feed: state([
+        msg('before'),
+        spawn('n1', 'V1 T1_reel'),
+        spawn('n2', 'V2 T2_reel'),
+        spawn('n3', 'V3 T3_reel'),
+        msg('after')
+      ])
+    });
+    const toggle = view.getByRole('button', { name: /3 sub-agents opened/i });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(view.queryByText('V1 T1_reel Session opened.')).toBeNull();
+
+    await fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const items = view.getByTestId('spawn-group').querySelectorAll('ul > li');
+    expect(items).toHaveLength(3);
+    expect(view.getByText('V1 T1_reel Session opened.')).toBeTruthy();
+    expect(view.getByText('V2 T2_reel Session opened.')).toBeTruthy();
+    expect(view.getByText('V3 T3_reel Session opened.')).toBeTruthy();
+
+    await fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(view.queryByText('V1 T1_reel Session opened.')).toBeNull();
+  });
+
+  it('keeps non-consecutive spawn notices separate', () => {
+    const view = render(Feed, {
+      feed: state([spawn('n1', 'Scout A'), msg('mid'), spawn('n2', 'Scout B')])
+    });
+    expect(view.container.querySelectorAll('[data-testid="spawn-notice"]')).toHaveLength(2);
+    expect(view.queryByTestId('spawn-group')).toBeNull();
+  });
+});
+
+describe('consecutive sub-agent reports', () => {
+  const reportItem = (id: string, role = 'scout'): FeedItem => ({
+    id,
+    kind: 'steer',
+    route: 'injected',
+    report: { sessionId: `ses_${id}`, role, ticketPath: '', status: 'done', summary: `Summary ${id}`, report: 'Body' }
+  });
+
+  it('marks consecutive report cards as grouped for tighter spacing and leaves solo reports ungrouped', () => {
+    const view = render(Feed, {
+      feed: state([reportItem('solo'), msg('gap'), reportItem('g1'), reportItem('g2')])
+    });
+    const cards = view.container.querySelectorAll('section[aria-label="Sub-agent report"]');
+    expect(cards).toHaveLength(3);
+    expect(cards[0].getAttribute('data-grouped')).toBeNull();
+    expect(cards[1].getAttribute('data-grouped')).toBe('true');
+    expect(cards[2].getAttribute('data-grouped')).toBe('true');
+  });
+});
+
+describe('jump to latest', () => {
+  it('shows the pill as a solid strip below the scroller, never over the text', async () => {
+    root.removeProperty('--dur-standard');
+    const view = render(Feed, { feed: state([msg('a'), msg('b')]) });
+    const scroller = view.getByTestId('feed-scroller');
+    expect(view.queryByRole('button', { name: /Jump to latest/i })).toBeNull();
+    expect(scroller.className).toContain('pb-4');
+
+    Object.defineProperty(scroller, 'scrollHeight', { value: 1000, configurable: true });
+    Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
+    Object.defineProperty(scroller, 'scrollTop', { value: 100, writable: true, configurable: true });
+    await fireEvent.scroll(scroller);
+
+    const jump = view.getByRole('button', { name: /Jump to latest/i });
+    expect(jump.className).toContain('bg-surface-1');
+    expect(jump.className).toContain('border');
+    expect(jump.className).not.toContain('absolute');
+
+    await fireEvent.click(jump);
+    expect(scroller.className).toContain('pb-4');
+    await waitFor(() => expect(view.queryByRole('button', { name: /Jump to latest/i })).toBeNull());
+  });
 });

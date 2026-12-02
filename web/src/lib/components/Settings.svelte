@@ -23,7 +23,6 @@
     onsave: (settings: Settings) => void;
   } = $props();
 
-  // Edits stay in a draft until Save. A saved copy from the daemon replaces the draft.
   let settings = $state<Settings>({} as Settings);
   $effect.pre(() => {
     settings = { ...saved };
@@ -41,7 +40,6 @@
   const tokens = (n: number) => (n === 0 ? 'auto' : `${n.toLocaleString()} tokens`);
   const count = (n: number) => (n === 0 ? 'off' : String(n));
 
-  // Title model list: the free OpenRouter model is always offered first.
   const titleModels: Model[] = $derived([
     { id: 'openrouter/openrouter/free', label: 'OpenRouter Free', provider: 'openrouter', source: 'pi', kind: 'chat', efforts: [], image_input: false, context_window: 0, stale: false, updated_at: 0 },
     ...models.filter((model) => model.source === 'pi' && model.id !== 'openrouter/openrouter/free')
@@ -91,13 +89,11 @@
     ...ladder,
     { model: ladder[ladder.length - 1]?.model ?? settings.default_model, reasoning_effort: null }
   ];
-  // applies to the next call with no restart. The API never returns a stored value, only whether one is set.
   const labels: Record<string, string> = { brave: 'Brave search', exa: 'Exa search', jina: 'Jina reader' };
   let toolKeys = $state<ToolKey[]>([]);
   let drafts = $state<Record<string, string>>({});
   let toolError = $state('');
   let toolSaving = $state('');
-  // Alerts are per browser: the daemon keeps one subscription per installed app.
   let subscribed = $state(false);
   let pushBusy = $state(false);
   let pushMessage = $state('');

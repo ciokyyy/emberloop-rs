@@ -127,7 +127,6 @@ fn prune_oldest(dir: &Path, max: usize) {
     }
 }
 
-// Boxed to break async Send-checking recursion with Toolbox::call.
 pub fn run_retry<'a>(
     toolbox: &'a Toolbox,
     args: &'a Value,

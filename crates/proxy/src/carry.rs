@@ -28,6 +28,7 @@ pub fn sanitize(turns: Vec<Value>) -> Vec<Value> {
             continue;
         }
         turn["parts"] = Value::Array(parts);
+        turnkeys::files_tool_results_under_user(std::slice::from_mut(&mut turn));
         push_merging(&mut out, turn);
     }
     out
@@ -81,5 +82,16 @@ mod tests {
             vec![json!({"role": "user", "parts": [{"text": "b"}]})],
         );
         assert_eq!(joined.len(), 1);
+    }
+
+    #[test]
+    fn sanitize_files_tool_results_under_user() {
+        let turns = vec![
+            json!({"role": "model", "parts": [{"functionCall": {"id": "c1", "name": "read", "args": {}}}]}),
+            json!({"role": "model", "parts": [{"functionResponse": {"id": "c1", "name": "read", "response": {}}}]}),
+        ];
+        let out = sanitize(turns);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[1]["role"], "user");
     }
 }

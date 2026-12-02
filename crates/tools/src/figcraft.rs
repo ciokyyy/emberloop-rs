@@ -7,10 +7,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-/// The baked-in MCP server name.
 pub const SERVER: &str = "figcraft";
 
-/// The standard design system file name for each project.
 pub const DESIGN_FILE: &str = "design.figcraft";
 
 /// Human-readable summary for `tools.servers()` and MCP registration.
@@ -40,12 +38,10 @@ pub const STARTER_BYTES: &[u8] = &[
     1, 0, 59, 0, 0, 0, 65, 1, 0, 0, 0, 0,
 ];
 
-/// Returns the path to `design.figcraft` in the given project root.
 pub fn design_path(project_root: &Path) -> PathBuf {
     project_root.join(DESIGN_FILE)
 }
 
-/// Ensures `design.figcraft` exists in `project_root`. Creates it if missing.
 pub fn ensure_design_file(project_root: &Path) -> std::io::Result<PathBuf> {
     let path = design_path(project_root);
     std::fs::create_dir_all(project_root)?;
@@ -64,7 +60,6 @@ pub fn ensure_design_file(project_root: &Path) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-/// Returns the default MCP config entry for figcraft.
 pub fn default_entry() -> Value {
     json!({
         "command": CLI,

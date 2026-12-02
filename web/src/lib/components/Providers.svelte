@@ -6,7 +6,6 @@
   import { flip, flipAnimation, flipReady, motionParams, rise, rowEnter, slide, slideDown } from '$lib/motion';
   import type { LoginView, Model, ProviderView } from '$lib/api/types';
 
-  // The Session shell owns the model list; a new credential changes it.
   let { onmodels = () => {} }: { onmodels?: (models: Model[]) => void } = $props();
 
   let providers = $state<ProviderView[]>([]);
@@ -46,7 +45,6 @@
             void refresh();
           }
         } catch (cause) {
-          // A flow that cannot be polled is gone: clearing it brings the Connect button back.
           error = String(cause);
           stopWatch();
           login = null;
@@ -231,7 +229,6 @@
     )
   );
 
-  // One flow per provider. The provider's card shows it, so no extra card appears.
   const flowOf = (id: string) => (id === 'agy' ? login : id === 'openai-codex' ? codex : id === 'claude' ? claude : null);
   function start(id: string) {
     if (id === 'agy') return signIn();

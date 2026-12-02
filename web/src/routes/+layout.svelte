@@ -4,7 +4,9 @@
   import { page } from '$app/state';
   import { onMount } from 'svelte';
   import { api, eventsUrl, statusEventsUrl } from '$lib/api';
+  import { pollBuilds } from '$lib/buildPoll';
   import type {
+    BuildSummary,
     Model,
     Project,
     Session,
@@ -16,6 +18,7 @@
   import { playAlert, registerWorker, reportVisible, unlockSound } from '$lib/notify';
   import SessionDialog from '$lib/components/SessionDialog.svelte';
   import CacheView from '$lib/components/CacheView.svelte';
+  import SpecView from '$lib/components/SpecView.svelte';
   import Composer from '$lib/components/Composer.svelte';
   import { isOneShot } from '$lib/composer';
   import Feed from '$lib/components/Feed.svelte';
@@ -76,55 +79,44 @@
     inject_nudge: true,
     tier2_trigger: 1000,
     tier3_trigger: 2000,
-    base_url: ''
+    base_url: '',
+    ctx_spill_enabled: false
   });
-  // The window of events in hand: the tail on open, one page older per click. `feed` is folded from
-  // it, so a page prepended at the front rebuilds through the same reducer as the live tail.
   let log = $state<SessionEvent[]>([]);
   let feed = $state<FeedState>(emptyFeedState());
   let loadingMore = $state(false);
   let historyExhausted = $state(false);
   let statuses = $state<Record<string, SessionStatus>>({});
+  let builds = $state<Map<string, BuildSummary>>(new Map());
   let loading = $state(true);
   let error = $state('');
   let newOpen = $state(false);
-  // The dialog asks for a Session by default; the "New project" button asks for
-  // a path instead.
   let newProject = $state(false);
-  // The draft: the model picked before a Session exists. `draftProject` remembers which
-  // Project's draft already took the defaults, so a model pick does not reset the draft.
   let draftModel = $state('');
   let draftProject: string | null = null;
   let drawer = $state(false);
   let projectDrawerOpen = $state(false);
   let settingsSaving = $state(false);
-  // The turn-finished or error line the page heard while it was open; the daemon stays quiet then.
   let notice = $state<{ title: string; failed: boolean; sessionId: string } | null>(null);
 
   let source: EventSource | null = null;
-  // Every Session's status: a Session this page never opened still shows as working.
   let statusSource: EventSource | null = null;
   let sessionsRefreshedAt = 0;
   let retry: ReturnType<typeof setTimeout> | null = null;
-  // The pending SSE batch and its animation frame, so a replay folds into one update per frame.
   let frame: number | null = null;
   let flush: (() => void) | null = null;
   let sendChain: Promise<void> = Promise.resolve();
   let inFlightSends = 0;
   let optSeq = 0;
   const PAGE = 8;
-  // browser's back button all land on the same screen.
   const view = $derived<View>(viewOf(page.route.id));
   const selected = $derived(page.params.session ?? null);
-  // A board opened from a Session keeps that Session as the agent it drives.
   const designSession = $derived(view === 'design' ? page.url.searchParams.get('session') : null);
   const hasMore = $derived(!historyExhausted && (log[0]?.seq ?? 1) > 1);
   const current = $derived(sessions.find((session) => session.id === selected) ?? null);
-  // The URL's Project scopes the sidebar: one Project and its Sessions.
   const scope = $derived(page.params.project ?? null);
   const listed = $derived(newSessionProjects(scope, projects));
 
-  // Upstream owns its WASM runner; a full navigation releases its GPU and input handlers.
   beforeNavigate((navigation) => {
     if (view === 'design' && navigation.to && !navigation.willUnload && navigation.to.url.pathname !== page.url.pathname) {
       navigation.cancel();
@@ -136,8 +128,6 @@
   const activeProject = $derived(scopeProject ?? projectOf ?? projects[0] ?? null);
   const draftOf = $derived(models.find((model) => model.id === draftModel) ?? null);
   const working = $derived(feed.status === 'working');
-  // activeTool names the call the trailing run of the feed is making right now;
-  // activeToolTitle carries any agy/ACP intent string alongside it.
   const activeTail = $derived.by(() => {
     const tail = feed.items.at(-1);
     if (tail?.kind === 'thinking') {
@@ -159,13 +149,14 @@
     void boot();
     openStatusStream();
     void registerWorker();
-    // A focused page plays its own alert; the daemon needs to know it is here, not gone.
     const gesture = () => unlockSound();
     window.addEventListener('pointerdown', gesture, { once: true });
     window.addEventListener('keydown', gesture, { once: true });
+    const stopBuilds = pollBuilds(api.builds, (next) => (builds = next));
     return () => {
       closeStream();
       statusSource?.close();
+      stopBuilds();
       window.removeEventListener('pointerdown', gesture);
       window.removeEventListener('keydown', gesture);
     };
@@ -183,7 +174,6 @@
       sessions = loadedSessions;
       models = loadedModels;
       settings = loadedSettings;
-      // A bare `/` or a link to a Session that is gone lands on the most recent one.
       const fallback = [...loadedSessions].sort((a, b) => b.updatedAt - a.updatedAt)[0];
       const wanted = page.params.session;
       const known = loadedSessions.some((session) => session.id === wanted);
@@ -208,27 +198,36 @@
     source = null;
   }
 
-  // The daemon seeds this stream with every Session's current status, then sends each change.
-  // EventSource reconnects on its own, and the reconnect re-seeds, so there is no retry timer.
   function openStatusStream() {
     const stream = new EventSource(statusEventsUrl());
+    let queued: Record<string, SessionStatus> = {};
+    let scheduled = false;
+    const apply = () => {
+      scheduled = false;
+      const batch = queued;
+      queued = {};
+      const changed = Object.entries(batch).filter(([id, state]) => statuses[id] !== state);
+      if (changed.length > 0) statuses = { ...statuses, ...Object.fromEntries(changed) };
+      const known = new Set(sessions.map((session) => session.id));
+      if (Object.keys(batch).some((id) => !known.has(id))) void refreshSessions();
+    };
     stream.addEventListener('status', (message) => {
       try {
         const frame = JSON.parse((message as MessageEvent).data) as {
           sessionId: string;
           status?: { state?: unknown };
         };
-        statuses = { ...statuses, [frame.sessionId]: statusOf(frame.status?.state) };
-        // A subagent Session the list has not seen yet: refresh, so its family can show it.
-        if (!sessions.some((session) => session.id === frame.sessionId)) void refreshSessions();
+        queued[frame.sessionId] = statusOf(frame.status?.state);
+        if (!scheduled) {
+          scheduled = true;
+          requestAnimationFrame(apply);
+        }
       } catch {
-        // A malformed frame leaves the map as it is.
       }
     });
     statusSource = stream;
   }
 
-  // At most one list refresh per five seconds, however many unknown Sessions arrive together.
   async function refreshSessions() {
     if (Date.now() - sessionsRefreshedAt < 5000) return;
     sessionsRefreshedAt = Date.now();
@@ -240,17 +239,10 @@
   }
 
   function openStream(id: string, startAfter = 0) {
-    // A reconnect timer can outlive the Session it was opened for; reopening then would close the
-    // current Session's stream, whose events the guard below drops, and the feed stays blank
-    // until a reload.
     if (selected !== id) return;
     closeStream();
     let after = startAfter;
-    // A replay carries the Session's whole tail window; only an event that lands after the page
-    // opened is news, or opening a finished Session would alert every time.
     const openedAt = Date.now();
-    // A replay arrives as hundreds of frames in one network task. Fold them into one update per
-    // frame instead of one per event, so opening a long Session does not stall the main thread.
     let pending: SessionEvent[] = [];
     const apply = () => {
       frame = null;
@@ -288,7 +280,6 @@
       };
       frame = requestAnimationFrame(flush);
     };
-    // First open asks for the tail window only; a reconnect resumes from its own seq.
     const stream = new EventSource(eventsUrl(id, after, after === 0 ? PAGE : 0));
     stream.onmessage = (message) => {
       try {
@@ -298,10 +289,8 @@
         after = Math.max(after, event.seq);
         schedule();
       } catch {
-        // Ignore a malformed frame; the replay on reconnect recovers the log.
       }
     };
-    // Sent once, after the tail window, on a first load: the current status and context usage.
     stream.addEventListener('snapshot', (message) => {
       apply();
       if (selected !== id) return;
@@ -310,7 +299,6 @@
         feed = next;
         statuses = { ...statuses, [id]: next.status };
       } catch {
-        // A malformed snapshot leaves the reducer's own view in place.
       }
     });
     stream.onerror = () => {
@@ -321,8 +309,6 @@
     source = stream;
   }
 
-  // loadEarlier walks one page back from the oldest event in hand and rebuilds the feed from the
-  // window, so the rows behind a click are folded by the same reducer as the live ones.
   async function loadEarlier() {
     const id = selected;
     if (!id || loadingMore || !hasMore) return;
@@ -335,7 +321,6 @@
         return;
       }
       log = [...page, ...log];
-      // An older page changes the rows, never the Session's current status or usage.
       feed = { ...log.reduce(applyEvent, emptyFeedState()), status: feed.status, usage: feed.usage };
     } catch (cause) {
       fail(cause);
@@ -350,25 +335,21 @@
     if (pick) void goto(sessionPath(pick.projectId, id));
   }
 
-  // openView keeps Settings and Providers on a Project's URL, so Back returns to its Session.
   function openView(next: Page) {
     drawer = false;
     void goto(viewPath(scope ?? projectOf?.id ?? projects[0]?.id ?? null, next));
   }
 
-  // The cache page is one level under the Session: its details dialog closes as the URL changes.
   function openCache() {
     if (!current) return;
     detailsOpen = false;
     void goto(cachePath(current.projectId, current.id));
   }
-  // The daemon pushes only for a Session no open page is showing, so the page reports its own.
   $effect(() => {
     reportVisible(selected);
     return () => reportVisible(null);
   });
 
-  // The stream follows the URL: a new Session id tears the old stream down and starts a new one.
   $effect(() => {
     const id = selected;
     log = [];
@@ -382,8 +363,6 @@
     return () => closeStream();
   });
 
-  // New Session opens the draft page: no Session exists until the first prompt. Without a
-  // Project there is nowhere to hang the draft, so the dialog asks for one by path.
   function startSession() {
     const projectId = scope ?? projects[0]?.id ?? null;
     if (projectId) return void goto(newPath(projectId));
@@ -391,14 +370,12 @@
     newOpen = true;
   }
 
-  // A draft takes the configured defaults once per Project.
   $effect(() => {
     if (view !== 'new' || !models.length || draftProject === scope) return;
     draftProject = scope;
     draftModel = models.some((entry) => entry.id === settings.default_model) ? settings.default_model : models[0].id;
   });
 
-  // The draft's first prompt creates the Session, then sends: the URL moves to the real one.
   async function sendDraft(text: string, files: File[], thoughtLevel: string) {
     const projectId = scope ?? projects[0]?.id;
     if (!projectId) throw new Error('Choose a Project first.');
@@ -409,8 +386,7 @@
     const created = await api.createSession(projectId, undefined, draftModel, thoughtLevel || undefined);
     sessions = [created, ...sessions];
     await api.prompt(created.id, text, images, documents);
-    // The draft's text is spent; the new Session keeps its own.
-    try { localStorage.removeItem(`emberloop-rs:draft:draft:${projectId}`); } catch { /* no storage */ }
+    try { localStorage.removeItem(`emberloop-rs:draft:draft:${projectId}`); } catch {}
     await goto(sessionPath(projectId, created.id));
   }
 
@@ -437,14 +413,11 @@
     await goto(newPath(project.id));
   }
 
-  // Switching Project lands on its most recent Session; with none, on its Settings, since a
-  // Session URL needs an id.
   function selectProject(id: string) {
     const latest = sessions
       .filter((session) => session.projectId === id)
       .sort((a, b) => b.updatedAt - a.updatedAt)[0];
-    // Switching Project leaves a Skill's page: its list is the Project-scoped view.
-    const page = view === 'session' || view === 'new' || view === 'cache' ? 'settings' : view === 'skill' ? 'skills' : view;
+    const page = view === 'session' || view === 'new' || view === 'cache' || view === 'spec' ? 'settings' : view === 'skill' ? 'skills' : view;
     void goto(latest ? sessionPath(id, latest.id) : viewPath(id, page));
   }
   async function renameSession(session: Session, title: string) {
@@ -458,7 +431,6 @@
   }
 
   async function deleteSession(session: Session) {
-    // The Sidebar's confirm dialog asks first.
     try {
       await api.deleteSession(session.id);
       sessions = sessions.filter((item) => item.id !== session.id);
@@ -573,7 +545,8 @@
       {sessions}
       {models}
       {statuses}
-      selectedId={view === 'session' || view === 'cache' ? selected : null}
+      {builds}
+      selectedId={view === 'session' || view === 'cache' || view === 'spec' ? selected : null}
       draftModel={view === 'new' && scope ? draftModel : null}
       ondraft={() => { if (scope) void goto(newPath(scope)); }}
       settingsActive={view === 'settings'}
@@ -712,6 +685,8 @@
       <div class="grid flex-1 place-items-center text-[13px] text-fg-3">Loading…</div>
     {:else if view === 'cache' && current}
       <CacheView sessionId={current.id} status={feed.status} />
+    {:else if view === 'spec' && current}
+      <SpecView sessionId={current.id} />
     {:else if view === 'new'}
       {#key scope}
         <DraftSession sessionId={`draft:${scope ?? ''}`} {models}
@@ -719,7 +694,6 @@
       {/key}
     {:else if current}
       <Feed {feed} projectId={current.projectId} sessionId={current.id} {hasMore} {loadingMore} onloadmore={loadEarlier} />
-      <!-- The plan card and the turn line sit full-width right above the composer. -->
       <div class="px-4">
         <div class="w-full pb-1">
           <PlanCard

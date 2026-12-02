@@ -1,7 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* Dark-only tokens from the approved mock and the Go app's app.css. */
 @theme inline {
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
@@ -19,7 +18,6 @@
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
 
-  /* shadcn-svelte component tokens, pointed at the dark palette above. */
   --color-background: var(--surface-0);
   --color-foreground: var(--fg-1);
   --color-popover: var(--surface-1);
@@ -50,7 +48,6 @@
   --color-code-bg: var(--code-bg);
   --color-code-border: var(--code-border);
 
-  /* Tailwind transitions and animations ride the same scale. */
   --default-transition-duration: var(--dur-standard);
   --default-transition-timing-function: var(--ease-smooth);
 }
@@ -91,12 +88,10 @@
   --failed-fg: #ffb3ad;
   --code-bg: #1c1c1e;
   --code-border: #2c2c2e;
-  /* Motion scale from the Go app: one easing, three durations. motion.ts reads them. */
   --dur-instant: 100ms;
   --dur-standard: 180ms;
   --dur-emphasis: 320ms;
   --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
-  /* One drawer grammar: both rails share this width, scrim and motion. */
   --drawer-width: 280px;
   --drawer-scrim: rgb(0 0 0 / 0.5);
 }
@@ -138,8 +133,6 @@
   }
 }
 @layer components {
-  /* Drawer grammar (docs/design.md): both rails slide over .drawer-scrim at
-     --dur-standard/--ease-smooth and are --drawer-width wide. */
   .drawer-scrim {
     position: fixed;
     inset: 0;
@@ -164,7 +157,6 @@
     transform: none;
   }
 
-  /* The design view has no static rail, so the sessions drawer floats at every width there. */
   @media (min-width: 768px) {
     .drawer-floating {
       position: fixed;
@@ -184,7 +176,6 @@
     background: var(--surface-3);
   }
 
-  /* A folded Session title slides to its tail and back while its row is hovered or selected. */
   .marquee {
     animation: marquee-x var(--marquee-dur, 6s) ease-in-out infinite alternate;
     animation-play-state: paused;
@@ -305,7 +296,6 @@
     font-weight: 600;
   }
 
-  /* A 6px overlay thumb on a transparent track: the mock's 3px scrollbar, at a touch target size. */
   .scroll-thin {
     scrollbar-width: thin;
     scrollbar-color: var(--input) transparent;
@@ -383,7 +373,6 @@
     color: #ff9a94;
   }
 
-  /* A long key or URL wraps instead of widening the answer; code and tables scroll instead. */
   .md {
     min-width: 0;
     max-width: 100%;
@@ -414,7 +403,6 @@
     padding: 10px 12px;
   }
 
-  /* Tailwind's preflight strips list markers; the answer text needs them back. */
   .md ul,
   .md ol {
     margin: 0 0 0.6em;
@@ -518,7 +506,6 @@
     border-radius: 10px;
   }
 
-  /* Files a text answer points at stack below it, so they never split a sentence. */
   .md-files {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -563,7 +550,6 @@
     margin: 0;
   }
 
-  /* Files an answer points at: a text file opens in a disclosure, an HTML page in a frame. */
   .md-file {
     min-width: 0;
     max-width: 100%;
@@ -625,8 +611,6 @@
     border-radius: 10px;
     background: #fff;
   }
-  /* A wide table scrolls sideways inside the frame instead of squeezing its columns thin. The
-     table keeps its content width, so a phone shows a real table sliding under the card's edge. */
   .md-table {
     max-width: 100%;
     overflow-x: auto;
@@ -677,8 +661,6 @@
   }
 }
 
-/* Reduced motion: transitions and one-shot animations end at once; only the
-   looping pulse is dropped, and Svelte transitions read the preference in motion.ts. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -689,7 +671,6 @@
     scroll-behavior: auto !important;
   }
 }
-/* Tailwind's md is 768px; the drawer flips at the same point so the hamburger and the rail agree. */
 @media (max-width: 767.98px) {
   .drawer {
     position: fixed;
@@ -744,7 +725,6 @@
     opacity: 0.45;
   }
 
-/* Tool output: diff rows, token colours (lib/highlight.ts) and the line-number gutter. */
 .diff-add {
   background-color: #182a20;
   color: #34d399;

@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/api/builds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/craft": {
         parameters: {
             query?: never;
@@ -46,6 +62,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["refresh_models"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/personas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Personas visible from the chosen project, in search order. */
+        get: operations["list_personas"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -340,6 +373,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/push/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The server's VAPID public key, the one `pushManager.subscribe` needs. */
+        get: operations["public_key"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/push/subscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stores a browser's subscription; an empty field is refused. */
+        post: operations["subscribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/push/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sends a test alert to every subscribed browser. */
+        post: operations["test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/push/unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Forgets the subscription for this endpoint. */
+        post: operations["unsubscribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/push/visible": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stamps the Session visible, so no push goes out for it. */
+        post: operations["visible"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sessions": {
         parameters: {
             query?: never;
@@ -370,6 +488,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["update_session"];
+        trace?: never;
+    };
+    "/api/sessions/{id}/build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["detail"];
+        put?: never;
+        post: operations["link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/sessions/{id}/cancel": {
@@ -468,6 +602,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_skills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["skill_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/{name}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["skill_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/status/binaries": {
         parameters: {
             query?: never;
@@ -548,6 +730,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/transcribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Raw audio in, `{"text"}` out. The key stays on the daemon. */
+        post: operations["transcribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The running daemon's version, so the web can show a stale client. */
+        get: operations["version"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -564,6 +780,43 @@ export interface components {
             binaries: components["schemas"]["ExternalBinaryDto"][];
             /** Format: int64 */
             checkedAtMs: number;
+        };
+        /** @description What the spec page shows: the sidebar line plus the tickets, state and log tail. */
+        BuildDetail: {
+            /** Format: int64 */
+            ageMs: number;
+            building: boolean;
+            done: number;
+            logTail: string;
+            parked: number;
+            projectId: string;
+            sessionId: string;
+            spec: string;
+            state: string;
+            supersededBy?: string | null;
+            tickets: components["schemas"]["Ticket"][];
+            total: number;
+        };
+        BuildRequest: {
+            /**
+             * @description End the existing link for `spec` instead of making one.
+             * @default false
+             */
+            end: boolean;
+            /** @description Spec slug under `<Project root>/.scratch/<spec>`. */
+            spec: string;
+        };
+        /** @description One live build's line in the sidebar. */
+        BuildSummary: {
+            /** Format: int64 */
+            ageMs: number;
+            building: boolean;
+            done: number;
+            parked: number;
+            projectId: string;
+            sessionId: string;
+            spec: string;
+            total: number;
         };
         /** @description Add project, "Clone from GitHub": `repo` into `location/<repo name>`. */
         CloneProjectRequest: {
@@ -696,6 +949,12 @@ export interface components {
             /** @default null */
             reasoning_effort: string | null;
         };
+        /** @description One installable goldfish persona. */
+        PersonaSummary: {
+            description: string;
+            name: string;
+            path: string;
+        };
         ProcessRowDto: {
             /** Format: double */
             cpuPercent: number;
@@ -760,6 +1019,24 @@ export interface components {
             name: string;
             signedIn: boolean;
         };
+        /** @description One browser endpoint to forget. */
+        PushEndpoint: {
+            endpoint: string;
+        };
+        /** @description The server's VAPID public key, the one `pushManager.subscribe` needs. */
+        PushKey: {
+            key: string;
+        };
+        /** @description One browser's push subscription, exactly as `pushManager.subscribe` reports it. */
+        PushSubscription: {
+            auth: string;
+            endpoint: string;
+            p256dh: string;
+        };
+        /** @description A page's heartbeat: the Session it holds open right now. */
+        PushVisibleRequest: {
+            sessionId: string;
+        };
         RuntimeSummaryDto: {
             activeSessions: number;
             archivedSessions: number;
@@ -782,138 +1059,100 @@ export interface components {
             key: string;
         };
         Settings: {
-            /**
-             * @description Origin a browser reaches the daemon at; empty means unset.
-             * @default
-             */
+            /** @description Origin a browser reaches the daemon at; empty means unset. */
             base_url: string;
-            /**
-             * @description Whether oversized tool output spills to `ctx:` handles and CCR replacement runs.
-             * @default false
-             */
+            /** @description Whether oversized tool output spills to `ctx:` handles and CCR replacement runs. */
             ctx_spill_enabled: boolean;
-            /** @default gemini-3.8-flash */
             default_model: string;
             /**
              * Format: int32
              * @description Reference `compress.emergencyThresholdPercent`.
-             * @default 25
              */
             emergency_threshold_percent: number;
-            /**
-             * @description A goldfish's per-tier ladders; an empty tier ladder inherits `subagent_tiers`.
-             * @default {
-             *       "mid": [],
-             *       "smol": [],
-             *       "top": []
-             *     }
-             */
+            /** @description A goldfish's per-tier ladders; an empty tier ladder inherits `subagent_tiers`. */
             goldfish_tiers: components["schemas"]["SubagentTiers"];
-            /**
-             * @description Reference `compress.injectNudge`.
-             * @default true
-             */
+            /** @description Reference `compress.injectNudge`. */
             inject_nudge: boolean;
-            /**
-             * @description Reference `compress.injectTool`.
-             * @default true
-             */
+            /** @description Reference `compress.injectTool`. */
             inject_tool: boolean;
             /**
              * Format: int32
              * @description Reference `compress.maxContextLimit`, a percent of the window.
-             * @default 20
              */
             max_context_limit: number;
             /**
              * Format: int32
              * @description Reference `compress.minPressureBenefitTokens`; 0 means `max(5000, window / 100)`.
-             * @default 0
              */
             min_pressure_benefit_tokens: number;
-            /** @default full */
             ponytail_default_level: string;
             /**
              * Format: int32
              * @description Reference `compress.preserveRecentMessages`.
-             * @default 4
              */
             preserve_recent_messages: number;
-            /**
-             * @description Reference `compress.protectedTools`; results of these tools never fold.
-             * @default []
-             */
+            /** @description Reference `compress.protectedTools`; results of these tools never fold. */
             protected_tools: string[];
-            /** @default true */
             proxy_compression: boolean;
-            /**
-             * @default [
-             *       {
-             *         "model": "gemini-3.8-flash",
-             *         "reasoning_effort": null
-             *       }
-             *     ]
-             */
             spec_reviewer: components["schemas"]["FallbackLadder"];
-            /**
-             * @default [
-             *       {
-             *         "model": "gemini-3.8-flash",
-             *         "reasoning_effort": null
-             *       }
-             *     ]
-             */
             standards_reviewer: components["schemas"]["FallbackLadder"];
-            /**
-             * @default {
-             *       "mid": [
-             *         {
-             *           "model": "gemini-3.8-flash",
-             *           "reasoning_effort": null
-             *         }
-             *       ],
-             *       "smol": [
-             *         {
-             *           "model": "gemini-3.8-flash",
-             *           "reasoning_effort": null
-             *         }
-             *       ],
-             *       "top": [
-             *         {
-             *           "model": "gemini-3.8-flash",
-             *           "reasoning_effort": null
-             *         }
-             *       ]
-             *     }
-             */
             subagent_tiers: components["schemas"]["SubagentTiers"];
             /**
              * Format: int32
              * @description Reference `compress.tiers.tier2Trigger`.
-             * @default 1000
              */
             tier2_trigger: number;
             /**
              * Format: int32
              * @description Reference `compress.tiers.tier3Trigger`.
-             * @default 2000
              */
             tier3_trigger: number;
-            /** @default true */
             title_generation: boolean;
-            /** @default openrouter/openrouter/free */
             title_model: string;
-            /** @default true */
             todo_auto_expand: boolean;
-            /** @default true */
             todo_hide_when_done: boolean;
-            /** @default true */
             todo_reminders: boolean;
-            /**
-             * Format: int32
-             * @default 3
-             */
+            /** Format: int32 */
             todo_reminders_max: number;
+        };
+        SkillBackup: {
+            /** Format: int64 */
+            at: number;
+            file: string;
+            /** @description The file text before the change this backup records. */
+            text: string;
+        };
+        SkillDetail: components["schemas"]["SkillSummary"] & {
+            files: components["schemas"]["SkillFile"][];
+            /** @description The full SKILL.md text, frontmatter included. */
+            text: string;
+        };
+        SkillFile: {
+            path: string;
+            /** @description `None` when the file is too large or not UTF-8 text. */
+            text?: string | null;
+        };
+        SkillHistory: {
+            /** @description Newest first. */
+            backups: components["schemas"]["SkillBackup"][];
+            /** @description `.usage.jsonl` lines for this skill, newest last. */
+            usage: components["schemas"]["SkillUsageLine"][];
+        };
+        SkillSummary: {
+            description: string;
+            name: string;
+            /** @description `agent`, `downloaded`, or `human` when the frontmatter names no origin. */
+            origin: string;
+            path: string;
+            /** @description Found under a project root rather than the global root. */
+            project: boolean;
+        };
+        SkillUsageLine: {
+            name: string;
+            op: string;
+            result: string;
+            /** Format: int64 */
+            time: number;
         };
         SteerRequest: {
             files?: components["schemas"]["PromptFileDto"][];
@@ -1015,6 +1254,14 @@ export interface components {
             sampledAt: number;
             storage: components["schemas"]["StorageBreakdownDto"];
         };
+        /** @description One `issues/NN-*.md` ticket; `parked` holds its `## Parked` section, `""` when none. */
+        Ticket: {
+            blockedBy: string[];
+            number: string;
+            parked: string;
+            status: string;
+            title: string;
+        };
         TokenSinkDto: {
             /** Format: int64 */
             calls: number;
@@ -1098,6 +1345,10 @@ export interface components {
         ToolKeyRequest: {
             value: string;
         };
+        /** @description The transcript a voice recording produced. */
+        Transcript: {
+            text: string;
+        };
         UpdateProjectRequest: {
             name?: string | null;
             root?: string | null;
@@ -1161,6 +1412,10 @@ export interface components {
             /** Format: double */
             usedPercent: number;
         };
+        /** @description The daemon's own version string, from the build stamp when there is one. */
+        VersionDto: {
+            version: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1170,6 +1425,25 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildSummary"][];
+                };
+            };
+        };
+    };
     list_craft: {
         parameters: {
             query?: never;
@@ -1234,6 +1508,28 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_personas: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Personas found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonaSummary"][];
+                };
             };
         };
     };
@@ -2069,9 +2365,122 @@ export interface operations {
             };
         };
     };
-    list_sessions: {
+    public_key: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The public key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushKey"];
+                };
+            };
+        };
+    };
+    subscribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushSubscription"];
+            };
+        };
+        responses: {
+            /** @description Stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A subscription field is empty */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sent */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    unsubscribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushEndpoint"];
+            };
+        };
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    visible: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushVisibleRequest"];
+            };
+        };
+        responses: {
+            /** @description Visible */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_sessions: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2174,6 +2583,81 @@ export interface operations {
                 };
             };
             /** @description Session not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildDetail"];
+                };
+            };
+            /** @description Session or link not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuildRequest"];
+            };
+        };
+        responses: {
+            /** @description Ticket table on link, `ended <spec>` on end */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Bad spec, unknown field, or spec without parseable tickets */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Subagent caller */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session or link not found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2400,6 +2884,98 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description A field is missing: <field> */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_skills: {
+        parameters: {
+            query?: {
+                /** @description Project id; omit for the global skill root alone. */
+                project?: string;
+                /** @description Search text; with it the list is ranked and `limit` applies. */
+                q?: string;
+                /** @description Hits to keep, default 20, cap 50. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Skill summaries, global and, with `project`, that Project's */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillSummary"][];
+                };
+            };
+        };
+    };
+    skill_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One skill in full */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillDetail"];
+                };
+            };
+            /** @description No such skill, or its SKILL.md is unreadable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    skill_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Backups and usage lines of one skill */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillHistory"];
+                };
+            };
+            /** @description No such skill */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     get_binaries_status: {
@@ -2557,6 +3133,71 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    transcribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            /** @description Transcribed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transcript"];
+                };
+            };
+            /** @description Not an audio type: <content type> */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No Groq key saved, or no transcription on this daemon */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Groq failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionDto"];
+                };
             };
         };
     };

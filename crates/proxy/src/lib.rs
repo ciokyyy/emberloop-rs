@@ -7,6 +7,7 @@ pub mod compressor;
 pub mod context;
 pub mod ctx;
 mod encoding;
+mod history;
 mod marker;
 pub mod meter;
 pub mod nudge;

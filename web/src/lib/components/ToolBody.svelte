@@ -1,6 +1,4 @@
 <script lang="ts">
-  // A tool result as numbered rows: a diff tints add/del/hunk lines, ANSI keeps its colours, JSON and
-  // source take the regex tokenizers in highlight.ts. Plain output stays plain.
   import {
     diffLineKind,
     hasAnsi,
@@ -37,7 +35,6 @@
   const lang = $derived(tooBig ? '' : language || (isDiff ? 'diff' : CODE_PATH.test(path) ? 'code' : ''));
 
   function rowClass(body: string): string {
-    // Only a diff tints its +/- rows: a markdown list or a source line can start with the same mark.
     if (!isDiff) return '';
     const kind = diffLineKind(body);
     return kind === 'add' ? 'diff-add' : kind === 'del' ? 'diff-del' : kind === 'hunk' ? 'diff-hunk' : '';

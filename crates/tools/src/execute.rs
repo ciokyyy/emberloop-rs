@@ -490,10 +490,8 @@ pub fn run_parts<'a>(toolbox: Arc<Toolbox>, args: &'a Value) -> RunParts<'a> {
         if args.code.trim().is_empty() && !args.reset {
             return Err(ToolError::msg("code is required"));
         }
-        // An MCP failure or a slow start costs the MCP stubs only: the builtin ones stay.
         let mcp = toolbox.mcp_tools_soon().await;
         if args.background {
-            // shortcut: a background job outlives this call, so images it reads are dropped.
             return run_background(&toolbox, &args.code, &mcp)
                 .await
                 .map(|text| (text, Vec::new()));
@@ -545,7 +543,6 @@ fn prepare_bridge(
 
     let listener = UnixListener::bind(&sock_path)?;
     let active = Arc::new(std::sync::Mutex::new(Some(Arc::new(state))));
-    // A background job outlives the call, so its listener must not keep the REPL reachable.
     let tb_for_bridge = Arc::new(toolbox.without_repl());
     let active_for_bridge = Arc::clone(&active);
     let task = tokio::spawn(async move {
@@ -560,7 +557,6 @@ fn prepare_bridge(
 
     let py = python_bin();
     let prelude = toolbox.env_prelude();
-    // A background job writes its own exit sidecar, so it cannot `exec` the interpreter away.
     let tmp = crate::background::shell_quote(&crate::background::exit_tmp_path(exit_path));
     let exit = crate::background::shell_quote(exit_path);
     let script = format!(
@@ -572,7 +568,6 @@ fn prepare_bridge(
         .arg("sh")
         .arg(&py)
         .arg("-I")
-        // Unbuffered, so the job log shows what the script printed so far.
         .arg("-u")
         .arg("-c")
         .arg(LAUNCHER)
@@ -617,8 +612,6 @@ async fn run_background(toolbox: &Toolbox, code: &str, mcp: &[McpTool]) -> ToolR
     let slot: Arc<std::sync::Mutex<Option<BridgeKeepalive>>> = Arc::default();
     let exec: Arc<std::sync::Mutex<Option<u64>>> = Arc::default();
     let exec_slot = Arc::clone(&exec);
-    // shortcut: the bridge dies with the daemon, so a script adopted after a restart loses its
-    // `tools` calls; give the bridge a detached server the day that matters.
     let started = toolbox
         .background()
         .spawn_with(
@@ -681,7 +674,6 @@ async fn serve_conn(
                 continue;
             }
         };
-        // Clone the active state and drop the std guard before any await.
         let candidate = active.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let resp = match candidate {
             None => BridgeResponse {
@@ -725,8 +717,6 @@ async fn serve_one(toolbox: &Toolbox, state: &BridgeState, req: BridgeRequest) -
         };
     }
     let started = std::time::Instant::now();
-    // A script's `read` of an image answers marker text; the picture rides the execute
-    // call's own MCP result, exactly as a direct `read` hands one to the model.
     let image = (req.tool == "read")
         .then(|| crate::read::image(toolbox, &req.args))
         .flatten();
@@ -1765,7 +1755,6 @@ mod tests {
             second.contains("[exit status 1; saved exec #2]"),
             "got: {second}"
         );
-        // #1 persisted the patched source, so a follow-up rerun builds on it.
         let saved_one = fs::read_to_string(session.path().join("exec/1.py")).unwrap();
         assert!(saved_one.contains("b = 2"), "got: {saved_one}");
 
@@ -2275,7 +2264,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let spill = tempfile::tempdir().unwrap();
         let skills = tempfile::tempdir().unwrap();
-        // Pin the config: `env_file` otherwise resolves through HOME, which a parallel jail test swaps.
         let mut config = crate::ToolConfig::new(dir.path(), spill.path().join("spill"));
         config.env_file = None;
         config.global_skills = Some(skills.path().to_path_buf());

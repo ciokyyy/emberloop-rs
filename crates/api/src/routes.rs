@@ -2,9 +2,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
-use emberloop_core::events::{EventKind, SessionEvent};
 use emberloop_core::id::generate_id;
-use emberloop_core::steer::{SteerImage, SteerKind};
 use prompts::PromptInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -61,10 +59,24 @@ use crate::state::{AppState, Settings};
         crate::providers::get_claude_login,
         crate::providers::cancel_claude_login,
         crate::providers::complete_claude_login,
-        crate::subagents::action,
+        crate::build::link,
+        crate::build::list,
+        crate::build::detail,
+        crate::supervision::action,
         crate::status::get_system_status,
         crate::status::get_binaries_status,
         crate::status::get_token_status,
+        crate::skills::list_skills,
+        crate::skills::skill_detail,
+        crate::skills::skill_history,
+        crate::push::public_key,
+        crate::push::subscribe,
+        crate::push::unsubscribe,
+        crate::push::visible,
+        crate::push::test,
+        crate::transcribe::transcribe,
+        crate::personas::list_personas,
+        version,
     ),
     components(
         schemas(
@@ -85,7 +97,11 @@ use crate::state::{AppState, Settings};
             crate::state::ModelRung,
             crate::state::FallbackLadder,
             crate::state::SubagentTiers,
-            crate::subagents::SubagentRequest,
+            crate::build::BuildRequest,
+            crate::build::BuildSummary,
+            crate::build::BuildDetail,
+            crate::build::Ticket,
+            crate::supervision::SubagentRequest,
             ToolKeyDto,
             ToolKeyRequest,
             PromptDto,
@@ -119,6 +135,15 @@ use crate::state::{AppState, Settings};
             crate::status::BinariesStatusDto,
             crate::status::ExternalBinaryDto,
             crate::status::ExternalBinaryState,
+            tools::skillview::SkillUsageLine,
+            tools::skillview::History,
+            crate::push::PushKey,
+            crate::push::Subscription,
+            crate::push::Endpoint,
+            crate::push::Seen,
+            crate::transcribe::Transcript,
+            crate::personas::PersonaSummary,
+            VersionDto,
         )
     ),
     tags(
@@ -251,44 +276,11 @@ pub struct UpdateSessionRequest {
     pub thought_level: Option<String>,
 }
 
-#[derive(Deserialize, ToSchema)]
-pub struct PromptImageDto {
-    #[serde(rename = "mimeType")]
-    pub mime_type: String,
-    #[serde(rename = "dataBase64")]
-    pub data_base64: String,
-    /// The browser's file name, used only to name the copy saved under the Project.
-    #[serde(default)]
-    pub name: Option<String>,
-}
+pub use crate::turn::{PromptFileDto, PromptImageDto, PromptRequest, SteerRequest};
 
-/// A non-image attachment: saved to the Project, never sent on the model wire.
-#[derive(Deserialize, ToSchema)]
-pub struct PromptFileDto {
-    pub name: String,
-    #[serde(rename = "dataBase64")]
-    pub data_base64: String,
-}
-
-#[derive(Deserialize, ToSchema)]
-pub struct PromptRequest {
-    pub text: String,
-    #[serde(default)]
-    pub images: Vec<PromptImageDto>,
-    #[serde(default)]
-    pub files: Vec<PromptFileDto>,
-}
-
-#[derive(Deserialize, ToSchema)]
-pub struct SteerRequest {
-    pub text: String,
-    #[serde(default)]
-    pub images: Vec<PromptImageDto>,
-    #[serde(default)]
-    pub files: Vec<PromptFileDto>,
-}
-
-#[derive(Deserialize)]
+/// `?projectId=<id>` narrows the list to one project.
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct ListSessionsQuery {
     #[serde(rename = "projectId")]
     pub project_id: Option<String>,
@@ -474,6 +466,7 @@ pub async fn get_project_design(
 #[utoipa::path(
     get,
     path = "/api/sessions",
+    params(ListSessionsQuery),
     responses(
         (status = 200, description = "List sessions", body = Vec<SessionDto>)
     )
@@ -593,8 +586,7 @@ pub async fn delete_session(
         .delete(&id)
         .await
         .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
-    crate::subagent_recovery::remove_run(&state, &id).await;
-    crate::subagent_submit::forget(&state, &id).await;
+    state.supervisor.forget(&id).await;
 
     Ok(Json(session_dto(deleted)))
 }
@@ -632,133 +624,17 @@ pub async fn prompt_session(
     Json(payload): Json<PromptRequest>,
 ) -> Result<StatusCode, (StatusCode, String)> {
     reject_one_shot(&state, &id).await?;
-    prompt_session_inner(State(state), Path(id), Json(payload)).await
+    crate::turn::prompt(&state, &id, payload)
+        .await
+        .map(|()| StatusCode::OK)
 }
 
-/// The one-shot role: a goldfish takes its single task at spawn and no later turn.
-const ONE_SHOT_ROLE: &str = crate::subagents::GOLDFISH;
-const ONE_SHOT_ERROR: &str = "A goldfish is one-shot: spawn a new goldfish for follow-up work.";
-
-/// `400` when `meta` is a goldfish. The one place that guards every HTTP and subagent entry point.
-pub(crate) fn ensure_not_one_shot(meta: &SessionMeta) -> Result<(), (StatusCode, String)> {
-    if meta
-        .reviewer
-        .as_ref()
-        .is_some_and(|r| r.role == ONE_SHOT_ROLE)
-    {
-        return Err((StatusCode::BAD_REQUEST, ONE_SHOT_ERROR.into()));
-    }
-    Ok(())
-}
-
+/// `400` when the Session is a one-shot goldfish; every HTTP and subagent entry point shares it.
 async fn reject_one_shot(state: &AppState, id: &str) -> Result<(), (StatusCode, String)> {
     match state.sessions.get(id).await {
-        Some(meta) => ensure_not_one_shot(&meta),
+        Some(meta) => crate::supervision::ensure_not_one_shot(&meta),
         None => Err((StatusCode::NOT_FOUND, "Session not found".into())),
     }
-}
-
-/// Writes this prompt's attachments under the Session's Project and answers the Project-relative
-/// path of each non-image file. A Session whose Project is gone saves nothing.
-async fn save_attachments(
-    state: &AppState,
-    meta: &SessionMeta,
-    id: &str,
-    images: &[PromptImageDto],
-    files: &[PromptFileDto],
-) -> Result<Vec<String>, (StatusCode, String)> {
-    let Some(project) = state.projects.get(&meta.project_id).await else {
-        return Ok(Vec::new());
-    };
-    crate::attachments::save(&project.root, id, images, files).map_err(|error| {
-        let status = if error.kind() == std::io::ErrorKind::InvalidInput {
-            StatusCode::BAD_REQUEST
-        } else {
-            StatusCode::INTERNAL_SERVER_ERROR
-        };
-        (status, format!("Could not save the attachment: {error}"))
-    })
-}
-
-/// The prompt without the one-shot guard, for daemon-internal callers: spawn, recovery, nudge.
-pub(crate) async fn prompt_session_inner(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Json(payload): Json<PromptRequest>,
-) -> Result<StatusCode, (StatusCode, String)> {
-    let meta = state
-        .sessions
-        .get(&id)
-        .await
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "Session not found".into()))?;
-    crate::session_setup::validate_images(&state, &meta, &payload.images).await?;
-    // A turn already running takes the message as a steer. The UI's own idea of
-    // `working` is stale after a page reload; the queue's is not.
-    if state.steers.queue(&id).is_turn_active() {
-        let steer = Json(SteerRequest {
-            text: payload.text,
-            images: payload.images,
-            files: payload.files,
-        });
-        return steer_session_inner(State(state), Path(id), steer).await;
-    }
-    let saved = save_attachments(&state, &meta, &id, &payload.images, &payload.files).await?;
-    let text = crate::attachments::with_saved_files(&payload.text, &saved);
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
-    state
-        .sessions
-        .touch(&id, now)
-        .await
-        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
-
-    let log = state
-        .get_event_log(&id)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    let event = SessionEvent::new(
-        &id,
-        0,
-        EventKind::Prompt,
-        serde_json::json!({
-            "text": text,
-            "imagesCount": payload.images.len()
-        }),
-    );
-    let appended = log
-        .append(event)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    state.event_bus.publish(appended);
-
-    let status_event = SessionEvent::new(
-        &id,
-        0,
-        EventKind::Status,
-        serde_json::json!({ "state": "working" }),
-    );
-    if let Ok(appended_status) = log.append(status_event).await {
-        state.event_bus.publish(appended_status);
-    }
-    let images = payload
-        .images
-        .into_iter()
-        .map(|image| crate::routes::PromptImageDto {
-            mime_type: image.mime_type,
-            data_base64: image.data_base64,
-            name: image.name,
-        })
-        .collect();
-    state
-        .driver
-        .prompt(&id, &text, images)
-        .await
-        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
-
-    Ok(StatusCode::OK)
 }
 
 #[utoipa::path(
@@ -777,56 +653,9 @@ pub async fn steer_session(
     Json(payload): Json<SteerRequest>,
 ) -> Result<StatusCode, (StatusCode, String)> {
     reject_one_shot(&state, &id).await?;
-    steer_session_inner(State(state), Path(id), Json(payload)).await
-}
-
-/// The steer without the one-shot guard, for daemon-internal callers.
-pub(crate) async fn steer_session_inner(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Json(payload): Json<SteerRequest>,
-) -> Result<StatusCode, (StatusCode, String)> {
-    let Some(meta) = state.sessions.get(&id).await else {
-        return Err((StatusCode::NOT_FOUND, "Session not found".into()));
-    };
-    crate::session_setup::validate_images(&state, &meta, &payload.images).await?;
-    let saved = save_attachments(&state, &meta, &id, &payload.images, &payload.files).await?;
-    let text = crate::attachments::with_saved_files(&payload.text, &saved);
-
-    let log = state
-        .get_event_log(&id)
+    crate::turn::steer(&state, &id, payload)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    let queue = state.steers.queue(&id);
-    let images = payload
-        .images
-        .into_iter()
-        .map(|image| SteerImage {
-            mime_type: image.mime_type,
-            data_base64: image.data_base64,
-        })
-        .collect();
-    let entry = queue
-        .enqueue_with_images(SteerKind::Steer, text, images)
-        .await;
-    let event = SessionEvent::steer_queued(&id, &entry);
-    let appended = log
-        .append(event)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    state.event_bus.publish(appended);
-
-    // A Session with no turn running takes the idle route; a busy one keeps the
-    // entry pending for the proxy to inject at its next request.
-    let _ = state.driver.connect(&id).await;
-    let waker = DriverWaker {
-        driver: state.driver.as_ref(),
-        session_id: &id,
-    };
-    let _ = emberloop_core::steer::deliver_idle(&queue, &waker, &state.event_bus, &id).await;
-
-    Ok(StatusCode::OK)
+        .map(|()| StatusCode::OK)
 }
 
 #[utoipa::path(
@@ -841,53 +670,7 @@ pub async fn cancel_session(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    stop_session(&state, &id, true).await
-}
-
-/// Cancels a Session. `notify` also queues a "stopped" report for a subagent's parent; the
-/// goldfish auto-stop passes `false`, because its report already went through `submit`.
-pub(crate) async fn stop_session(
-    state: &AppState,
-    id: &str,
-    notify: bool,
-) -> Result<StatusCode, (StatusCode, String)> {
-    if state.sessions.get(id).await.is_none() {
-        return Err((StatusCode::NOT_FOUND, "Session not found".into()));
-    }
-
-    let log = state
-        .get_event_log(id)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    let event = SessionEvent::new(
-        id,
-        0,
-        EventKind::Status,
-        serde_json::json!({"state": "cancelled"}),
-    );
-    let appended = log
-        .append(event)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    state.event_bus.publish(appended);
-    crate::subagents::mark_cancelled(state, id).await;
-    state
-        .driver
-        .cancel(id)
-        .await
-        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
-    if !notify {
-        return Ok(StatusCode::OK);
-    }
-    if let Some(child) = state.sessions.get(id).await {
-        let message = if child.reviewer.as_ref().is_some_and(|r| r.is_reviewer()) {
-            "Review stopped. Continue this reviewer explicitly when ready."
-        } else {
-            "Subagent stopped. Continue this subagent explicitly when ready."
-        };
-        crate::subagents::notify_failure(state, &child, "stopped", message).await?;
-    }
+    state.supervisor.cancel(&state, &id, true).await?;
     Ok(StatusCode::OK)
 }
 
@@ -909,7 +692,8 @@ pub async fn get_settings(State(state): State<AppState>) -> Json<Settings> {
     request_body = Settings,
     responses(
         (status = 200, description = "Settings updated", body = Settings),
-        (status = 400, description = "Invalid settings")
+        (status = 400, description = "Invalid settings"),
+        (status = 422, description = "A field is missing: <field>")
     )
 )]
 pub async fn update_settings(
@@ -945,7 +729,7 @@ pub async fn update_settings(
             format!("Unknown model: {}", payload.default_model),
         ));
     }
-    crate::subagents::validate_defaults(&state, &payload).await?;
+    state.supervisor.validate_defaults(&state, &payload).await?;
     crate::state::save_settings(state.data_root.root(), &payload)
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
     let mut settings = state.settings.write().await;
@@ -1230,6 +1014,27 @@ pub async fn list_craft() -> Json<Vec<CraftAppDto>> {
     Json(apps)
 }
 
+/// The daemon's own version string, from the build stamp when there is one.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = VersionDto)]
+pub struct VersionDto {
+    pub version: String,
+}
+
+/// The running daemon's version, so the web can show a stale client.
+#[utoipa::path(
+    get,
+    path = "/api/version",
+    responses((status = 200, description = "Version", body = VersionDto))
+)]
+pub async fn version() -> Json<VersionDto> {
+    Json(VersionDto {
+        version: option_env!("EMBERLOOP_BUILD_VERSION")
+            .unwrap_or(env!("CARGO_PKG_VERSION"))
+            .to_owned(),
+    })
+}
+
 pub fn build_router(state: AppState) -> Router {
     let providers = crate::providers::router();
     Router::new()
@@ -1252,7 +1057,15 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/sessions/{id}/steer", post(steer_session))
         .route("/api/sessions/{id}/cancel", post(cancel_session))
-        .route("/api/sessions/{id}/subagents", post(crate::subagents::action))
+        .route("/api/builds", get(crate::build::list))
+        .route(
+            "/api/sessions/{id}/build",
+            post(crate::build::link).get(crate::build::detail),
+        )
+        .route(
+            "/api/sessions/{id}/subagents",
+            post(crate::supervision::action),
+        )
         .route("/api/sessions/{id}/file", get(crate::files::session_file))
         .route(
             "/api/sessions/{id}/events",
@@ -1273,15 +1086,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/personas", get(crate::personas::list_personas))
         .route("/api/skills", get(crate::skills::list_skills))
         .route("/api/skills/{name}", get(crate::skills::skill_detail))
-        .route("/api/skills/{name}/history", get(crate::skills::skill_history))
         .route(
-            "/api/version",
-            get(|| async {
-                Json(serde_json::json!({
-                    "version": option_env!("EMBERLOOP_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
-                }))
-            }),
+            "/api/skills/{name}/history",
+            get(crate::skills::skill_history),
         )
+        .route("/api/version", get(version))
         .route("/api/settings", get(get_settings).put(update_settings))
         .route("/api/tool-keys", get(list_tool_keys))
         .route("/api/tool-keys/{name}", axum::routing::put(set_tool_key))
@@ -1308,26 +1117,6 @@ pub fn build_router(state: AppState) -> Router {
         .merge(crate::transcribe::router())
         .merge(crate::push::router())
         .with_state(state)
-}
-
-pub(crate) struct DriverWaker<'a> {
-    pub(crate) driver: &'a dyn crate::driver::SessionDriver,
-    pub(crate) session_id: &'a str,
-}
-
-#[async_trait::async_trait]
-impl emberloop_core::steer::SteerWaker for DriverWaker<'_> {
-    async fn wake(&self, text: &str, images: &[SteerImage]) -> Result<(), String> {
-        let images = images
-            .iter()
-            .map(|image| PromptImageDto {
-                mime_type: image.mime_type.clone(),
-                data_base64: image.data_base64.clone(),
-                name: None,
-            })
-            .collect();
-        self.driver.wake(self.session_id, text, images).await
-    }
 }
 
 #[cfg(test)]
@@ -1598,7 +1387,6 @@ mod prompt_routes_tests {
         assert_eq!(deleted["activeHash"], deleted["defaultHash"]);
     }
 
-    // Split the retired literal so a repo-wide removal grep stays clean.
     #[tokio::test]
     async fn prompt_proposal_routes_are_gone() {
         let app = app().await;
@@ -1842,13 +1630,15 @@ mod prompt_routes_tests {
         let settings = json(response).await;
         assert_eq!(settings["title_model"], "openrouter/openrouter/free");
         assert_eq!(settings["title_generation"], true);
+        let mut bad = settings;
+        bad["title_model"] = "not-a-provider-model".into();
         let response = app
             .oneshot(
                 Request::builder()
                     .method("PUT")
                     .uri("/api/settings")
                     .header("content-type", "application/json")
-                    .body(Body::from(r#"{"title_model":"not-a-provider-model"}"#))
+                    .body(Body::from(serde_json::to_vec(&bad).unwrap()))
                     .unwrap(),
             )
             .await
@@ -2010,6 +1800,99 @@ mod skill_search_tests {
         assert_eq!(
             names(app, "/api/skills?q=MEDIA&project=p1").await,
             ["media-audio", "zeta"]
+        );
+    }
+}
+
+#[cfg(test)]
+mod openapi_tests {
+    use super::*;
+    use utoipa::OpenApi;
+
+    /// Every JSON route the web calls lives in the spec, so the generated client cannot drift.
+    /// `/api/sessions/{id}/history` stays out on purpose (D8): the web hand-writes that one.
+    #[test]
+    fn openapi_covers_every_json_route() {
+        let doc = ApiDoc::openapi();
+        let paths = doc.paths.paths;
+        assert_eq!(
+            paths.len(),
+            47,
+            "paths: {:?}",
+            paths.keys().collect::<Vec<_>>()
+        );
+        let operations = paths
+            .values()
+            .map(|item| {
+                [&item.get, &item.put, &item.post, &item.delete, &item.patch]
+                    .iter()
+                    .filter(|op| op.is_some())
+                    .count()
+            })
+            .sum::<usize>();
+        assert_eq!(operations, 59);
+
+        for path in [
+            "/api/skills",
+            "/api/skills/{name}",
+            "/api/skills/{name}/history",
+            "/api/personas",
+            "/api/version",
+            "/api/transcribe",
+            "/api/push/key",
+            "/api/push/subscribe",
+            "/api/push/unsubscribe",
+            "/api/push/visible",
+            "/api/push/test",
+        ] {
+            assert!(paths.contains_key(path), "{path} is missing from the spec");
+        }
+
+        let schemas = doc.components.expect("components").schemas;
+        for name in [
+            "SkillSummary",
+            "SkillFile",
+            "SkillDetail",
+            "SkillBackup",
+            "SkillHistory",
+            "SkillUsageLine",
+            "PushKey",
+            "PushSubscription",
+            "PushEndpoint",
+            "PushVisibleRequest",
+            "Transcript",
+            "PersonaSummary",
+            "VersionDto",
+        ] {
+            assert!(
+                schemas.contains_key(name),
+                "{name} is missing from the schemas"
+            );
+        }
+    }
+
+    /// `?projectId=<id>` narrows the list, so the spec has to name the parameter.
+    #[test]
+    fn list_sessions_takes_project_id() {
+        let doc = ApiDoc::openapi();
+        let item = doc
+            .paths
+            .paths
+            .get("/api/sessions")
+            .expect("/api/sessions is missing");
+        let get = item.get.as_ref().expect("/api/sessions has no GET");
+        let names = get
+            .parameters
+            .iter()
+            .flatten()
+            .filter_map(|parameter| match parameter {
+                utoipa::openapi::RefOr::T(parameter) => Some(parameter.name.clone()),
+                utoipa::openapi::RefOr::Ref(_) => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            names.iter().any(|name| name == "projectId"),
+            "parameters: {names:?}"
         );
     }
 }

@@ -46,7 +46,6 @@ pub async fn configure(
             ));
         }
     }
-    // New Sessions have no harness to configure; their first prompt uses the saved model.
     if state.sessions.get(&meta.id).await.is_some() {
         state
             .driver
@@ -55,7 +54,6 @@ pub async fn configure(
             .map_err(|error| (StatusCode::CONFLICT, error))?;
     }
     if old_source.as_deref() != Some(entry.source.as_str()) {
-        // Another harness cannot load the old conversation; it starts fresh and the proxy carries the history.
         meta.resume_token = None;
     }
     meta.model = selected.to_string();

@@ -319,7 +319,6 @@ fn load_path(path: &Path) -> Plan {
     if let Ok(plan) = serde_json::from_slice::<Plan>(&bytes) {
         return fix_ids(plan);
     }
-    // Lists written before ids existed were a bare array.
     let items = serde_json::from_slice::<Vec<Todo>>(&bytes).unwrap_or_default();
     fix_ids(Plan { next: 1, items })
 }

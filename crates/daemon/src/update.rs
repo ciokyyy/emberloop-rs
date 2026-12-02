@@ -85,7 +85,6 @@ pub fn compare(left: &str, right: &str) -> Ordering {
     }
 }
 
-/// is_newer says whether `latest` is worth installing over `current`.
 pub fn is_newer(latest: &str, current: &str) -> bool {
     compare(latest, current) == Ordering::Greater
 }
@@ -96,14 +95,11 @@ pub fn default_manifest_url() -> String {
     })
 }
 
-/// fetch reads the release manifest.
 pub async fn fetch(manifest_url: &str) -> anyhow::Result<Latest> {
     let bytes = get_bytes(manifest_url).await?;
     Ok(serde_json::from_slice(&bytes)?)
 }
 
-/// get_bytes downloads `url`. A GitHub release URL that plain HTTP cannot reach (a network that
-/// blocks release downloads answers 504) is retried through `gh`, which uses the API.
 async fn get_bytes(url: &str) -> anyhow::Result<Vec<u8>> {
     let gh = std::env::var_os("EMBERLOOP_GH").map_or_else(|| PathBuf::from("gh"), PathBuf::from);
     get_bytes_with(url, &gh).await
@@ -171,7 +167,6 @@ pub(crate) fn client_with_timeout(seconds: u64) -> anyhow::Result<reqwest::Clien
         .build()?)
 }
 
-/// BINARY is the file name every release directory holds.
 const BINARY: &str = "emberloop-daemon";
 
 /// install downloads `artifact`, checks its sum and keeps it as `releases/<version>/` under
@@ -200,8 +195,6 @@ pub fn current_binary(root: &Path) -> PathBuf {
     root.join("current").join(BINARY)
 }
 
-/// store_release writes the binary into a scratch directory and renames that into place, so a
-/// release directory is either whole or absent. A version already stored is left as it is.
 /// next_version steps a release version forward: the last number by default, the first one for a
 /// major bump. Any pre-release suffix is dropped.
 pub fn next_version(version: &str, major: bool) -> String {
@@ -294,8 +287,6 @@ fn write_binary(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// point_at makes `link` a symlink to `target` by building a sibling link and renaming it over,
-/// so readers see the old target or the new one and never a gap.
 #[cfg(unix)]
 fn point_at(link: &Path, target: &Path) -> anyhow::Result<()> {
     let tmp = link.with_extension(format!("tmp.{}", std::process::id()));
@@ -366,8 +357,6 @@ pub fn rollback(root: &Path) -> anyhow::Result<String> {
     Ok(previous)
 }
 
-/// prune removes old releases, keeping the newest `keep`, the current one and the one before it
-/// (the rollback target).
 pub fn prune(root: &Path, keep: usize) -> anyhow::Result<()> {
     let versions = list_releases(root);
     let mut kept: Vec<String> = versions.iter().rev().take(keep).cloned().collect();

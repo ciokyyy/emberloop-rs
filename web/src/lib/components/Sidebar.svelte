@@ -1,11 +1,13 @@
 <script lang="ts">
-  import type { Model, Project, Session, SessionStatus } from '$lib/api/types';
+  import type { BuildSummary, Model, Project, Session, SessionStatus } from '$lib/api/types';
   import { fade } from 'svelte/transition';
   import { flip, flipAnimation, flipReady, motionParams, rowEnter, slide } from '$lib/motion';
   import { marqueeShift } from '$lib/marquee';
   import { cn } from '$lib/utils';
   import Button from './ui/button.svelte';
   import Select from './Select.svelte';
+  import BuildLine from './BuildLine.svelte';
+  import { specPath } from '$lib/route';
   import { holdToLift } from '$lib/hold';
   import * as AlertDialog from './ui/alert-dialog';
 
@@ -15,6 +17,7 @@
     models = [],
     sessions,
     statuses,
+    builds = new Map<string, BuildSummary>(),
     selectedId,
     /** The model picked on the draft page; its harness colors the draft row. */
     draftModel = null,
@@ -43,6 +46,8 @@
     draftModel?: string | null;
     sessions: Session[];
     statuses: Record<string, SessionStatus>;
+    /** The Session id to its live build link, polled by the layout. */
+    builds?: Map<string, BuildSummary>;
     selectedId: string | null;
     settingsActive?: boolean;
     statusActive?: boolean;
@@ -70,10 +75,11 @@
     paused: 'Paused'
   };
   const statusOf = (id: string): SessionStatus => statuses[id] ?? 'idle';
+  const works = (session: Session) =>
+    statusOf(session.id) === 'working' ||
+    sessions.some((child) => child.parentId === session.id && statusOf(child.id) === 'working');
   const ADD = '__new__';
-  // The switcher's second line: the Project's root, so two Projects of the same name stay apart.
   const rootOf = (id: string | null) => projects.find((project) => project.id === id)?.root ?? '';
-  // A Session's harness is its model's source; a model the catalogue lost falls back to its name.
   const harnessOf = (model: string) =>
     models.find((entry) => entry.id === model)?.source ?? (model.includes('/') ? 'pi' : 'agy');
   const harnessName = (harness: string) =>
@@ -100,7 +106,6 @@
     groups: ProjectGroup[];
   };
 
-  // One Project's Sessions as families: a parent and its subagents sort, move and collapse as one.
   const ordered = $derived.by(() => {
     const groups: ProjectGroup[] = [];
     for (const project of projects) {
@@ -113,10 +118,16 @@
           return b.updatedAt - a.updatedAt;
         });
       if (projSessions.length === 0) continue;
-      const isFamilyRoot = (session: Session) =>
-        !session.parentId || !projSessions.some((parent) => parent.id === session.parentId);
-      const families = projSessions.filter(isFamilyRoot).map((parent) => {
-        const children = projSessions.filter((child) => child.parentId === parent.id);
+      const ids = new Set(projSessions.map((session) => session.id));
+      const kids = new Map<string, Session[]>();
+      for (const session of projSessions) {
+        if (!session.parentId || !ids.has(session.parentId)) continue;
+        const siblings = kids.get(session.parentId);
+        if (siblings) siblings.push(session);
+        else kids.set(session.parentId, [session]);
+      }
+      const families = projSessions.filter((session) => !session.parentId || !ids.has(session.parentId)).map((parent) => {
+        const children = kids.get(parent.id) ?? [];
         return {
           id: parent.id,
           parent,
@@ -141,8 +152,6 @@
   });
 
   const RECENT_MS = 10 * 60 * 1000;
-  // Every family lands in the first band that claims it: working at the top,
-  // then touched in the last 10 minutes, then the rest of the current Project.
   const bands = $derived.by(() => {
     const now = Date.now();
     const claimed = new Set<string>();
@@ -167,7 +176,6 @@
     ].filter((band) => band.groups.length > 0);
   });
 
-  // A collapsed family shows its parent row alone.
   const rowsOf = (family: Family, open: boolean): Row[] =>
     open
       ? [
@@ -181,8 +189,6 @@
     else if (value !== projectId) onselectproject(value);
   }
 
-  // A folded title slides to its tail and back while its row is hovered or selected. app.css
-  // owns the animation; this measures how far the title overflows.
   function marquee(node: HTMLElement) {
     const box = node.parentElement;
     if (!box || typeof ResizeObserver === 'undefined') return;
@@ -198,7 +204,6 @@
     return { destroy: () => observer.disconnect() };
   }
 
-  // Double-tap edits a title in place. Enter and blur both commit; the first to run clears `editing`, so the second is a no-op.
   let editing = $state<string | null>(null);
   let draft = $state('');
   let holding = $state<string | null>(null);
@@ -209,7 +214,6 @@
   let moreOpen = $state(false);
   let moreBox: HTMLElement | undefined = $state();
 
-  // Families folded by the user, remembered across reloads.
   const COLLAPSED_KEY = 'emberloop-rs:collapsed-families';
   const readCollapsed = (): Set<string> => {
     try {
@@ -230,7 +234,6 @@
     try {
       localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
     } catch {
-      // A page without storage still folds for this load.
     }
   }
 
@@ -276,7 +279,6 @@
     const box = el.getBoundingClientRect();
     return event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
   };
-  // Hold 450 ms to lift a row; drag it onto the trash zone and release to ask for delete.
   function holdStart(event: PointerEvent, session: Session) {
     if (event.button !== 0 || editing === session.id) return;
     holding = session.id;
@@ -296,7 +298,6 @@
       }
     });
   }
-  // Keyboard path to the same confirm dialog as the trash drag.
   function onRowKey(event: KeyboardEvent, session: Session) {
     if (event.key !== 'Delete') return;
     event.preventDefault();
@@ -375,84 +376,92 @@
           {#each rowsOf(family, open) as row (row.session.id)}
             {@const session = row.session}
             {@const status = statusOf(session.id)}
+            {@const build = builds.get(session.id)}
             {@const harness = harnessOf(session.model)}
             <div
-              class={cn(
-                'row group flex h-8 items-center px-2',
-                !row.parent && 'ml-5 border-l border-border',
-                selectedId === session.id && 'sel',
-                holding === session.id && 'holding',
-                dragging?.id === session.id && 'lifted'
-              )}
+              class="flex flex-col"
               use:flipReady
               animate:flip={flipAnimation()}
               in:slide={rowEnter}
               out:fade={motionParams()}
             >
-              {#if editing === session.id}
-                <span class="h-5 w-[3px] shrink-0 rounded-full" style:background={harnessColor(harness)}></span>
-                <input
-                  class="min-w-0 flex-1 bg-transparent text-[13px] outline-none"
-                  aria-label="Session title"
-                  bind:value={draft}
-                  use:focusAll
-                  onkeydown={(event) => {
-                    if (event.key === 'Enter') commitRename(session);
-                    else if (event.key === 'Escape') cancelRename();
-                  }}
-                  onblur={() => commitRename(session)}
-                />
-              {:else}
-                <button
-                  class="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
-                  aria-current={selectedId === session.id ? 'true' : undefined}
-                  onpointerdown={(event) => holdStart(event, session)}
-                  onclick={(event) => {
-                    onselect(session.id);
-                    // A double-tap (or double-click) edits the title in place.
-                    if (event.detail === 2) startRename(session);
-                  }}
-                  onkeydown={(event) => onRowKey(event, session)}
-                >
-                  <span
-                    class={cn('h-5 w-[3px] shrink-0 rounded-full', status === 'working' && 'pulse')}
-                    style:background={harnessColor(harness)}
-                    title={`${harnessName(harness)} · ${statusWord[status]}`}
-                  ></span>
-                  <span class="min-w-0 flex-1 overflow-hidden whitespace-nowrap [mask-image:linear-gradient(to_right,#000_calc(100%-14px),transparent)]">
-                    <span class="inline-block text-[13px]" use:marquee>{session.title}</span>
-                  </span>
-                  {#if session.reviewerRole === 'goldfish'}
-                    <span class="shrink-0 rounded-md bg-surface-2 px-1.5 text-[10px] font-medium text-fg-3">Goldfish</span>
-                  {/if}
-                  {#if status === 'working'}
-                    <span class="running-dot h-2 w-2 rounded-full bg-[var(--status-working)] shrink-0" aria-label="Working"></span>
-                  {/if}
-                </button>
-              {/if}
-              {#if row.parent && family.children.length > 0}
-                <button
-                  type="button"
-                  class={cn(
-                    'ml-1 grid h-6 w-6 shrink-0 place-items-center rounded-md text-fg-3 hover:text-fg-1',
-                    !open && family.working && 'text-status-working'
-                  )}
-                  aria-expanded={open}
-                  aria-label={open ? 'Collapse subagents' : 'Expand subagents'}
-                  onclick={() => toggleFamily(family.id)}
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    class={cn(
-                      'h-3.5 w-3.5 fill-none stroke-current stroke-2 transition-transform',
-                      !open && '-rotate-90'
-                    )}
-                    aria-hidden="true"
+              <div
+                class={cn(
+                  'row group flex h-8 items-center px-2',
+                  !row.parent && 'ml-5 border-l border-border',
+                  selectedId === session.id && 'sel',
+                  holding === session.id && 'holding',
+                  dragging?.id === session.id && 'lifted'
+                )}
+              >
+                {#if editing === session.id}
+                  <span class="h-5 w-[3px] shrink-0 rounded-full" style:background={harnessColor(harness)}></span>
+                  <input
+                    class="min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+                    aria-label="Session title"
+                    bind:value={draft}
+                    use:focusAll
+                    onkeydown={(event) => {
+                      if (event.key === 'Enter') commitRename(session);
+                      else if (event.key === 'Escape') cancelRename();
+                    }}
+                    onblur={() => commitRename(session)}
+                  />
+                {:else}
+                  <button
+                    class="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
+                    aria-current={selectedId === session.id ? 'true' : undefined}
+                    onpointerdown={(event) => holdStart(event, session)}
+                    onclick={(event) => {
+                      onselect(session.id);
+                      // A double-tap (or double-click) edits the title in place.
+                      if (event.detail === 2) startRename(session);
+                    }}
+                    onkeydown={(event) => onRowKey(event, session)}
                   >
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </button>
-              {/if}
+                    <span
+                      class={cn('h-5 w-[3px] shrink-0 rounded-full', status === 'working' && 'pulse')}
+                      style:background={harnessColor(harness)}
+                      title={`${harnessName(harness)} · ${statusWord[status]}`}
+                    ></span>
+                    <span class="min-w-0 flex-1 overflow-hidden whitespace-nowrap [mask-image:linear-gradient(to_right,#000_calc(100%-14px),transparent)]">
+                      <span class="inline-block text-[13px]" use:marquee>{session.title}</span>
+                    </span>
+                    {#if session.reviewerRole === 'goldfish'}
+                      <span class="shrink-0 rounded-md bg-surface-2 px-1.5 text-[10px] font-medium text-fg-3">Goldfish</span>
+                    {/if}
+                    {#if status === 'working'}
+                      <span class="running-dot h-2 w-2 rounded-full bg-[var(--status-working)] shrink-0" aria-label="Working"></span>
+                    {/if}
+                  </button>
+                {/if}
+                {#if row.parent && family.children.length > 0}
+                  <button
+                    type="button"
+                    class={cn(
+                      'ml-1 grid h-6 w-6 shrink-0 place-items-center rounded-md text-fg-3 hover:text-fg-1',
+                      !open && family.working && 'text-status-working'
+                    )}
+                    aria-expanded={open}
+                    aria-label={open ? 'Collapse subagents' : 'Expand subagents'}
+                    onclick={() => toggleFamily(family.id)}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      class={cn(
+                        'h-3.5 w-3.5 fill-none stroke-current stroke-2 transition-transform',
+                        !open && '-rotate-90'
+                      )}
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+                {/if}
+              </div>
+            {#if build}
+              <BuildLine {build} working={works(session)} href={specPath(session.projectId, session.id)} />
+            {/if}
             </div>
           {/each}
         {/each}
@@ -559,7 +568,6 @@
 </AlertDialog.Root>
 
 <style>
-  /* Hold fill: grows across the row while the pointer is held down. */
   .holding {
     background: linear-gradient(to right, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.1)) no-repeat;
     background-size: 0% 100%;

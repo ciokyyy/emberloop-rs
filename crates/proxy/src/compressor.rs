@@ -55,11 +55,9 @@ pub struct SearchHit {
     pub from_original: bool,
     /// The block was restored, so its turns are back in the history.
     pub inactive: bool,
-    /// The number of turns the block folded.
     pub turns: usize,
 }
 
-/// A search result: the hits in the order shown, with what `render` needs for the model text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchReport {
     pub query: String,
@@ -72,7 +70,6 @@ pub struct SearchReport {
 }
 
 impl SearchReport {
-    /// The model-visible text of the result.
     pub fn render(&self) -> String {
         if self.total_blocks == 0 {
             return "No compressed blocks exist yet — nothing to search.".into();
@@ -710,7 +707,6 @@ fn merge_result_turns(turns: &[Value]) -> Vec<Value> {
     out
 }
 
-/// One short line for a stored or requested turn, used only by `fold_report`.
 fn brief(turn: &Value) -> String {
     let text = turn
         .get("parts")
@@ -1151,7 +1147,6 @@ fn json_strings(value: &Value, out: &mut Vec<String>) {
     }
 }
 
-/// Sum over the terms of their non-overlapping occurrence counts in `haystack` (lowercase).
 fn term_score(haystack: &str, terms: &[String]) -> usize {
     terms
         .iter()
@@ -1170,7 +1165,6 @@ fn search_hit(block: &Block, snippet: String, from_original: bool) -> SearchHit 
     }
 }
 
-/// For each term, the number of texts that contain it.
 fn doc_frequency(texts: &[&str], terms: &[String]) -> Vec<usize> {
     let lowered: Vec<String> = texts.iter().map(|text| text.to_lowercase()).collect();
     terms

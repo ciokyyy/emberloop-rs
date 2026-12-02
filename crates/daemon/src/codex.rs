@@ -1,7 +1,3 @@
-//! ChatGPT device-code login (OpenAI Codex OAuth). The daemon owns the
-//! credential: it writes the same `auth.json` shape pi reads, so a Session
-//! needs no separate provider implementation.
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -38,7 +34,6 @@ struct Active {
     cancel: AtomicBool,
 }
 
-/// ChatGPT device-code login and the `auth.json` entry pi reads.
 pub struct CodexLogin {
     auth_file: PathBuf,
     http: reqwest::Client,
@@ -65,7 +60,6 @@ impl CodexLogin {
         &self.auth_file
     }
 
-    /// Test seam: the real flow always uses the OpenAI endpoints.
     pub fn with_endpoints(mut self, endpoints: CodexEndpoints) -> Self {
         self.endpoints = endpoints;
         self

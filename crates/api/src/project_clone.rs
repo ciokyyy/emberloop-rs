@@ -17,7 +17,6 @@ pub fn repo_name(repo: &str) -> Option<String> {
         .find_map(|scheme| repo.strip_prefix(scheme))
         .unwrap_or(repo);
     let path = path.rsplit_once('@').map_or(path, |(_, rest)| rest);
-    // `git@host:owner/repo` separates owner and repository with a colon; a URL needs both segments.
     let path = path.replace(':', "/");
     let mut segments = path.split('/').filter(|segment| !segment.is_empty());
     let owner = segments.next()?;

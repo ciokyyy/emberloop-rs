@@ -15,13 +15,9 @@ use store::{DataRoot, Project, SessionMeta};
 
 use crate::Config;
 
-/// Prompt and steer text a digest shows.
 const MAX_PROMPT_CHARS: usize = 400;
-/// Tool input a digest shows.
 const MAX_INPUT_CHARS: usize = 200;
-/// Error text a digest shows.
 const MAX_ERROR_CHARS: usize = 200;
-/// Sessions one digest shows when `--limit` is not given.
 const DEFAULT_LIMIT: usize = 20;
 
 pub struct DigestArgs {
@@ -34,19 +30,16 @@ pub struct DigestArgs {
     pub out: Option<PathBuf>,
 }
 
-/// The digest of one run: the stdout line, `index.md` and one body per Session.
 pub struct Digest {
     pub line: String,
     pub index: String,
     pub sessions: Vec<(String, String)>,
 }
 
-/// The CLI: resolves the roots from the environment, then writes the digest.
 pub fn run(config: &Config, args: DigestArgs) -> Result<()> {
     write(&Roots::resolve(config), args)
 }
 
-/// Writes the digest and prints one window line.
 pub fn write(roots: &Roots, args: DigestArgs) -> Result<()> {
     let digest = digest(roots, &args)?;
     if let Some(dir) = &args.out {
@@ -68,7 +61,6 @@ pub fn write(roots: &Roots, args: DigestArgs) -> Result<()> {
     Ok(())
 }
 
-/// The roots a digest reads, resolved once from the environment the CLI hands it.
 pub struct Roots {
     pub data_root: PathBuf,
     pub global: PathBuf,
@@ -76,8 +68,6 @@ pub struct Roots {
 }
 
 impl Roots {
-    /// `EMBERLOOP_SESSION_DIR` and `EMBERLOOP_GLOBAL_SKILLS` win over the config,
-    /// because `bash` hands a Session paths, not a config file.
     pub fn resolve(config: &Config) -> Self {
         let data_root = std::env::var_os("EMBERLOOP_SESSION_DIR")
             .map(PathBuf::from)
@@ -579,7 +569,6 @@ fn project_of(projects: &HashMap<String, PathBuf>, session_dir: &Path) -> Option
     projects.get(&meta.project_id).cloned()
 }
 
-/// The skill names a catalog lists and the modules it shows.
 fn listed(catalog: &str) -> (HashSet<String>, HashSet<String>) {
     let mut names = HashSet::new();
     let mut modules = HashSet::new();
@@ -618,7 +607,6 @@ fn module_members(
         .collect()
 }
 
-/// One skills root's `.usage.jsonl`, grouped per skill name.
 #[derive(Default)]
 struct UsageLog {
     views: HashMap<String, Vec<u64>>,

@@ -11,7 +11,6 @@ it('opens the Session cache page from the context details', async () => {
   expect(oncache).toHaveBeenCalledOnce();
 });
 
-// 900 cached out of a 2200-token prompt: the ring reads the Session hit rate, not the latest request.
 it('shows the Session cache hit rate in the ring', async () => {
   const row = (seq: number, cached: number, creation: number, fresh: number): UsageRecord => ({
     seq, at: seq * 1000, inputTokens: cached + creation + fresh, freshInputTokens: fresh,

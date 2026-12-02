@@ -22,7 +22,6 @@ pub fn summary(
     format!("{SUMMARY_PREFIX}{first}–{last} into block {block_id}{topic}\n\n{body}")
 }
 
-/// Whether `text` is a summary turn a fold stored.
 pub fn is_summary(text: &str) -> bool {
     text.starts_with(SUMMARY_PREFIX)
 }
@@ -33,12 +32,10 @@ pub fn is_tool_text(text: &str) -> bool {
     text.starts_with(TOOL_OK) || text.starts_with(TOOL_ERR)
 }
 
-/// The text of a successful proxy tool result: its marker line, then the tool's output.
 pub fn tool_result(name: &str, output: &str) -> String {
     format!("{TOOL_OK} {name}\n{output}")
 }
 
-/// The text of a failed proxy tool result.
 pub fn tool_failure(name: &str, error: impl Display) -> String {
     format!("{TOOL_ERR} {name}\nerror: {error}")
 }

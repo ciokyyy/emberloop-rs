@@ -19,7 +19,6 @@ const MAX_SUPPORT_BYTES: usize = 1 << 20;
 /// A skill description at most this many characters.
 const MAX_DESCRIPTION_CHARS: usize = 1024;
 
-/// Which root a skill lives in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Root {
     Global,

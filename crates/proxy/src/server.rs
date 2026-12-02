@@ -15,41 +15,39 @@ use emberloop_core::steer::{delivered_event, SteerEntry, SteerQueue, SteerQueues
 use futures::{Stream, StreamExt};
 use prompts::{
     render_text, PinnedPrompts, PromptError, PromptStore, PromptVars, ACP_STATUS_REPORT,
-    NUDGE_EMERGENCY, NUDGE_FIRST, NUDGE_PRESSURE, NUDGE_TIER2, NUDGE_TIER3,
 };
 use serde_json::{json, Value};
 use store::{DataRoot, ProjectsStore, SessionsStore};
 use tokio::time::timeout;
 
-use crate::carry;
 use crate::compressor::{
-    foldable_runs, latest_user_turn, CompressCall, CompressPolicy, Compressor, DecompressCall,
-    NativeCompressor,
+    foldable_runs, latest_user_turn, CompressCall, CompressPolicy, DecompressCall,
 };
-use crate::ctx::CtxStore;
+use crate::history::{GoldfishPersona, History, Prepare, PrepareOutcome};
 use crate::marker;
 use crate::meter;
-use crate::nudge::{self, NudgeConfig, NudgeKind, NudgeState};
-use crate::splice::{turn_key, Splice, SpliceStore};
 use crate::submit;
 use crate::token::{TokenError, TokenSigner};
 use crate::tokens::turns_tokens;
 use crate::turnkeys;
 use crate::wire::{
     anthropic_model_turn, extract_core_contents, extract_proxy_call_from_payload,
-    inject_prompts_for_wire, inject_tools_for_wire, write_core_contents, AnthropicBlocks, WireKind,
+    write_core_contents, AnthropicBlocks, WireKind,
 };
 pub const DEFAULT_UPSTREAM: &str = "https://daily-cloudcode-pa.googleapis.com";
-/// Unverified with a real key: docs.opencode.ai names `/inference/go`, third-party guides `/zen/go/v1`.
 pub const DEFAULT_OPENCODE_UPSTREAM: &str = "https://opencode.ai/inference/go";
 pub const DEFAULT_CLAUDE_UPSTREAM: &str = "https://api.anthropic.com";
 const DEFAULT_ROUND_TIMEOUT: Duration = Duration::from_secs(120);
+/// The kernel's limit on unacknowledged data, tied to the round timeout because a quiet stream may
+/// stay silent for a whole round. reqwest's own 30 s default outran the 10 s keepalive's backoff and
+/// killed healthy quiet streams at ~40 s.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "fuchsia"))]
+const UPSTREAM_TCP_USER_TIMEOUT: Duration = DEFAULT_ROUND_TIMEOUT;
 /// Extra tries after a connect failure or a gateway status, each waiting one more step.
 const SEND_RETRIES: u32 = 2;
 const DEFAULT_RETRY_BACKOFF: Duration = Duration::from_millis(500);
 const MAX_TOOL_ROUNDS: usize = 8;
 const MAX_BODY_BYTES: usize = 128 * 1024 * 1024;
-pub(crate) const PROXY_TOOLS: &[&str] = &["compress", "decompress", "search_context", "acp_status"];
 
 type ByteStream = std::pin::Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>;
 
@@ -162,13 +160,6 @@ pub enum ProxyError {
     Persona(String),
 }
 
-/// Where a goldfish's persona is read from; resolved on every request, so an edit lands at once.
-struct GoldfishPersona {
-    id: String,
-    global_skills: Option<std::path::PathBuf>,
-    project_root: std::path::PathBuf,
-}
-
 #[derive(Clone)]
 pub struct ProxyState {
     inner: Arc<ProxyInner>,
@@ -191,27 +182,18 @@ struct ProxyInner {
 
 struct SessionRuntime {
     pins: PinnedPrompts,
-    splices: Mutex<SpliceStore>,
-    ctx: Mutex<CtxStore>,
-    compressor: Mutex<Box<dyn Compressor>>,
-    last_input_tokens: AtomicU64,
-    nudge: Mutex<NudgeState>,
-    nudge_file: std::path::PathBuf,
     /// Frozen skill catalog and pinned reviewer instructions, read once per Session runtime.
     catalog: String,
     subagent_role: Option<String>,
     goldfish: Option<GoldfishPersona>,
+    /// Every history guard, behind the one lock so a request, a fold and a steer cannot interleave.
+    history: Mutex<History>,
     /// Set by an emergency nudge; while set, every outgoing request truncates its older large
     /// results, so the truncated prefix stays byte-identical. Cleared by a fold or a reset.
     /// In memory only: a restarted proxy starts clear.
     emergency_truncated: AtomicBool,
-    /// Core turns of the last request the model saw, so a new harness conversation can carry them.
-    last_history: Mutex<Arc<Vec<Value>>>,
-    /// History carried from an earlier harness conversation; leads every request until the next
-    /// reset. In memory only: shortcut, a daemon restart between a switch and its first turn loses it.
-    carried: Mutex<Vec<Value>>,
-    /// The last miss reported, so an unchanged miss is not published on every request.
-    last_fold_miss: Mutex<Option<String>>,
+    /// Written by the streaming usage capture, read by the nudge: outside the lock so neither waits.
+    last_input_tokens: AtomicU64,
 }
 
 impl SessionRuntime {
@@ -220,51 +202,22 @@ impl SessionRuntime {
         spill_dir: std::path::PathBuf,
         splices_file: std::path::PathBuf,
     ) -> Result<Self, ProxyError> {
-        let nudge_file = splices_file.with_file_name("nudge.json");
-        let ctx_file = splices_file.with_file_name("ctx.jsonl");
         let catalog = std::fs::read_to_string(splices_file.with_file_name("skill-catalog.md"))
             .unwrap_or_default();
-        let ctx = CtxStore::open(&spill_dir, ctx_file);
         Ok(Self {
             pins,
-            nudge: Mutex::new(nudge::load(&nudge_file)),
-            nudge_file,
             catalog,
             subagent_role: None,
             goldfish: None,
-            splices: Mutex::new(SpliceStore::open(splices_file)),
-            ctx: Mutex::new(ctx),
-            compressor: Mutex::new(Box::new(
-                NativeCompressor::new(spill_dir).map_err(ProxyError::Compression)?,
-            )),
-            last_input_tokens: AtomicU64::new(0),
+            history: Mutex::new(History::open(&spill_dir, &splices_file)?),
             emergency_truncated: AtomicBool::new(false),
-            last_history: Mutex::new(Arc::new(Vec::new())),
-            carried: Mutex::new(Vec::new()),
-            last_fold_miss: Mutex::new(None),
+            last_input_tokens: AtomicU64::new(0),
         })
     }
 
-    /// A compress or a conversation restart clears the tier flags (ticket 20) and ends the
-    /// sticky emergency truncation. The first-nudge gate stays shut, so the next fold waits
-    /// for the growth step instead of firing on the step after the fold.
-    fn close_nudge_gate(&self) -> Result<(), ProxyError> {
-        self.emergency_truncated.store(false, Ordering::Relaxed);
-        let mut gate = lock(&self.nudge)?;
-        gate.reset_after_compress();
-        nudge::save(&self.nudge_file, &gate)?;
-        Ok(())
-    }
-
-    /// Stores the gate a request observed. Called only once upstream has accepted the
-    /// request, so a failed or cancelled one leaves the gate open for the retry.
-    fn commit_nudge(&self, observed: NudgeState) -> Result<(), ProxyError> {
-        let mut gate = lock(&self.nudge)?;
-        if *gate != observed {
-            nudge::save(&self.nudge_file, &observed)?;
-            *gate = observed;
-        }
-        Ok(())
+    /// The only poison mapping for the history guard.
+    fn history(&self) -> Result<MutexGuard<'_, History>, ProxyError> {
+        self.history.lock().map_err(|_| ProxyError::Lock)
     }
 }
 
@@ -319,17 +272,9 @@ impl ProxyState {
     /// compressed blocks stored for the old one no longer fit its history.
     pub async fn reset_history(&self, session_id: &str) -> Result<(), ProxyError> {
         let runtime = self.runtime(session_id).await?;
-        let spill = self.inner.data_root.session_spill_dir(session_id);
-        let mut compressor = lock(&runtime.compressor)?;
-        NativeCompressor::archive_blocks(&spill)?;
-        *compressor = Box::new(NativeCompressor::new(spill).map_err(ProxyError::Compression)?);
-        let last = std::mem::take(&mut *lock(&runtime.last_history)?);
-        if !last.is_empty() {
-            *lock(&runtime.carried)? = carry::sanitize(Arc::unwrap_or_clone(last));
-        }
-        lock(&runtime.splices)?.reset()?;
-        runtime.close_nudge_gate()?;
-        Ok(())
+        runtime.emergency_truncated.store(false, Ordering::Relaxed);
+        let mut history = runtime.history()?;
+        history.reset()
     }
 
     async fn runtime(&self, session_id: &str) -> Result<Arc<SessionRuntime>, ProxyError> {
@@ -415,10 +360,6 @@ impl ProxyState {
             .get(session_id)
             .cloned())
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>, ProxyError> {
-    mutex.lock().map_err(|_| ProxyError::Lock)
 }
 
 pub fn router(state: ProxyState) -> Router {
@@ -584,12 +525,28 @@ async fn handle_generation(
     let injected = inject_steer(&runtime, wire, &mut request, &queue).await;
     let window = context_window(state, session_id).await;
     let settings = state.inner.settings.read().await.clone();
-    let outcome = prepare_request(&runtime, wire, &mut request, window, &settings)?;
+    let step = Prepare {
+        wire,
+        settings: &settings,
+        window,
+        pins: &runtime.pins,
+        catalog: &runtime.catalog,
+        role: runtime.subagent_role.as_deref(),
+        goldfish: runtime.goldfish.as_ref(),
+        last_input_tokens: runtime.last_input_tokens.load(Ordering::Relaxed),
+    };
+    let outcome = runtime.history()?.prepare(step, &mut request)?;
+    if let Some(emergency) = outcome.emergency {
+        runtime
+            .emergency_truncated
+            .store(emergency, Ordering::Relaxed);
+    }
     let observed_gate = outcome.gate.clone();
     publish_prepare_events(&state.inner.events, session_id, outcome);
     dump_request(session_id, "out", &request);
     let url = upstream_url(base, path, query);
     let sent = outgoing_body(&runtime, wire, &request);
+    dump_request(session_id, "wire", &sent);
     let call_started = std::time::Instant::now();
     let response = match send_stream(
         &state.inner.client,
@@ -616,7 +573,7 @@ async fn handle_generation(
     )
     .await;
     if let Some(gate) = observed_gate.filter(|_| status.is_success()) {
-        runtime.commit_nudge(gate)?;
+        runtime.history()?.commit_gate(gate)?;
     }
     let content_type = header_value(response.headers(), header::CONTENT_TYPE.as_str());
     if !status.is_success() {
@@ -800,178 +757,123 @@ fn response_content(wire: WireKind, bytes: &Bytes) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-struct PrepareOutcome {
-    nudge: Option<NudgeReport>,
-    /// The nudge gate as this request left it; `handle_generation` commits it on success.
-    gate: Option<NudgeState>,
-    preflight: Option<String>,
-    /// Why no stored fold matched, when one was expected: the session log's only trace.
-    unmatched: Option<String>,
+/// One scripted step of a golden corpus case. Test-only: production reaches these paths through
+/// the request handler, and the corpus in `tests/golden_prepare.rs` pins what each one sends.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub enum PrepareStep {
+    /// One harness request: the body it sent, prepared exactly as `History::prepare` does, with the
+    /// nudge gate committed as a successful upstream would.
+    Request(Value),
+    /// The harness conversation started over, as a harness switch does.
+    Reset,
+    /// A model `compress` round: the fold runs and its pair is stored, as `buffered_generation`
+    /// does after `run_proxy_tool`.
+    Fold {
+        start: usize,
+        end: usize,
+        summary: String,
+    },
 }
 
-fn prepare_request(
-    runtime: &SessionRuntime,
+/// A corpus case's pinned outputs: the prepared request and the three files it left behind.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct PreparedCorpus {
+    pub request: Value,
+    pub splices: Vec<u8>,
+    pub ctx: Vec<u8>,
+    pub nudge: Vec<u8>,
+}
+
+/// Drives one golden corpus case through production's own preparation.
+#[doc(hidden)]
+pub async fn prepare_for_test(
+    state: &ProxyState,
+    session_id: &str,
     wire: WireKind,
-    request: &mut Value,
     window: usize,
     settings: &Settings,
-) -> Result<PrepareOutcome, ProxyError> {
-    let request = request_body_mut(request);
-
-    if let Some(goldfish) = &runtime.goldfish {
-        // A goldfish gets its persona and an exact tool allowlist, never the Session prompts and
-        // never the context tools: compression is off for it. Only the overflow fold stays.
-        let persona = api::personas::resolve_persona(
-            goldfish.global_skills.as_deref(),
-            &goldfish.project_root,
-            &goldfish.id,
-        )
-        .ok_or_else(|| ProxyError::Persona(goldfish.id.clone()))?;
-        crate::wire::isolate_goldfish(wire, request, &runtime.pins, &persona);
-    } else {
-        match runtime.subagent_role.as_deref() {
-            Some(role) if emberloop_core::steer::is_reviewer_role(role) => {
-                // Reviewers keep write (non-source reports/notes if needed) and drop edit.
-                crate::wire::remove_edit_tool(request);
+    steps: &[PrepareStep],
+) -> Result<PreparedCorpus, ProxyError> {
+    let runtime = state.runtime(session_id).await?;
+    let mut request = Value::Null;
+    let mut compress_guard = CompressGuard::default();
+    for step in steps {
+        match step {
+            PrepareStep::Request(body) => {
+                let mut body = body.clone();
+                let step = Prepare {
+                    wire,
+                    settings,
+                    window,
+                    pins: &runtime.pins,
+                    catalog: &runtime.catalog,
+                    role: runtime.subagent_role.as_deref(),
+                    goldfish: runtime.goldfish.as_ref(),
+                    last_input_tokens: runtime.last_input_tokens.load(Ordering::Relaxed),
+                };
+                let outcome = runtime.history()?.prepare(step, &mut body)?;
+                if let Some(emergency) = outcome.emergency {
+                    runtime
+                        .emergency_truncated
+                        .store(emergency, Ordering::Relaxed);
+                }
+                if let Some(gate) = outcome.gate {
+                    runtime.history()?.commit_gate(gate)?;
+                }
+                request = body;
             }
-            Some("scout") => {
-                crate::wire::remove_edit_tool(request);
-                crate::wire::remove_write_tool(request);
+            PrepareStep::Reset => state.reset_history(session_id).await?,
+            PrepareStep::Fold {
+                start,
+                end,
+                summary,
+            } => {
+                let call = ProxyCall {
+                    name: "compress".to_string(),
+                    id: "call_fold".to_string(),
+                    part: Value::Null,
+                    args: json!({"start": start, "end": end, "summary": summary, "topic": "corpus"}),
+                };
+                let (turns, after) = run_proxy_tool(
+                    state,
+                    session_id,
+                    &runtime,
+                    wire,
+                    &mut request,
+                    call,
+                    &[],
+                    settings,
+                    window,
+                    &mut compress_guard,
+                )?;
+                store_proxy_splice(&runtime, &turns, after)?;
             }
-            _ => {}
         }
-        if settings.proxy_compression && settings.inject_tool {
-            inject_tools_for_wire(wire, request, &runtime.pins);
-        }
-        inject_prompts_for_wire(wire, request, &runtime.pins, &runtime.catalog);
     }
-    let Some(mut contents) = extract_core_contents(wire, request) else {
-        return Ok(PrepareOutcome {
-            nudge: None,
-            gate: None,
-            preflight: None,
-            unmatched: None,
-        });
-    };
-    let carried = lock(&runtime.carried)?.clone();
-    if !carried.is_empty() {
-        contents = carry::join(carried, contents);
-    }
-    // Arrival replacement runs first when enabled: a fold stores the `ctx` handle, so a later request must
-    // carry the handle again before the fold's stored turns can be matched.
-    if settings.ctx_spill_enabled {
-        lock(&runtime.ctx)?.apply(&mut contents);
-    }
-    // A fold was chosen over the history as the model saw it, steers and proxy pairs included, so
-    // its stored turns include them. The harness resends its own history without them: the block
-    // is looked for ignoring the turns the splice store would put back.
-    let spliced = lock(&runtime.splices)?.turns();
-    let _ = lock(&runtime.compressor)?.apply_skipping(&mut contents, &spliced);
-    let unmatched = lock(&runtime.compressor)?.fold_report(&contents, &spliced);
-    // The same miss on every request is noise: report it once until the text changes.
-    let unmatched = {
-        let mut last = lock(&runtime.last_fold_miss)?;
-        if *last == unmatched {
-            None
-        } else {
-            *last = unmatched.clone();
-            unmatched
-        }
-    };
-    let folded_call_ids = lock(&runtime.compressor)?.folded_call_ids();
-    lock(&runtime.splices)?.apply_skipping(&mut contents, &folded_call_ids)?;
-    if wire == WireKind::Google {
-        crate::splice::sign_unsigned_calls(&mut contents);
-    }
-    strip_forged_markers(&mut contents);
-    // A goldfish reads one request and answers once: folding its history would rewrite the context
-    // its reviewer persona was built for, and an over-window request should fail upstream instead.
-    let preflight = if settings.proxy_compression && runtime.goldfish.is_none() {
-        preflight_fold(runtime, &mut contents, window, settings)?
-    } else {
-        None
-    };
-    if preflight.is_some() {
-        runtime.emergency_truncated.store(false, Ordering::Relaxed);
-    }
-    // The stored history is shared with the outgoing turns, which copy only when a nudge rides on
-    // them. The nudge goes last, on the final contents, so its turn numbers match what compress sees.
-    let history = Arc::new(contents);
-    *lock(&runtime.last_history)? = Arc::clone(&history);
-    let mut outgoing = Cow::Borrowed(history.as_slice());
-    let (nudge, gate) =
-        if settings.proxy_compression && settings.inject_nudge && runtime.goldfish.is_none() {
-            inject_nudge(runtime, &mut outgoing, window, settings)?
-        } else {
-            (None, None)
-        };
-    if nudge
-        .as_ref()
-        .is_some_and(|report| report.kind == NudgeKind::Emergency.name())
-    {
-        runtime.emergency_truncated.store(true, Ordering::Relaxed);
-    }
-    write_core_contents(wire, request, &outgoing);
-    Ok(PrepareOutcome {
-        nudge,
-        gate,
-        preflight,
-        unmatched,
+    let splices = state.inner.data_root.session_splices_file(session_id);
+    Ok(PreparedCorpus {
+        request,
+        splices: corpus_file(&splices),
+        ctx: corpus_file(&splices.with_file_name("ctx.jsonl")),
+        nudge: corpus_file(&splices.with_file_name("nudge.json")),
     })
 }
 
-fn compress_policy(settings: &Settings) -> CompressPolicy {
+/// A corpus file, empty when the code under test never wrote it.
+fn corpus_file(path: &std::path::Path) -> Vec<u8> {
+    std::fs::read(path).unwrap_or_default()
+}
+
+pub(crate) fn compress_policy(settings: &Settings) -> CompressPolicy {
     CompressPolicy {
         preserve_recent_messages: settings.preserve_recent_messages as usize,
         protected_tools: settings.protected_tools.clone(),
     }
 }
 
-/// The reference's preflight backstop: input alone over the window is folded before
-/// forwarding. The model still chose nothing here; the proxy writes the summary and the
-/// originals stay in the spill dir for `decompress`.
-fn preflight_fold(
-    runtime: &SessionRuntime,
-    contents: &mut Vec<Value>,
-    window: usize,
-    settings: &Settings,
-) -> Result<Option<String>, ProxyError> {
-    if window == 0 {
-        return Ok(None);
-    }
-    let policy = compress_policy(settings);
-    let mut folded = None;
-    for _ in 0..4 {
-        if turns_tokens(contents) <= u64::try_from(window).unwrap_or(u64::MAX) {
-            break;
-        }
-        let end = compressible_end(contents, policy.preserve_recent_messages);
-        let Some(run) = foldable_runs(contents, end)
-            .into_iter()
-            .find(|run| run.len() > 1)
-        else {
-            break;
-        };
-        let call = CompressCall {
-            start: run.start,
-            end: run.end,
-            summary: format!(
-                "Preflight fold: the request exceeded the context window, so the proxy folded turns {}–{} automatically. The originals are in the session spill dir and `decompress` restores them.",
-                run.start,
-                run.end - 1
-            ),
-            topic: Some("preflight".to_string()),
-        };
-        let mut compressor = lock(&runtime.compressor)?;
-        match compressor.compress_batch(contents, vec![call], &policy) {
-            Ok(text) => folded = Some(text),
-            Err(_) => break,
-        }
-    }
-    Ok(folded)
-}
-
-fn strip_forged_markers(contents: &mut [Value]) {
+pub(crate) fn strip_forged_markers(contents: &mut [Value]) {
     for turn in contents.iter_mut() {
         let role = turn.get("role").and_then(Value::as_str).unwrap_or_default();
         if role != "model" && role != "assistant" {
@@ -1039,91 +941,11 @@ fn outgoing_body<'a>(
     wire: WireKind,
     request: &'a Value,
 ) -> Cow<'a, Value> {
-    if !runtime.emergency_truncated.load(Ordering::Relaxed) {
-        return Cow::Borrowed(request);
-    }
-    let mut body = request.clone();
-    if let Some(mut contents) = extract_core_contents(wire, request_body_mut(&mut body)) {
-        truncate_emergency(&mut contents);
-        write_core_contents(wire, request_body_mut(&mut body), &contents);
-    }
-    Cow::Owned(body)
-}
-
-fn truncate_emergency(contents: &mut [Value]) {
-    for turn in contents.iter_mut() {
-        let is_summary = turn
-            .get("parts")
-            .and_then(Value::as_array)
-            .is_some_and(|parts| {
-                parts.iter().any(|part| {
-                    part.get("text")
-                        .and_then(Value::as_str)
-                        .is_some_and(|text| text.starts_with(marker::TOOL_OK))
-                })
-            });
-        if is_summary {
-            continue;
-        }
-        let mut truncated_raw = None;
-        let Some(parts) = turn.get_mut("parts").and_then(Value::as_array_mut) else {
-            continue;
-        };
-        for part in parts {
-            let Some(response) = part.get("functionResponse") else {
-                continue;
-            };
-            let Some(result) = response
-                .get("response")
-                .and_then(|response| response.get("result"))
-                .and_then(Value::as_str)
-            else {
-                continue;
-            };
-            if result.len() <= 4_000 {
-                continue;
-            }
-            let head: String = result.chars().take(2_000).collect();
-            let tail: String = result
-                .chars()
-                .rev()
-                .take(1_000)
-                .collect::<String>()
-                .chars()
-                .rev()
-                .collect();
-            let truncated = format!(
-                "{head}\n\n[... emergency truncation: {} chars omitted from the visible tool output; the stored history and spill copy are unchanged ...]\n\n{tail}",
-                result.len() - head.len() - tail.len()
-            );
-            let id = response
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            if let Some(slot) = part
-                .get_mut("functionResponse")
-                .and_then(|response| response.get_mut("response"))
-                .and_then(|response| response.get_mut("result"))
-            {
-                *slot = json!(&truncated);
-            }
-            truncated_raw = Some((id, truncated));
-        }
-        if let Some((id, text)) = truncated_raw {
-            if let Some(raw) = turn.get_mut(turnkeys::RAW) {
-                crate::wire::set_raw_result_text(raw, &id, &text);
-            }
-        }
-    }
-}
-
-#[derive(Debug)]
-pub struct NudgeReport {
-    pub kind: &'static str,
-    pub tokens: u64,
-    pub since_last: u64,
-    pub text: String,
+    crate::history::outgoing_body(
+        runtime.emergency_truncated.load(Ordering::Relaxed),
+        wire,
+        request,
+    )
 }
 
 async fn context_window(state: &ProxyState, session_id: &str) -> usize {
@@ -1133,20 +955,20 @@ async fn context_window(state: &ProxyState, session_id: &str) -> usize {
     }
 }
 
-fn kilo(tokens: u64) -> String {
+pub(crate) fn kilo(tokens: u64) -> String {
     format!("{:.1}K", tokens as f64 / 1000.0)
 }
 
-struct CompressibleView {
-    tokens: u64,
-    breakdown: String,
-    ranges: String,
+pub(crate) struct CompressibleView {
+    pub(crate) tokens: u64,
+    pub(crate) breakdown: String,
+    pub(crate) ranges: String,
 }
 
 /// The exclusive end of the compressible range `1..end`, shared by the nudge and the preflight
 /// backstop. A range never includes the latest user message (`compress` refuses it), and never
 /// the preserved tail. Ranges start at turn 1, so a latest message at turn 0 cuts nothing.
-fn compressible_end(turns: &[Value], preserve_recent_messages: usize) -> usize {
+pub(crate) fn compressible_end(turns: &[Value], preserve_recent_messages: usize) -> usize {
     let latest = latest_user_turn(turns)
         .filter(|&latest| latest > 0)
         .unwrap_or(usize::MAX);
@@ -1158,7 +980,10 @@ fn compressible_end(turns: &[Value], preserve_recent_messages: usize) -> usize {
 
 /// The compressible view: only the foldable runs inside `1..end` count, so protected turns
 /// (system reminders) add neither tokens nor a range to the nudge.
-fn compressible_view(turns: &[Value], preserve_recent_messages: usize) -> CompressibleView {
+pub(crate) fn compressible_view(
+    turns: &[Value],
+    preserve_recent_messages: usize,
+) -> CompressibleView {
     let end = compressible_end(turns, preserve_recent_messages);
     let runs = foldable_runs(turns, end);
     let tokens: u64 = runs
@@ -1192,90 +1017,6 @@ fn compressible_view(turns: &[Value], preserve_recent_messages: usize) -> Compre
     }
 }
 
-/// Decides on the first or next nudge and, when one fires, puts it into the outgoing contents
-/// right after the newest tool result. It is transient: no splice stores it, so a later request
-/// carries it only when the gate fires again. Runs on the final contents, after the compressor
-/// and the splices, so its turn numbers are the ones `compress` will use. A turn without a tool
-/// result gets no nudge. The gate is decided on a copy and returned for the caller to commit once
-/// upstream accepts the request.
-fn inject_nudge(
-    runtime: &SessionRuntime,
-    contents: &mut Cow<'_, [Value]>,
-    window: usize,
-    settings: &Settings,
-) -> Result<(Option<NudgeReport>, Option<NudgeState>), ProxyError> {
-    let Some(result_index) = last_tool_result_index(contents) else {
-        return Ok((None, None));
-    };
-    let preserve = settings.preserve_recent_messages as usize;
-    let view = compressible_view(contents, preserve);
-    let tokens = match runtime.last_input_tokens.load(Ordering::Relaxed) {
-        0 => turns_tokens(contents),
-        used => used,
-    };
-    let active_blocks = lock(&runtime.compressor)?.status().active_blocks as u64;
-    let config = NudgeConfig {
-        max_context_limit_pct: u64::from(settings.max_context_limit),
-        emergency_threshold_pct: u64::from(settings.emergency_threshold_percent),
-        min_pressure_benefit_tokens: u64::from(settings.min_pressure_benefit_tokens),
-        tier2_trigger: u64::from(settings.tier2_trigger),
-        tier3_trigger: u64::from(settings.tier3_trigger),
-        estimate: runtime.last_input_tokens.load(Ordering::Relaxed) == 0,
-    };
-    let mut gate = lock(&runtime.nudge)?.clone();
-    let fired = gate.observe_with(
-        tokens,
-        u64::try_from(window).unwrap_or(0),
-        view.tokens,
-        active_blocks,
-        &config,
-    );
-    let Some(fired) = fired else {
-        return Ok((None, Some(gate)));
-    };
-    let id = match fired.kind {
-        NudgeKind::First => NUDGE_FIRST,
-        NudgeKind::Pressure => NUDGE_PRESSURE,
-        NudgeKind::Emergency => NUDGE_EMERGENCY,
-        NudgeKind::Tier2 => NUDGE_TIER2,
-        NudgeKind::Tier3 => NUDGE_TIER3,
-    };
-    let vars = PromptVars {
-        context_breakdown: view.breakdown,
-        since_last_nudge: format!("+{} since last nudge", kilo(fired.since_last)),
-        compressible_ranges: view.ranges,
-        ..PromptVars::default()
-    };
-    let raw = runtime.pins.text(id).unwrap_or_default();
-    let text = render_text(id, raw, &vars)?;
-    // The nudge turn is proxy-only: a fold must not store it, and no wire may see it.
-    contents
-        .to_mut()
-        .insert(result_index + 1, turnkeys::nudge_turn(&text));
-    let report = NudgeReport {
-        kind: fired.kind.name(),
-        tokens,
-        since_last: fired.since_last,
-        text,
-    };
-    Ok((Some(report), Some(gate)))
-}
-
-/// Index of the newest turn that carries a tool result: the anchor a nudge rides after.
-fn last_tool_result_index(contents: &[Value]) -> Option<usize> {
-    contents.iter().rposition(|turn| {
-        turn.get("parts")
-            .and_then(Value::as_array)
-            .is_some_and(|parts| {
-                parts
-                    .iter()
-                    .any(|part| part.get("functionResponse").is_some())
-            })
-    })
-}
-
-/// Route 1: put every pending steer into the user turn that carries the tool
-/// results, and remember the exact part so later requests replay it unchanged.
 async fn inject_steer(
     runtime: &SessionRuntime,
     wire: WireKind,
@@ -1308,16 +1049,12 @@ async fn inject_steer(
     if !text.is_empty() {
         parts.insert(0, json!({ "text": text }));
     }
-    let splice = Splice {
-        id: format!("steer-{}", ids.join("-")),
-        tool_result_id: turn_id,
-        marker: String::new(),
-        turns: vec![json!({ "role": "user", "parts": parts })],
-        append_parts: Vec::new(),
-        after_turn: None,
-    };
-    if let Ok(mut splices) = lock(&runtime.splices) {
-        let _ = splices.insert(splice);
+    if let Ok(mut history) = runtime.history() {
+        history.record_steer(
+            &turn_id,
+            ids.join("-"),
+            json!({ "role": "user", "parts": parts }),
+        );
     }
     entries
 }
@@ -1415,7 +1152,7 @@ fn proxy_call_in(payload: &Value) -> Option<ProxyCall> {
 fn proxy_call_from_part(part: &Value) -> Option<ProxyCall> {
     let call = part.get("functionCall")?;
     let name = call.get("name").and_then(Value::as_str).unwrap_or_default();
-    if !PROXY_TOOLS.contains(&name) {
+    if !emberloop_core::toolset::is_proxy(name) {
         return None;
     }
     Some(ProxyCall {
@@ -1461,7 +1198,7 @@ fn run_proxy_tool(
     let request = request_body_mut(request);
     let mut contents = extract_core_contents(wire, request).ok_or(ProxyError::NoContents)?;
     // Read before the tool runs: a `compress` in this call rewrites the contents it would be read from.
-    let after = splice_anchor(&contents);
+    let after = History::anchor(&contents);
     let text = execute_by_name(
         state,
         session_id,
@@ -1481,16 +1218,6 @@ fn run_proxy_tool(
     contents.extend(turns.clone());
     write_core_contents(wire, request, &contents);
     Ok((turns, after))
-}
-
-/// The turn a proxy pair follows: the newest turn of the request that the harness resends. The
-/// transient nudge is skipped, because no later request carries it.
-fn splice_anchor(contents: &[Value]) -> Option<String> {
-    contents
-        .iter()
-        .rev()
-        .find(|turn| !turnkeys::is_transient(turn))
-        .and_then(turn_key)
 }
 
 #[derive(Default)]
@@ -1565,7 +1292,7 @@ fn publish_compression_event(
     call: &ProxyCall,
     result_text: &str,
 ) {
-    let status = lock(&runtime.compressor).ok().map(|c| c.status());
+    let status = runtime.history().ok().map(|history| history.status());
     events.publish(SessionEvent::new(
         session_id,
         0,
@@ -1627,26 +1354,16 @@ fn store_proxy_splice(
     runtime: &SessionRuntime,
     turns: &[Value],
     after: Option<String>,
-) -> Result<String, ProxyError> {
-    let marker = first_part_id(turns, "functionCall")
-        .map(|id| turnkeys::splice_marker(&id))
-        .unwrap_or_else(|| turnkeys::splice_marker("unknown"));
-    let anchor = first_part_id(turns, "functionResponse").unwrap_or_default();
-    let splice = Splice::new(&anchor, turns.to_vec())
-        .with_marker(marker)
-        .with_after_turn(after);
-    lock(&runtime.splices)?.insert(splice)?;
-    Ok(anchor)
-}
-
-/// The id of the first part of `kind` (a call or a result) across the turns.
-fn first_part_id(turns: &[Value], kind: &str) -> Option<String> {
-    turns
+) -> Result<(), ProxyError> {
+    let anchor = turns
         .iter()
         .filter_map(|turn| turn.get("parts")?.as_array())
         .flatten()
-        .find_map(|part| part.get(kind)?.get("id")?.as_str())
-        .map(str::to_string)
+        .find_map(|part| part.get("functionResponse")?.get("id")?.as_str())
+        .unwrap_or_default();
+    runtime
+        .history()?
+        .record_pair(anchor, turns.to_vec(), after)
 }
 
 fn execute_tool(
@@ -1661,33 +1378,37 @@ fn execute_tool(
             let calls = parse_compress_calls(&call.args)?;
             refuse_block_folds(contents, &calls)?;
             refuse_cache_costly_folds(contents, &calls)?;
-            let mut compressor = lock(&runtime.compressor).map_err(|error| error.to_string())?;
-            let folded = compressor.compress_batch(contents, calls, &compress_policy(settings))?;
+            let folded = runtime.history().map_err(|error| error.to_string())?.fold(
+                contents,
+                calls,
+                &compress_policy(settings),
+            )?;
             // The next nudge must judge the folded history, not the usage from before the fold.
             runtime
                 .last_input_tokens
                 .store(0, std::sync::atomic::Ordering::Relaxed);
-            runtime
-                .close_nudge_gate()
-                .map_err(|error| error.to_string())?;
+            runtime.emergency_truncated.store(false, Ordering::Relaxed);
             Ok(folded)
         }
         "decompress" => {
             let call = parse_decompress_call(&call.args)?;
-            lock(&runtime.compressor)
+            runtime
+                .history()
                 .map_err(|error| error.to_string())?
                 .decompress(contents, call)
         }
         "search_context" => {
             let query = string_arg(&call.args, "query")?;
             let limit = call.args.get("limit").and_then(Value::as_u64).unwrap_or(5) as usize;
-            let report = lock(&runtime.compressor)
+            let report = runtime
+                .history()
                 .map_err(|error| error.to_string())?
-                .search_context(&query, limit)?;
+                .search(&query, limit)?;
             Ok(report.render())
         }
         "acp_status" => {
-            let status = lock(&runtime.compressor)
+            let status = runtime
+                .history()
                 .map_err(|error| error.to_string())?
                 .status();
             let template = runtime.pins.text(ACP_STATUS_REPORT).unwrap_or_default();
@@ -1871,14 +1592,15 @@ fn number_arg(args: &Value, key: &str) -> Result<usize, String> {
 /// The shared upstream client. A keepalive plus a short idle timeout keeps a pooled connection
 /// through a provider's quiet gap without pinning a dead one.
 fn upstream_client() -> reqwest::Client {
-    reqwest::Client::builder()
+    let builder = reqwest::Client::builder()
         .tcp_keepalive(Some(Duration::from_secs(10)))
-        .pool_idle_timeout(Some(Duration::from_secs(20)))
-        .build()
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, "upstream client keepalives rejected; using defaults");
-            reqwest::Client::new()
-        })
+        .pool_idle_timeout(Some(Duration::from_secs(20)));
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "fuchsia"))]
+    let builder = builder.tcp_user_timeout(Some(UPSTREAM_TCP_USER_TIMEOUT));
+    builder.build().unwrap_or_else(|error| {
+        tracing::warn!(%error, "upstream client keepalives rejected; using defaults");
+        reqwest::Client::new()
+    })
 }
 
 /// The wait between two sends of a retried request: product behaviour, zero in tests.
@@ -1932,15 +1654,21 @@ async fn send_generation(
     body: &Value,
     config: &ProxyConfig,
 ) -> Result<(StatusCode, Option<String>, Bytes), ProxyError> {
+    let started = std::time::Instant::now();
     let mut attempt = 0;
     loop {
         match send_generation_once(client, url, headers, body, config).await {
             Err(error) if is_interrupted(&error) && attempt < SEND_RETRIES => {
                 // The body broke before it ended, so nothing reached the harness yet.
+                warn_upstream_drop(url, &error, started.elapsed(), true);
                 backoff(config.retry_backoff * 2u32.pow(attempt)).await;
                 attempt += 1;
             }
-            result => return result,
+            Err(error) => {
+                warn_upstream_drop(url, &error, started.elapsed(), false);
+                return Err(error);
+            }
+            Ok(response) => return Ok(response),
         }
     }
 }
@@ -1971,18 +1699,22 @@ async fn read_body_with_replay(
     sent: &Value,
     mut response: reqwest::Response,
 ) -> Result<Bytes, ProxyError> {
+    let started = std::time::Instant::now();
     let mut attempt = 0;
     loop {
         match response.bytes().await {
             Ok(bytes) => return Ok(bytes),
             Err(error) if is_truncated(&error) && attempt < SEND_RETRIES => {
+                warn_upstream_drop(url, &ProxyError::Upstream(error), started.elapsed(), true);
                 backoff(config.retry_backoff * 2u32.pow(attempt)).await;
                 attempt += 1;
                 response = send_stream(client, url, headers, sent, config).await?;
             }
-            // shortcut: a replay answered with a non-success status is passed on as body text,
-            // upgrade if a provider starts flapping statuses between attempts.
-            Err(error) => return Err(ProxyError::Upstream(error)),
+            Err(error) => {
+                let error = ProxyError::Upstream(error);
+                warn_upstream_drop(url, &error, started.elapsed(), false);
+                return Err(error);
+            }
         }
     }
 }
@@ -2178,6 +1910,10 @@ struct SseState {
     window: usize,
     compress_guard: CompressGuard,
     call_started: std::time::Instant,
+    /// When the newest chunk of the current round arrived: a drop's log needs the silent gap.
+    last_chunk: std::time::Instant,
+    /// Bytes forwarded to the harness so far, so a drop's log says how much it already saw.
+    forwarded: usize,
 }
 
 #[derive(Debug, Default)]
@@ -2239,6 +1975,8 @@ impl SseState {
             window,
             compress_guard: CompressGuard::default(),
             call_started,
+            last_chunk: call_started,
+            forwarded: 0,
         }
     }
 
@@ -2285,6 +2023,7 @@ impl SseState {
     async fn reopen_stream(&mut self) -> Result<(), ProxyError> {
         let sent = outgoing_body(&self.runtime, self.wire, &self.request);
         self.call_started = std::time::Instant::now();
+        self.last_chunk = self.call_started;
         let response = send_stream(
             &self.proxy.inner.client,
             &self.url,
@@ -2336,17 +2075,46 @@ impl SseState {
     /// Hides a dropped connection when nothing of the round reached the harness yet: returns the
     /// error only when the stream must end instead.
     async fn retry_after_drop(&mut self, error: ProxyError) -> Option<ProxyError> {
-        if !is_interrupted(&error)
-            || self.round_emitted
-            || !self.completed.is_empty()
-            || self.stream_retries >= SEND_RETRIES
-        {
+        let replay = is_interrupted(&error)
+            && !self.round_emitted
+            && self.completed.is_empty()
+            && self.stream_retries < SEND_RETRIES;
+        self.log_drop(&error, replay);
+        if !replay {
             return Some(error);
         }
         let wait = self.proxy.inner.config.retry_backoff * 2u32.pow(self.stream_retries);
         self.stream_retries += 1;
         backoff(wait).await;
         self.retry_round().await.err()
+    }
+
+    /// reqwest's own text for a dropped body is "error decoding response body", which names no
+    /// cause: the log carries the chain, the host, how long the round ran and stayed silent, how
+    /// much the harness already saw and whether the proxy replays instead of ending the stream.
+    fn log_drop(&self, error: &ProxyError, replay: bool) {
+        let kind = if chain_has_timeout(error) {
+            "timeout"
+        } else {
+            "upstream"
+        };
+        let elapsed_ms = self.call_started.elapsed().as_millis() as u64;
+        let silent_ms = self.last_chunk.elapsed().as_millis() as u64;
+        tracing::warn!(
+            session_id = %self.session_id,
+            host = %upstream_host(&self.url),
+            wire = ?self.wire,
+            kind,
+            round = self.rounds,
+            elapsed_ms,
+            silent_ms,
+            forwarded = self.forwarded,
+            emitted = self.round_emitted,
+            retries = self.stream_retries,
+            replay,
+            chain = %error_chain(error),
+            "upstream stream dropped"
+        );
     }
 
     fn finish_round(&mut self) -> Result<(), ProxyError> {
@@ -2364,8 +2132,7 @@ impl SseState {
         let turns = proxy_turns(self.wire, &self.anthropic.content(), &calls, &marker);
 
         if let Some(anchor) = self.harness_call_id.clone() {
-            let splice = Splice::new(&anchor, turns).with_marker(&marker);
-            lock(&self.runtime.splices)?.insert(splice)?;
+            self.runtime.history()?.record_pair(&anchor, turns, None)?;
             self.done = true;
             return Ok(());
         }
@@ -2377,11 +2144,10 @@ impl SseState {
             .unwrap_or_default();
         let req_body = request_body_mut(&mut self.request);
         let contents = extract_core_contents(self.wire, req_body);
-        let after = contents.as_deref().and_then(splice_anchor);
-        let splice = Splice::new(&anchor, turns.clone())
-            .with_marker(&marker)
-            .with_after_turn(after);
-        lock(&self.runtime.splices)?.insert(splice)?;
+        let after = contents.as_deref().and_then(History::anchor);
+        self.runtime
+            .history()?
+            .record_pair(&anchor, turns.clone(), after)?;
         if let Some(mut contents) = contents {
             contents.extend(turns);
             write_core_contents(self.wire, req_body, &contents);
@@ -2587,14 +2353,14 @@ impl SseState {
         let proxy = self
             .stream_calls
             .iter()
-            .any(|call| PROXY_TOOLS.contains(&call.name.as_str()));
+            .any(|call| emberloop_core::toolset::is_proxy(&call.name));
         // A nameless fragment is no harness call: there is nothing the harness could run, and a
         // gateway sometimes streams an empty entry beside the real call. Treating it as one handed
         // the whole stream, proxy calls included, to the harness, which answered "Tool not found".
         let harness = self
             .stream_calls
             .iter()
-            .any(|call| !call.name.is_empty() && !PROXY_TOOLS.contains(&call.name.as_str()));
+            .any(|call| !call.name.is_empty() && !emberloop_core::toolset::is_proxy(&call.name));
         if !proxy || harness {
             self.forward.extend(self.stream_events.drain(..));
             self.forward.extend(self.stream_finish.drain(..));
@@ -2896,7 +2662,7 @@ fn function_call_id(part: &Value) -> Option<String> {
         .filter(|call| {
             call.get("name")
                 .and_then(Value::as_str)
-                .is_some_and(|name| !PROXY_TOOLS.contains(&name))
+                .is_some_and(|name| !emberloop_core::toolset::is_proxy(name))
         })
         .and_then(|call| call.get("id"))
         .and_then(Value::as_str)
@@ -2930,6 +2696,7 @@ async fn next_chunk(mut state: SseState) -> Option<(Result<Bytes, std::io::Error
     loop {
         if let Some(bytes) = state.forward.pop_front() {
             state.round_emitted = true;
+            state.forwarded += bytes.len();
             return Some((Ok(bytes), state));
         }
         if state.done {
@@ -2939,6 +2706,7 @@ async fn next_chunk(mut state: SseState) -> Option<(Result<Bytes, std::io::Error
             match result {
                 Ok(Some(bytes)) => {
                     state.round_emitted = true;
+                    state.forwarded += bytes.len();
                     return Some((Ok(bytes), state));
                 }
                 Ok(None) => continue,
@@ -2955,6 +2723,7 @@ async fn next_chunk(mut state: SseState) -> Option<(Result<Bytes, std::io::Error
         match polled {
             Ok(Some(Ok(chunk))) => {
                 state.capture_usage(&chunk).await;
+                state.last_chunk = std::time::Instant::now();
                 state.pending.extend_from_slice(&chunk);
             }
             Ok(Some(Err(error))) => {
@@ -3017,7 +2786,6 @@ async fn next_chunk(mut state: SseState) -> Option<(Result<Bytes, std::io::Error
     }
 }
 
-/// One SSE event with the blank-line delimiter `take_event` removed.
 fn delimited(event: &[u8]) -> Bytes {
     let mut bytes = Vec::with_capacity(event.len() + 2);
     bytes.extend_from_slice(event);
@@ -3089,7 +2857,6 @@ fn is_interrupted(error: &ProxyError) -> bool {
     matches!(error, ProxyError::Upstream(err) if is_truncated(err))
 }
 
-/// The provider closed the connection before the body it promised ended.
 fn is_truncated(error: &reqwest::Error) -> bool {
     error.is_decode() || error.is_body()
 }
@@ -3107,26 +2874,98 @@ fn error_event(error: &ProxyError) -> Bytes {
     Bytes::from(sse_error(&error_text(error)))
 }
 
+/// The whole source chain of an upstream error, outermost first: reqwest's `Display` stops at
+/// "error decoding response body" and never names what the socket or the provider did.
+fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut parts = vec![error.to_string()];
+    let mut source = error.source();
+    while let Some(next) = source {
+        parts.push(next.to_string());
+        source = next.source();
+    }
+    parts.join(": ")
+}
+
+/// Whether the chain names a timeout rather than a dropped connection: the two point at different
+/// limits, so the log tells them apart.
+fn chain_has_timeout(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut current = Some(error);
+    while let Some(error) = current {
+        if error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|error| error.kind() == std::io::ErrorKind::TimedOut)
+        {
+            return true;
+        }
+        current = error.source();
+    }
+    false
+}
+
+/// The upstream origin for a log line: no query and no credentials, so no key can reach the log.
+fn upstream_host(url: &str) -> String {
+    reqwest::Url::parse(url)
+        .map(|url| url.origin().ascii_serialization())
+        .unwrap_or_else(|_| "<unparsable>".into())
+}
+
+/// One warn line per dropped buffered body, which the harness never saw: whether the proxy replays
+/// it or ends the request, the chain names the cause and the host stays free of keys.
+fn warn_upstream_drop(url: &str, error: &ProxyError, elapsed: Duration, replay: bool) {
+    let kind = if chain_has_timeout(error) {
+        "timeout"
+    } else {
+        "upstream"
+    };
+    let elapsed_ms = elapsed.as_millis() as u64;
+    tracing::warn!(
+        host = %upstream_host(url),
+        kind,
+        elapsed_ms,
+        replay,
+        chain = %error_chain(error),
+        "upstream body dropped"
+    );
+}
+
+/// Numbers the rotating dump copies. Each Session counts its own writes, so `<NNN>` in
+/// `<session>.<stage>.<NNN>.json` is that Session's write index even when other Sessions share
+/// the directory.
+fn next_dump_seq(session_id: &str) -> Option<u64> {
+    use std::collections::BTreeMap;
+    use std::sync::{Mutex, OnceLock};
+    static SEQS: OnceLock<Mutex<BTreeMap<String, u64>>> = OnceLock::new();
+    let seqs = SEQS.get_or_init(|| Mutex::new(BTreeMap::new()));
+    let mut seqs = seqs.lock().ok()?;
+    let next = seqs.entry(session_id.to_string()).or_insert(0);
+    let seq = *next;
+    *next += 1;
+    Some(seq)
+}
+
 fn dump_request(session_id: &str, stage: &str, request: &Value) {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SEQ: AtomicU64 = AtomicU64::new(0);
     let Some(dir) = std::env::var_os("EMBERLOOP_PROXY_DUMP") else {
         return;
     };
-    let dir = std::path::PathBuf::from(dir);
-    if std::fs::create_dir_all(&dir).is_err() {
+    dump_request_to(std::path::Path::new(&dir), session_id, stage, request);
+}
+
+fn dump_request_to(dir: &std::path::Path, session_id: &str, stage: &str, request: &Value) {
+    if std::fs::create_dir_all(dir).is_err() {
         return;
     }
     let body = request.to_string();
     let _ = std::fs::write(dir.join(format!("{session_id}.{stage}.json")), &body);
     // A rotating copy per request: a fold that matched once and then stopped needs both bodies.
-    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let Some(seq) = next_dump_seq(session_id) else {
+        return;
+    };
     let _ = std::fs::write(
         dir.join(format!("{session_id}.{stage}.{seq:03}.json")),
         &body,
     );
     if seq % 20 == 19 && stage == "in" {
-        prune_dumps(&dir, session_id, seq);
+        prune_dumps(dir, session_id, seq);
     }
 }
 
@@ -3149,6 +2988,60 @@ fn prune_dumps(dir: &std::path::Path, session_id: &str, seq: u64) {
         if number < cutoff {
             let _ = std::fs::remove_file(entry.path());
         }
+    }
+}
+
+#[cfg(test)]
+mod error_chain_tests {
+    use super::*;
+
+    /// The shape reqwest gives a dropped body: its `Display` names no cause at all.
+    #[derive(Debug)]
+    struct DecodeError(std::io::Error);
+
+    impl std::fmt::Display for DecodeError {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("error decoding response body")
+        }
+    }
+
+    impl std::error::Error for DecodeError {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+
+    fn timed_out() -> DecodeError {
+        DecodeError(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "connection timed out",
+        ))
+    }
+
+    #[test]
+    fn the_chain_names_the_cause_the_display_hides() {
+        assert_eq!(
+            error_chain(&timed_out()),
+            "error decoding response body: connection timed out"
+        );
+    }
+
+    #[test]
+    fn a_timeout_in_the_chain_is_told_apart_from_a_drop() {
+        assert!(chain_has_timeout(&timed_out()));
+        let dropped = DecodeError(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "unexpected EOF during chunk size line",
+        ));
+        assert!(!chain_has_timeout(&dropped));
+    }
+
+    #[test]
+    fn the_logged_host_carries_no_key_and_no_query() {
+        assert_eq!(
+            upstream_host("https://user:secret@api.example.com/v1/messages?key=sk-live"),
+            "https://api.example.com"
+        );
     }
 }
 

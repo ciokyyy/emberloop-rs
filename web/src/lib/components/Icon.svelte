@@ -1,7 +1,6 @@
 <script lang="ts" module>
   type Shape = { d?: string[]; circles?: [number, number, number][]; rects?: [number, number, number, number, number][] };
 
-  // Lucide outlines, inlined: the tool feed needs a dozen glyphs and no icon package.
   const ICONS: Record<string, Shape> = {
     'chevron-right': { d: ['m9 18 6-6-6-6'] },
     'chevron-left': { d: ['m15 18-6-6 6-6'] },

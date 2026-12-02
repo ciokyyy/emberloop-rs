@@ -14,7 +14,6 @@ const row = (seq: number, cached: number, creation: number, fresh: number, hitPe
   fold: false
 });
 
-// Oldest first, as the endpoint returns them: a cold first request, then warm ones.
 const warm = [
   row(1, 0, 1000, 200, 0),
   row(2, 1000, 100, 100, 1000 / 1200 * 100),
@@ -34,7 +33,6 @@ describe('latestHit', () => {
 
 describe('sessionHit', () => {
   it('weighs every request by its prompt tokens rather than averaging percentages', () => {
-    // 2100 cached out of 3600 prompt tokens; an average of the three percentages would differ.
     expect(sessionHit(warm)).toBeCloseTo((2100 / 3600) * 100);
   });
 

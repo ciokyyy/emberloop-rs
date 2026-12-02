@@ -1,9 +1,3 @@
-//! Claude subscription login (spec P2-2). The daemon spawns `claude setup-token` under a pty in
-//! the Account's own `CLAUDE_CONFIG_DIR`, hands the sign-in URL to the panel, and writes the
-//! pasted code back to the CLI. The CLI prints a one-year token that never refreshes; the daemon
-//! stores it in `<home>/oauth-token` and Sessions pass it as `CLAUDE_CODE_OAUTH_TOKEN`. A rotating
-//! refresh token copied into many homes gets revoked by whichever home refreshes second.
-
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -28,7 +22,6 @@ struct Active {
     child: Mutex<Option<Child>>,
 }
 
-/// The `claude setup-token` flow and the home a Session reads its token from.
 pub struct ClaudeLogin {
     bin: PathBuf,
     homes: PathBuf,
@@ -90,9 +83,6 @@ impl ClaudeLogin {
         }
     }
 
-    /// A login still running is adopted, not refused: a reloaded panel, or a second click, can
-    /// finish the sign-in that is already open. A login past its lifetime is dropped and replaced,
-    /// so a CLI left waiting for a code cannot block every later attempt.
     pub async fn start(&self, _label: &str) -> Result<LoginView, LoginError> {
         if let Some(login) = self.active.lock().await.as_ref().map(Arc::clone) {
             let view = login.view.lock().await.clone();
@@ -101,7 +91,6 @@ impl ClaudeLogin {
             }
         }
         std::fs::create_dir_all(self.home()).map_err(LoginError::server)?;
-        // `setup-token` draws a terminal UI and prints nothing without a pty; `script` supplies one.
         let mut child = Command::new("script")
             .args([
                 "-qfc",
@@ -160,7 +149,6 @@ impl ClaudeLogin {
         Ok(())
     }
 
-    /// Writes the code the sign-in page showed; the CLI finishes the exchange.
     pub async fn complete(&self, id: &str, code: &str) -> Result<LoginView, LoginError> {
         let login = self.active.lock().await.as_ref().map(Arc::clone);
         let Some(login) = login else {
@@ -279,7 +267,6 @@ async fn read_output(login: &Active, mut stdout: tokio::process::ChildStdout) ->
         if let Some(found) = find_token(&clean) {
             return Some(found);
         }
-        // A rejected code leaves the CLI at "Press Enter to retry"; end the login so the next click starts a fresh one.
         if let Some(at) = clean.find("OAuth error:") {
             let message = clean[at..].split("Press Enter").next().unwrap_or_default();
             login.view.lock().await.error =
@@ -343,7 +330,6 @@ fn save_token(home: &Path, token: &str) -> std::io::Result<()> {
     std::fs::rename(temp, home.join(TOKEN_FILE))
 }
 
-/// A login past `expires_at` no longer blocks a new one.
 fn expired(view: &LoginView) -> bool {
     view.expires_at.is_some_and(|at| at <= now_ms())
 }

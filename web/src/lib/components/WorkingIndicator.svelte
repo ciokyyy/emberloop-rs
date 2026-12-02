@@ -1,16 +1,11 @@
-<!-- The turn reports itself in its own line above the composer card: activity glyph, the running
-     tool in a few characters, and how long the turn has been going. Ported from the Go app. -->
 <script lang="ts">
   import { shortTool } from '$lib/toolfeed';
 
-  // tool is the name of the running tool, '' when none is known. intent is optional human-readable action text.
   let { status, tool = '', intent = '', class: cls = '' }: { status: string; tool?: string; intent?: string; class?: string } = $props();
 
   const running = $derived(status === 'working');
   const short = $derived(shortTool(tool));
   const label = $derived(intent.trim() || short);
-  // The count starts when the run does and stops with it, so a stale number never sits under an
-  // idle composer.
   let startedAt = $state(0);
   let now = $state(0);
   $effect(() => {
@@ -40,7 +35,7 @@
   <div
     data-testid="working-indicator"
     role="status"
-    class="flex min-w-0 items-center gap-1.5 px-1 text-[12px] text-status-working {cls}"
+    class="flex min-w-0 items-center gap-1.5 px-1 pt-1.5 text-[12px] text-status-working {cls}"
     title={label ? `Working: ${label}` : 'Working'}
   >
     <svg

@@ -6,9 +6,6 @@
   import { slideDown } from '$lib/motion';
   import { cn } from '$lib/utils';
 
-  // The one select. Controlled: `value` in, `onchange` out. The label comes from `value`,
-  // not the menu's own state, so an action item such as "+ Add project" never shows as the value.
-  // `trigger` replaces the trigger's contents when a caller needs more than one line of label.
   let { value = '', options, label, placeholder = '', disabled = false, class: className, onchange, trigger }: {
     value?: string;
     options: { value: string; label: string }[];

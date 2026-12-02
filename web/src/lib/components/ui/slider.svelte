@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Slider } from 'bits-ui';
 
-  // onchange fires once per release, not per drag step, so each drag saves one PUT.
   let {
     value,
     min,
