@@ -21,7 +21,7 @@ use store::{DataRoot, ProjectsStore, SessionsStore};
 use tokio::time::timeout;
 
 use crate::compressor::{
-    foldable_runs, latest_user_turn, CompressCall, CompressPolicy, DecompressCall,
+    compressible_end, foldable_runs, run_label, CompressCall, CompressPolicy, DecompressCall,
 };
 use crate::history::{GoldfishPersona, History, Prepare, PrepareOutcome};
 use crate::marker;
@@ -965,19 +965,6 @@ pub(crate) struct CompressibleView {
     pub(crate) ranges: String,
 }
 
-/// The exclusive end of the compressible range `1..end`, shared by the nudge and the preflight
-/// backstop. A range never includes the latest user message (`compress` refuses it), and never
-/// the preserved tail. Ranges start at turn 1, so a latest message at turn 0 cuts nothing.
-pub(crate) fn compressible_end(turns: &[Value], preserve_recent_messages: usize) -> usize {
-    let latest = latest_user_turn(turns)
-        .filter(|&latest| latest > 0)
-        .unwrap_or(usize::MAX);
-    turns
-        .len()
-        .saturating_sub(preserve_recent_messages)
-        .min(latest)
-}
-
 /// The compressible view: only the foldable runs inside `1..end` count, so protected turns
 /// (system reminders) add neither tokens nor a range to the nudge.
 pub(crate) fn compressible_view(
@@ -997,9 +984,8 @@ pub(crate) fn compressible_view(
         for run in &runs {
             // The compress arguments verbatim: `end` is exclusive there.
             lines.push(format!(
-                "  start {}, end {}  {} turns  {} tokens",
-                run.start,
-                run.end,
+                "  {}  {} turns  {} tokens",
+                run_label(run),
                 run.len(),
                 kilo(turns_tokens(&turns[run.clone()]))
             ));

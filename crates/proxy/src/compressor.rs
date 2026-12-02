@@ -334,7 +334,9 @@ impl Compressor for NativeCompressor {
         calls.sort_by_key(|call| call.start);
         let several = calls.len() > 1;
         for (index, call) in calls.iter().enumerate() {
-            validate_range(call, contents, policy).map_err(|error| {
+            let result = validate_shape(call, contents)
+                .and_then(|()| validate_foldable(call, contents, policy));
+            result.map_err(|error| {
                 if several {
                     format!("range {}: {error}", index + 1)
                 } else {
@@ -760,6 +762,21 @@ pub fn foldable_runs(contents: &[Value], end: usize) -> Vec<Range<usize>> {
         .collect()
 }
 
+/// The exclusive end of the foldable range `1..end`: never the latest user message, never the tail.
+pub(crate) fn compressible_end(turns: &[Value], preserve_recent_messages: usize) -> usize {
+    let latest = latest_user_turn(turns)
+        .filter(|&latest| latest > 0)
+        .unwrap_or(usize::MAX);
+    turns
+        .len()
+        .saturating_sub(preserve_recent_messages)
+        .min(latest)
+}
+
+pub(crate) fn run_label(run: &Range<usize>) -> String {
+    format!("start {}, end {}", run.start, run.end)
+}
+
 fn part_ids<'a>(turn: &'a Value, key: &str) -> Vec<&'a str> {
     turn.get("parts")
         .and_then(Value::as_array)
@@ -770,8 +787,7 @@ fn part_ids<'a>(turn: &'a Value, key: &str) -> Vec<&'a str> {
         .collect()
 }
 
-/// Shrink or split a candidate run so no sub-run strands half of a tool-call/result pair
-/// across an edge (`validate_range` rejects `split_pair`).
+/// Shrink or split a candidate run so it strands no half of a tool-call/result pair.
 fn refine_pair_safe(contents: &[Value], run: Range<usize>) -> Vec<Range<usize>> {
     let mut sub_runs = vec![run];
     loop {
@@ -857,11 +873,7 @@ pub fn is_summary_turn(turn: &Value) -> bool {
         .is_some_and(marker::is_summary)
 }
 
-fn validate_range(
-    call: &CompressCall,
-    contents: &[Value],
-    policy: &CompressPolicy,
-) -> Result<(), String> {
+fn validate_shape(call: &CompressCall, contents: &[Value]) -> Result<(), String> {
     let turns = contents.len();
     if call.start >= call.end || call.end > turns {
         return Err(format!(
@@ -872,6 +884,15 @@ fn validate_range(
     if call.summary.trim().is_empty() {
         return Err("summary must not be empty".into());
     }
+    Ok(())
+}
+
+fn validate_foldable(
+    call: &CompressCall,
+    contents: &[Value],
+    policy: &CompressPolicy,
+) -> Result<(), String> {
+    let turns = contents.len();
     if contents[call.start..call.end].iter().any(is_protected) {
         return Err(format!(
             "range {}..{} includes protected system content (a system prompt or <system-reminder>), which never folds",
@@ -1552,6 +1573,11 @@ mod tests {
         ];
         assert_eq!(foldable_runs(&contents, 6), vec![2..4, 5..6]);
         assert!(foldable_runs(&contents, 1).is_empty());
+    }
+
+    #[test]
+    fn run_label_prints_the_compress_arguments() {
+        assert_eq!(run_label(&(3..9)), "start 3, end 9");
     }
 
     #[test]

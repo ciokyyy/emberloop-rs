@@ -18,7 +18,7 @@ use store::{DataRoot, Project, ProjectsStore, SessionMeta, SessionsStore};
 use tempfile::tempdir;
 use tower::ServiceExt;
 
-use crate::compressor::{Compressor, NativeCompressor};
+use crate::compressor::{latest_user_turn, Compressor, NativeCompressor};
 use crate::history::{Prepare, PrepareOutcome};
 
 #[test]

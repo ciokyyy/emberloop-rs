@@ -341,7 +341,8 @@ impl History {
             if turns_tokens(contents) <= u64::try_from(window).unwrap_or(u64::MAX) {
                 break;
             }
-            let end = crate::server::compressible_end(contents, policy.preserve_recent_messages);
+            let end =
+                crate::compressor::compressible_end(contents, policy.preserve_recent_messages);
             let Some(run) = foldable_runs(contents, end)
                 .into_iter()
                 .find(|run| run.len() > 1)
