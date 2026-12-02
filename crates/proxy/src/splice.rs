@@ -424,20 +424,16 @@ mod tests {
         contents.splice(1..1, pair);
         let originals = contents.clone();
         let mut compressor = NativeCompressor::new(dir.path()).unwrap();
-        for end in [3, 1] {
-            compressor
-                .compress_batch(
-                    &mut contents,
-                    vec![CompressCall {
-                        start: 0,
-                        end,
-                        summary: "saved task".into(),
-                        topic: None,
-                    }],
-                    &CompressPolicy::default(),
-                )
-                .unwrap();
-        }
+        let saved = |start: usize, end: usize| CompressCall {
+            start,
+            end,
+            summary: "saved task".into(),
+            topic: None,
+        };
+        compressor
+            .compress_batch(&mut contents, vec![saved(0, 3)], &CompressPolicy::default())
+            .unwrap();
+        compressor.fold_over_summary(&mut contents, saved(0, 1));
         let saved_splices = std::fs::read(&path).unwrap();
         let mut compressor = NativeCompressor::new(dir.path()).unwrap();
         let mut store = SpliceStore::open(&path);

@@ -1382,7 +1382,6 @@ fn execute_tool(
     match call.name.as_str() {
         "compress" => {
             let calls = parse_compress_calls(&call.args)?;
-            refuse_block_folds(contents, &calls)?;
             refuse_cache_costly_folds(contents, &calls)?;
             let folded = runtime.history().map_err(|error| error.to_string())?.fold(
                 contents,
@@ -1477,22 +1476,6 @@ fn format_acp_status(
         ..PromptVars::default()
     };
     render_text(ACP_STATUS_REPORT, template, &vars)
-}
-
-/// A block never folds again: it stays as written and only the turns added after it fold.
-fn refuse_block_folds(contents: &[Value], calls: &[CompressCall]) -> Result<(), String> {
-    for call in calls {
-        if contents
-            .get(call.start..call.end)
-            .is_some_and(|turns| turns.iter().any(crate::compressor::is_summary_turn))
-        {
-            return Err(format!(
-                "range {}..{} includes a block summary; blocks never fold again, fold only turns added after them (the nudge lists them)",
-                call.start, call.end
-            ));
-        }
-    }
-    Ok(())
 }
 
 /// A fold rewrites the history from its first turn on, so the provider re-reads everything after

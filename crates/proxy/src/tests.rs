@@ -3314,8 +3314,10 @@ fn a_fold_summary_turn_is_not_the_latest_user_message() {
 
 #[test]
 fn a_range_that_includes_a_block_is_refused() {
+    let dir = tempdir().unwrap();
+    let mut compressor = NativeCompressor::new(dir.path()).unwrap();
     let summary = crate::marker::summary(1, 3, "b1", None, "what happened");
-    let turns = vec![
+    let mut turns = vec![
         json!({"role": "user", "parts": [{"text": "start"}]}),
         json!({"role": "user", "parts": [{"text": summary}]}),
         json!({"role": "model", "parts": [{"text": "more"}]}),
@@ -3326,8 +3328,18 @@ fn a_range_that_includes_a_block_is_refused() {
         summary: "s".into(),
         topic: None,
     };
-    assert!(refuse_block_folds(&turns, &[call(1, 3)]).is_err());
-    assert!(refuse_block_folds(&turns, &[call(2, 3)]).is_ok());
+    let before = turns.clone();
+    let error = compressor
+        .compress_batch(&mut turns, vec![call(1, 3)], &CompressPolicy::default())
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "range 1..3 includes a block summary; blocks never fold again, fold only turns added after them (the nudge lists them). Fold these runs instead, one range each: start 2, end 3."
+    );
+    assert_eq!(turns, before);
+    assert!(compressor
+        .compress_batch(&mut turns, vec![call(2, 3)], &CompressPolicy::default())
+        .is_ok());
 }
 
 #[tokio::test]
@@ -5364,7 +5376,8 @@ async fn a_refused_compress_publishes_one_event_and_folds_nothing() {
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert_eq!(refused[0]["action"], "compress-refused");
     assert_eq!(
-        refused[0]["result"], "range 1..3 includes the latest user message",
+        refused[0]["result"],
+        "range 1..3 includes the latest user message. Fold these runs instead, one range each: start 1, end 2.",
         "{refused:?}"
     );
 

@@ -359,21 +359,23 @@ fn apply_skipping_an_unrelated_turn_leaves_the_match_alone() {
 }
 
 #[test]
-fn a_fold_over_an_earlier_fold_marker_resolves_in_one_apply() {
+fn a_fold_over_an_earlier_fold_marker_is_refused() {
     let (_dir, mut compressor) = fresh();
     let mut contents = conversation();
     compressor
         .compress_batch(&mut contents, vec![fold(1, 5)], &CompressPolicy::default())
         .unwrap();
-    // Folding turns 0 and 1 folds the first block's marker into block b2.
-    compressor
+    // Folding turns 0 and 1 would fold the first block's marker into block b2.
+    let before = contents.clone();
+    let error = compressor
         .compress_batch(&mut contents, vec![fold(0, 2)], &CompressPolicy::default())
-        .unwrap();
-
-    let mut view = harness_view(&conversation());
-    assert_eq!(compressor.apply_skipping(&mut view, &[]), 2);
-    assert_eq!(view.len(), 7);
-    assert!(text(&view[0]).contains("block b2"), "{}", text(&view[0]));
+        .unwrap_err();
+    assert!(
+        error.starts_with("range 0..2 includes a block summary"),
+        "{error}"
+    );
+    assert_eq!(contents, before);
+    assert_eq!(compressor.status().blocks, 1);
 }
 
 #[test]
@@ -609,7 +611,10 @@ fn preserve_recent_messages_keeps_the_tail_out_of_every_fold() {
     let error = compressor2
         .compress_batch(&mut contents2, vec![fold(0, 10)], &policy)
         .unwrap_err();
-    assert_eq!(error, "range 0..10 includes the last 3 preserved turns");
+    assert!(
+        error.starts_with("range 0..10 includes the last 3 preserved turns"),
+        "{error}"
+    );
     assert_eq!(contents2, before);
 }
 
@@ -623,7 +628,10 @@ fn preserving_more_turns_than_the_history_refuses_every_fold() {
     let error = compressor
         .compress_batch(&mut conversation(), vec![fold(0, 1)], &policy)
         .unwrap_err();
-    assert_eq!(error, "range 0..1 includes the last 12 preserved turns");
+    assert!(
+        error.starts_with("range 0..1 includes the last 12 preserved turns"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -636,7 +644,10 @@ fn the_latest_user_message_is_never_folded_even_with_no_recent_tail() {
     let error = compressor
         .compress_batch(&mut contents, vec![fold(8, 10)], &policy)
         .unwrap_err();
-    assert_eq!(error, "range 8..10 includes the latest user message");
+    assert!(
+        error.starts_with("range 8..10 includes the latest user message"),
+        "{error}"
+    );
     assert_eq!(contents, before);
     assert!(compressor
         .compress_batch(&mut contents, vec![fold(8, 9)], &policy)

@@ -233,9 +233,8 @@ impl NativeCompressor {
         Ok(compressor)
     }
 
-    /// Moves the spill dir's blocks directory aside as `blocks-reset-N` (N the first free number),
-    /// so a new compressor starts empty. The originals stay on disk. A missing directory moves
-    /// nothing.
+    /// Moves the spill dir's blocks directory aside as `blocks-reset-N` (N the first free number):
+    /// a new compressor starts empty and the originals stay on disk.
     pub fn archive_blocks(spill_dir: &Path) -> std::io::Result<()> {
         let blocks = spill_dir.join(BLOCKS_DIR);
         if !blocks.exists() {
@@ -303,6 +302,16 @@ impl NativeCompressor {
         (line, block)
     }
 
+    /// A store from before block summaries were refused; replay must still handle it.
+    #[cfg(test)]
+    pub(crate) fn fold_over_summary(&mut self, contents: &mut Vec<Value>, call: CompressCall) {
+        let id = format!("b{}", self.next_id);
+        let (_, block) = self.stage_fold(contents, &call, &id);
+        self.spill_originals(&block).unwrap();
+        self.next_id += 1;
+        self.blocks.push(block);
+    }
+
     fn block_index(&self, id: &str) -> Option<usize> {
         self.blocks.iter().position(|block| block.id == id)
     }
@@ -333,16 +342,31 @@ impl Compressor for NativeCompressor {
         }
         calls.sort_by_key(|call| call.start);
         let several = calls.len() > 1;
+        let numbered = |index: usize, error: String| {
+            if several {
+                format!("range {}: {error}", index + 1)
+            } else {
+                error
+            }
+        };
         for (index, call) in calls.iter().enumerate() {
-            let result = validate_shape(call, contents)
-                .and_then(|()| validate_foldable(call, contents, policy));
-            result.map_err(|error| {
-                if several {
-                    format!("range {}: {error}", index + 1)
-                } else {
-                    error
-                }
-            })?;
+            validate_shape(call, contents).map_err(|error| numbered(index, error))?;
+        }
+        let runs = foldable_runs(
+            contents,
+            compressible_end(contents, policy.preserve_recent_messages),
+        );
+        let refusals: Vec<String> = calls
+            .iter()
+            .enumerate()
+            .filter_map(|(index, call)| {
+                validate_foldable(call, contents, policy, &runs)
+                    .err()
+                    .map(|error| numbered(index, error))
+            })
+            .collect();
+        if !refusals.is_empty() {
+            return Err(refusals.join("\n"));
         }
         // In history order the earlier range wins: a range that starts inside the last kept one is
         // not folded, and the report says so, because the model must know the turns are still
@@ -362,10 +386,9 @@ impl Compressor for NativeCompressor {
             }
         }
 
-        // Ids follow the position in the history, but ranges are folded from the highest down
-        // so folding one never moves the numbers of the ones before it. Everything is staged
-        // on a copy first: the history, the blocks and the next id change only once every
-        // spill has been written.
+        // Ids follow the position in the history, but ranges fold from the highest down so
+        // folding one never moves the ones before it. All of it stages on a copy first: the
+        // history, the blocks and the next id change only once every spill is written.
         let first_id = self.next_id;
         let count = kept.len();
         let mut working = contents.clone();
@@ -850,9 +873,8 @@ pub fn latest_user_turn(contents: &[Value]) -> Option<usize> {
 }
 
 /// A message the user typed: a user-role turn that is neither a tool result, the transient
-/// nudge, nor the summary a fold left (the proxy's own text; forged markers are stripped from
-/// real input). Tool results carry the user role on the Google wire too, so they are told apart
-/// by their function response.
+/// nudge, nor the summary a fold left (forged markers are stripped from real input). Tool
+/// results carry the user role on the Google wire too, told apart by their function response.
 fn is_user_message(turn: &Value) -> bool {
     turn.get("role").and_then(Value::as_str) == Some("user")
         && !is_transient(turn)
@@ -887,30 +909,79 @@ fn validate_shape(call: &CompressCall, contents: &[Value]) -> Result<(), String>
     Ok(())
 }
 
+/// The runs a refused range overlaps, at most five, so the model can retry from them.
+fn legal_runs_hint(call: &CompressCall, runs: &[Range<usize>]) -> String {
+    let overlapping: Vec<String> = runs
+        .iter()
+        .filter(|run| run.start < call.end && call.start < run.end)
+        .map(run_label)
+        .collect();
+    if overlapping.is_empty() {
+        return "No part of that range can fold now.".into();
+    }
+    let shown = overlapping.len().min(5);
+    let mut hint = format!(
+        "Fold these runs instead, one range each: {}",
+        overlapping[..shown].join("; ")
+    );
+    if overlapping.len() > shown {
+        hint.push_str(&format!(" ({} more)", overlapping.len() - shown));
+    }
+    hint.push('.');
+    hint
+}
+
+fn refusal(message: String, call: &CompressCall, runs: &[Range<usize>]) -> String {
+    format!("{message}. {}", legal_runs_hint(call, runs))
+}
+
 fn validate_foldable(
     call: &CompressCall,
     contents: &[Value],
     policy: &CompressPolicy,
+    runs: &[Range<usize>],
 ) -> Result<(), String> {
     let turns = contents.len();
+    if contents[call.start..call.end].iter().any(is_summary_turn) {
+        return Err(refusal(
+            format!(
+                "range {}..{} includes a block summary; blocks never fold again, fold only turns added after them (the nudge lists them)",
+                call.start, call.end
+            ),
+            call,
+            runs,
+        ));
+    }
     if contents[call.start..call.end].iter().any(is_protected) {
-        return Err(format!(
-            "range {}..{} includes protected system content (a system prompt or <system-reminder>), which never folds",
-            call.start, call.end
+        return Err(refusal(
+            format!(
+                "range {}..{} includes protected system content (a system prompt or <system-reminder>), which never folds",
+                call.start, call.end
+            ),
+            call,
+            runs,
         ));
     }
     let keep = policy.preserve_recent_messages.min(turns);
     if call.end > turns - keep {
-        return Err(format!(
-            "range {}..{} includes the last {keep} preserved turns",
-            call.start, call.end
+        return Err(refusal(
+            format!(
+                "range {}..{} includes the last {keep} preserved turns",
+                call.start, call.end
+            ),
+            call,
+            runs,
         ));
     }
     if let Some(latest) = latest_user_turn(contents) {
         if (call.start..call.end).contains(&latest) {
-            return Err(format!(
-                "range {}..{} includes the latest user message",
-                call.start, call.end
+            return Err(refusal(
+                format!(
+                    "range {}..{} includes the latest user message",
+                    call.start, call.end
+                ),
+                call,
+                runs,
             ));
         }
     }
@@ -973,9 +1044,8 @@ fn turn_tool_names(turn: &Value) -> impl Iterator<Item = &str> {
         .filter_map(|part| part_call(part)?.get("name").and_then(Value::as_str))
 }
 
-/// Most turns a stored steer or a proxy pair may add between two folded turns. They are put back
-/// into the history before a block is looked for, so the harness's own turns are no longer
-/// contiguous; a bigger gap is a different conversation, not a splice.
+/// Most turns a stored steer or a proxy pair may add between two folded turns. The history gets
+/// them back before a block is looked for, so a bigger gap is a different conversation.
 const MAX_SPLICE_GAP: usize = 4;
 
 /// Indices in `contents` of the folded turns, in order, with at most `MAX_SPLICE_GAP` unrelated
@@ -1398,18 +1468,15 @@ mod tests {
         compressor
             .compress_batch(&mut contents, vec![call()], &CompressPolicy::default())
             .unwrap();
-        compressor
-            .compress_batch(
-                &mut contents,
-                vec![CompressCall {
-                    start: 0,
-                    end: 2,
-                    summary: "nested plan".into(),
-                    topic: None,
-                }],
-                &CompressPolicy::default(),
-            )
-            .unwrap();
+        compressor.fold_over_summary(
+            &mut contents,
+            CompressCall {
+                start: 0,
+                end: 2,
+                summary: "nested plan".into(),
+                topic: None,
+            },
+        );
         let mut reloaded = NativeCompressor::new(dir.path()).unwrap();
         let mut replay = turns();
         assert_eq!(reloaded.apply_skipping(&mut replay, &[]), 2);
@@ -1540,7 +1607,119 @@ mod tests {
             .compress_batch(&mut contents, vec![call], &CompressPolicy::default())
             .unwrap_err();
         assert!(error.contains("protected"), "{error}");
+        assert!(
+            error.starts_with("range 0..2 includes protected"),
+            "{error}"
+        );
         assert_eq!(contents, before);
+    }
+
+    /// The design's CUJ history: 70 turns, a reminder at 14, the latest user message at 60.
+    fn cuj_history() -> Vec<Value> {
+        (0..70)
+            .map(|index| match index {
+                14 => json!({"role": "user", "parts": [{"text": "<system-reminder>r</system-reminder>"}]}),
+                60 => json!({"role": "user", "parts": [{"text": "latest"}]}),
+                _ => json!({"role": "model", "parts": [{"text": format!("turn {index}")}]}),
+            })
+            .collect()
+    }
+
+    fn refused(contents: &mut Vec<Value>, calls: Vec<CompressCall>) -> String {
+        let dir = tempdir().unwrap();
+        let mut compressor = NativeCompressor::new(dir.path()).unwrap();
+        compressor
+            .compress_batch(contents, calls, &CompressPolicy::default())
+            .unwrap_err()
+    }
+
+    #[test]
+    fn a_refusal_names_the_runs_the_range_could_fold_instead() {
+        let mut contents = cuj_history();
+        let before = contents.clone();
+        let error = refused(&mut contents, vec![range(1, 60)]);
+        assert_eq!(
+            error,
+            "range 1..60 includes protected system content (a system prompt or <system-reminder>), which never folds. \
+             Fold these runs instead, one range each: start 1, end 14; start 15, end 60."
+        );
+        assert_eq!(contents, before);
+    }
+
+    #[test]
+    fn a_refusal_with_no_run_inside_says_nothing_can_fold() {
+        let mut contents = cuj_history();
+        let before = contents.clone();
+        let dir = tempdir().unwrap();
+        let mut compressor = NativeCompressor::new(dir.path()).unwrap();
+        let policy = CompressPolicy {
+            preserve_recent_messages: 4,
+            ..CompressPolicy::default()
+        };
+        let error = compressor
+            .compress_batch(&mut contents, vec![range(67, 70)], &policy)
+            .unwrap_err();
+        assert_eq!(
+            error,
+            "range 67..70 includes the last 4 preserved turns. No part of that range can fold now."
+        );
+        assert_eq!(contents, before);
+    }
+
+    #[test]
+    fn a_refusal_names_at_most_five_runs_and_counts_the_rest() {
+        let mut contents = vec![json!({"role": "user", "parts": [{"text": "system"}]})];
+        for index in 0..6 {
+            contents.push(json!({"role": "user", "parts": [{"text": "<system-reminder>r</system-reminder>"}]}));
+            contents.push(json!({"role": "model", "parts": [{"text": format!("turn {index}")}]}));
+        }
+        contents.push(json!({"role": "user", "parts": [{"text": "latest"}]}));
+        let error = refused(&mut contents, vec![range(1, 13)]);
+        assert!(
+            error.ends_with(
+                "Fold these runs instead, one range each: start 2, end 3; start 4, end 5; \
+                 start 6, end 7; start 8, end 9; start 10, end 11 (1 more)."
+            ),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_block_summary_range_is_refused_with_the_runs_after_it() {
+        let summary = crate::marker::summary(1, 2, "b1", None, "what happened");
+        let mut contents = vec![
+            json!({"role": "user", "parts": [{"text": "start"}]}),
+            json!({"role": "user", "parts": [{"text": summary}]}),
+            json!({"role": "model", "parts": [{"text": "more"}]}),
+            json!({"role": "model", "parts": [{"text": "added after"}]}),
+            json!({"role": "user", "parts": [{"text": "latest"}]}),
+        ];
+        let error = refused(&mut contents, vec![range(1, 3)]);
+        assert_eq!(
+            error,
+            "range 1..3 includes a block summary; blocks never fold again, fold only turns added after them (the nudge lists them). \
+             Fold these runs instead, one range each: start 2, end 4."
+        );
+    }
+
+    #[test]
+    fn two_refused_ranges_give_one_line_each() {
+        let mut contents = cuj_history();
+        let dir = tempdir().unwrap();
+        let mut compressor = NativeCompressor::new(dir.path()).unwrap();
+        let policy = CompressPolicy {
+            preserve_recent_messages: 4,
+            ..CompressPolicy::default()
+        };
+        let error = compressor
+            .compress_batch(&mut contents, vec![range(1, 60), range(67, 70)], &policy)
+            .unwrap_err();
+        assert_eq!(
+            error,
+            "range 1: range 1..60 includes protected system content (a system prompt or <system-reminder>), which never folds. \
+             Fold these runs instead, one range each: start 1, end 14; start 15, end 60.\n\
+             range 2: range 67..70 includes the last 4 preserved turns. No part of that range can fold now."
+        );
     }
 
     #[test]
@@ -1760,9 +1939,7 @@ mod tests {
                 .unwrap()
                 .insert(turnkeys::RAW.into(), json!({"role": "user"}));
         }
-        compressor
-            .compress_batch(&mut contents, vec![range(1, 4)], &CompressPolicy::default())
-            .unwrap();
+        compressor.fold_over_summary(&mut contents, range(1, 4));
 
         // The harness resends only its own turns: neither marker is in them.
         let mut rebuilt = raw_turns();
@@ -1862,12 +2039,8 @@ mod tests {
         compressor
             .compress_batch(&mut contents, vec![range(1, 3)], &CompressPolicy::default())
             .unwrap();
-        compressor
-            .compress_batch(&mut contents, vec![range(1, 4)], &CompressPolicy::default())
-            .unwrap();
-        compressor
-            .compress_batch(&mut contents, vec![range(1, 5)], &CompressPolicy::default())
-            .unwrap();
+        compressor.fold_over_summary(&mut contents, range(1, 4));
+        compressor.fold_over_summary(&mut contents, range(1, 5));
 
         // Each fold wrapped the previous marker, so the chain needs three rounds.
         let mut rebuilt = with_prompt();
@@ -2168,9 +2341,8 @@ mod tests {
             summary: "the read finished".into(),
             topic: None,
         };
-        compressor
-            .compress_batch(&mut contents, vec![call], &CompressPolicy::default())
-            .unwrap();
+        // The marker turn at index 2 makes this a legacy store: a fold over a block summary.
+        compressor.fold_over_summary(&mut contents, call);
 
         // "zebra" is in the folded tool result only: found, and marked as original text.
         let hits = compressor.search_context("zebra", 5).unwrap().hits;
@@ -2303,18 +2475,15 @@ mod tests {
         let dir = tempdir().unwrap();
         let mut compressor = NativeCompressor::new(dir.path()).unwrap();
         let mut contents = tool_turns();
-        compressor
-            .compress_batch(
-                &mut contents,
-                vec![CompressCall {
-                    start: 0,
-                    end: 3,
-                    summary: "the read finished".into(),
-                    topic: None,
-                }],
-                &CompressPolicy::default(),
-            )
-            .unwrap();
+        compressor.fold_over_summary(
+            &mut contents,
+            CompressCall {
+                start: 0,
+                end: 3,
+                summary: "the read finished".into(),
+                topic: None,
+            },
+        );
         assert_eq!(
             compressor.search_context("zebra", 5).unwrap().render(),
             "Found 0 block(s) for \"zebra\":\n\n\
