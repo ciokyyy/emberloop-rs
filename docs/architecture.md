@@ -88,8 +88,12 @@ flowchart TD
 
 **A fold is a stored block.** `compress(start, end, summary, topic)` validates
 every range against the history as it is now, then replaces the range with one
-summary turn. Validation is strict: a batch is all or nothing, turn 0 never
-folds, the latest user message is never folded, protected content ends a run,
+summary turn. Validation is strict: bounds and a non-empty summary must hold for
+every range or the call changes nothing; a range that cannot fold (it reaches
+the latest user message, protected content, the preserved tail or a block
+summary) is withdrawn with a `Warning:` line while the other ranges fold, and a
+batch whose ranges all fail is refused. Turn 0 is never offered in the ranges
+text, the latest user message is never folded, protected content ends a run,
 `preserve_recent_messages` (default 4) turns at the tail never fold, and a
 tool call whose result would land outside the range is rejected because the
 upstream would reject the split pair. The summary text is the model's; the
@@ -136,6 +140,17 @@ character, otherwise `ceil(n / 4)`). Its oversized-result replacement (`CCR`,
 `kernel/src/ccr.ts`) is the model for `ctx.rs`: the original is stored in the
 spill dir and the turn keeps a placeholder naming a `ctx:` handle that `read` and
 `ctx_search` page back, computed once so the prompt cache stays valid.
+
+The port follows 0.1.212 for those names, that configuration and that model,
+and ports selected 0.1.218 changes: a refused `compress` is journaled as a
+`compress-refused` event, a range that cannot fold is withdrawn with a
+`Warning:` line instead of failing the batch, and the range list states how many
+runs it holds and asks for one range per line. Five changes are left out, with
+the measured cost where it was measured: re-billed reasoning (159 of 3180
+recorded `compress` turns carry thinking, about 600 tokens each, Anthropic wire
+only), a duplicate fold summary (about 2.5% of a 75K-token context), a prompt
+gate (about 450 tokens per request), receipt rewording, and tier-merge
+splitting.
 
 Two deviations are this project's own: the first nudge threshold follows the
 window rather than a fixed number, and phase 1 implements the backend natively
