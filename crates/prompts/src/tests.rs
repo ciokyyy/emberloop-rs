@@ -501,6 +501,7 @@ fn todo_and_status_templates_pin_raw_and_render_per_request() {
     );
 
     let report = pins.text(ACP_STATUS_REPORT).unwrap();
+    assert!(report.contains("{{ status_unoffered }}"), "{report}");
     assert!(report.contains("{{ status_ranges }}"), "{report}");
     assert!(PROMPT_IDS.contains(&TODO_REMINDER));
     assert!(PROMPT_IDS.contains(&ACP_STATUS_REPORT));

@@ -122,6 +122,7 @@ pub const ALLOWED_PLACEHOLDERS: &[&str] = &[
     "status_stored",
     "status_compressed",
     "status_restored",
+    "status_unoffered",
     "status_ranges",
     "reminder_sent",
     "reminder_max",
@@ -233,6 +234,7 @@ pub struct PromptVars {
     pub status_stored: String,
     pub status_compressed: String,
     pub status_restored: String,
+    pub status_unoffered: String,
     /// `acp_status.report`: the compressible range block, header included.
     pub status_ranges: String,
     /// `todo.reminder`: the reminder's sequence number and cap.
@@ -261,6 +263,7 @@ impl PromptVars {
             "status_stored" => Some(&self.status_stored),
             "status_compressed" => Some(&self.status_compressed),
             "status_restored" => Some(&self.status_restored),
+            "status_unoffered" => Some(&self.status_unoffered),
             "status_ranges" => Some(&self.status_ranges),
             "reminder_sent" => Some(&self.reminder_sent),
             "reminder_max" => Some(&self.reminder_max),

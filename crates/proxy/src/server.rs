@@ -961,6 +961,7 @@ pub(crate) fn kilo(tokens: u64) -> String {
 
 pub(crate) struct CompressibleView {
     pub(crate) tokens: u64,
+    pub(crate) unoffered: u64,
     pub(crate) breakdown: String,
     pub(crate) ranges: String,
 }
@@ -1004,6 +1005,7 @@ pub(crate) fn compressible_view(
     };
     CompressibleView {
         tokens,
+        unoffered: turns_tokens(turns).saturating_sub(tokens),
         breakdown: format!(
             "Context breakdown: {} tool | {} text",
             kilo(tokens),
@@ -1451,6 +1453,7 @@ fn acp_status_text(
         status.spilled_turns,
         status.tokens_compressed,
         status.restored_blocks,
+        view.unoffered,
         &view.ranges,
     )
 }
@@ -1466,6 +1469,7 @@ fn format_acp_status(
     stored_messages: usize,
     tokens_compressed: u64,
     restored: usize,
+    unoffered: u64,
     ranges: &str,
 ) -> Result<String, PromptError> {
     let percent = if window == 0 {
@@ -1482,6 +1486,7 @@ fn format_acp_status(
         status_stored: stored_messages.to_string(),
         status_compressed: kilo(tokens_compressed),
         status_restored: restored.to_string(),
+        status_unoffered: kilo(unoffered),
         status_ranges: ranges.to_string(),
         ..PromptVars::default()
     };

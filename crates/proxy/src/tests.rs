@@ -3256,6 +3256,7 @@ fn acp_status_reports_usage_blocks_and_ranges() {
     assert!(text.contains("1 active, 2 total"), "{text}");
     assert!(text.contains("3 stored messages"), "{text}");
     assert!(text.contains("4.0K tokens compressed"), "{text}");
+    assert!(text.contains("Not offered for folding:"), "{text}");
 }
 
 #[test]
@@ -3280,6 +3281,7 @@ fn acp_status_numbers_follow_the_reference_golden() {
         status["breakdown"]["storedMessages"].as_u64().unwrap() as usize,
         status["tokensCompressed"].as_u64().unwrap(),
         status["breakdown"]["retrievals"].as_u64().unwrap() as usize,
+        0,
         "ranges",
     )
     .unwrap();
@@ -3298,12 +3300,13 @@ fn acp_status_report_bytes_are_pinned() {
         3,
         4_000,
         1,
+        6_800,
         "ranges",
     )
     .unwrap();
     assert_eq!(
         text,
-        "ACP STATUS\nContext: 1.2K / 10.0K tokens (12%)\nBlocks: 1 active, 2 total; 3 stored messages; 4.0K tokens compressed; 1 restored\nranges"
+        "ACP STATUS\nContext: 1.2K / 10.0K tokens (12%)\nBlocks: 1 active, 2 total; 3 stored messages; 4.0K tokens compressed; 1 restored\nNot offered for folding: 6.8K tokens (turns no range above covers)\nranges"
     );
 }
 
