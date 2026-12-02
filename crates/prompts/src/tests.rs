@@ -456,14 +456,28 @@ fn nudge_templates_keep_raw_placeholders_when_pinned_and_render_per_request() {
     let nudge_vars = PromptVars {
         context_breakdown: "Context breakdown: 48.0K tool | 4 text".into(),
         since_last_nudge: "+48.0K since last nudge".into(),
-        compressible_ranges: "Compressible ranges (1, oldest first):\n  turns 1–77  77 turns"
-            .into(),
+        compressible_ranges: concat!(
+            "Compressible ranges (2, oldest first):\n",
+            "  start 1, end 78  77 turns  6.2K tokens\n",
+            "  start 79, end 90  11 turns  0.9K tokens\n",
+            "Each line is one range."
+        )
+        .into(),
         ..vars()
     };
     let rendered = render_text(NUDGE_PRESSURE, raw, &nudge_vars).unwrap();
     assert!(rendered.contains("Context breakdown: 48.0K tool | 4 text"));
-    assert!(rendered.contains("turns 1–77"));
+    assert!(rendered.contains("start 1, end 78"));
     assert!(!rendered.contains("{{"));
+
+    for id in [NUDGE_TIER2, NUDGE_TIER3] {
+        let raw = pins.text(id).unwrap();
+        let rendered = render_text(id, raw, &nudge_vars).unwrap();
+        assert!(
+            rendered.contains("Each line is one range."),
+            "{id}: {rendered}"
+        );
+    }
 }
 
 #[test]

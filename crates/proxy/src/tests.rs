@@ -3361,6 +3361,35 @@ fn a_fold_summary_turn_is_not_the_latest_user_message() {
 }
 
 #[test]
+fn the_ranges_text_counts_its_runs_and_says_one_range_per_line() {
+    let turns = vec![
+        json!({"role": "user", "parts": [{"text": "q"}]}),
+        json!({"role": "model", "parts": [{"text": "a"}]}),
+        json!({"role": "user", "parts": [{"text": "<system-reminder>r</system-reminder>"}]}),
+        json!({"role": "model", "parts": [{"text": "b"}]}),
+        json!({"role": "model", "parts": [{"text": "c"}]}),
+        json!({"role": "user", "parts": [{"text": "latest"}]}),
+    ];
+    let view = compressible_view(&turns, 0);
+    assert!(
+        view.ranges
+            .starts_with("Compressible ranges (2, oldest first):"),
+        "{}",
+        view.ranges
+    );
+    assert!(
+        view.ranges.ends_with(
+            "Each line is one range. Never span two lines in one range: the turns between lines \
+             never fold (protected content or a block summary)."
+        ),
+        "{}",
+        view.ranges
+    );
+    let none = compressible_view(&[json!({"role": "user", "parts": [{"text": "only"}]})], 0);
+    assert_eq!(none.ranges, "Compressible ranges (0, oldest first): none");
+}
+
+#[test]
 fn a_range_that_includes_a_block_is_refused() {
     let dir = tempdir().unwrap();
     let mut compressor = NativeCompressor::new(dir.path()).unwrap();

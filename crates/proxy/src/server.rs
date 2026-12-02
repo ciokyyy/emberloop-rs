@@ -978,9 +978,12 @@ pub(crate) fn compressible_view(
         .map(|run| turns_tokens(&turns[run.clone()]))
         .sum();
     let ranges = if runs.is_empty() {
-        "Compressible ranges (1, oldest first): none".to_string()
+        "Compressible ranges (0, oldest first): none".to_string()
     } else {
-        let mut lines = vec!["Compressible ranges (1, oldest first):".to_string()];
+        let mut lines = vec![format!(
+            "Compressible ranges ({}, oldest first):",
+            runs.len()
+        )];
         for run in &runs {
             // The compress arguments verbatim: `end` is exclusive there.
             lines.push(format!(
@@ -990,6 +993,13 @@ pub(crate) fn compressible_view(
                 kilo(turns_tokens(&turns[run.clone()]))
             ));
         }
+        lines.push(
+            concat!(
+                "Each line is one range. Never span two lines in one range: ",
+                "the turns between lines never fold (protected content or a block summary)."
+            )
+            .to_string(),
+        );
         lines.join("\n")
     };
     CompressibleView {
