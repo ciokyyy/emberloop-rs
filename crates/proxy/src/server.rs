@@ -1263,11 +1263,30 @@ fn execute_by_name(
     match result {
         Ok(text) => {
             if matches!(call.name.as_str(), "compress" | "decompress") {
-                publish_compression_event(&state.inner.events, session_id, runtime, call, &text);
+                publish_compression_event(
+                    &state.inner.events,
+                    session_id,
+                    runtime,
+                    call,
+                    &call.name,
+                    &text,
+                );
             }
             marker::tool_result(&call.name, &text)
         }
-        Err(error) => marker::tool_failure(&call.name, error),
+        Err(error) => {
+            if call.name == "compress" {
+                publish_compression_event(
+                    &state.inner.events,
+                    session_id,
+                    runtime,
+                    call,
+                    "compress-refused",
+                    &error,
+                );
+            }
+            marker::tool_failure(&call.name, error)
+        }
     }
 }
 
@@ -1276,6 +1295,7 @@ fn publish_compression_event(
     session_id: &str,
     runtime: &SessionRuntime,
     call: &ProxyCall,
+    action: &str,
     result_text: &str,
 ) {
     let status = runtime.history().ok().map(|history| history.status());
@@ -1284,7 +1304,7 @@ fn publish_compression_event(
         0,
         EventKind::Compression,
         json!({
-            "action": call.name,
+            "action": action,
             "args": call.args,
             "result": result_text,
             "activeBlocks": status.as_ref().map(|s| s.active_blocks).unwrap_or(0),

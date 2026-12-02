@@ -5306,3 +5306,84 @@ fn a_dump_holds_the_body_it_was_given_twice_over() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_refused_compress_publishes_one_event_and_folds_nothing() {
+    let final_event = format!(
+        "data: {}\n\n",
+        json!({
+            "response": {
+                "candidates": [{"content": {"role": "model", "parts": [{"text": "done"}]}}]
+            },
+            "usageMetadata": {"promptTokenCount": 21, "candidatesTokenCount": 5}
+        })
+    );
+    let fixture = fixture_sse(vec![
+        sse_event(json!([{
+            "functionCall": {
+                "id": "call_refused",
+                "name": "compress",
+                "args": {"start": 1, "end": 3, "summary": "folded"}
+            },
+            "thoughtSignature": "SIG-R"
+        }])),
+        final_event.clone(),
+        sse_event(json!([{
+            "functionCall": {
+                "id": "call_folded",
+                "name": "compress",
+                "args": {"start": 1, "end": 2, "summary": "folded"}
+            },
+            "thoughtSignature": "SIG-F"
+        }])),
+        final_event,
+    ])
+    .await;
+    let mut events = fixture.events.subscribe();
+
+    let (status, _) = send(
+        &fixture.state,
+        &fixture.token,
+        "v1internal:streamGenerateContent",
+        body(conversation()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let followup = fixture.fake.body(1)["contents"].to_string();
+    assert!(
+        followup.contains("range 1..3 includes the latest user message"),
+        "{followup}"
+    );
+    assert!(!followup.contains("block b1"), "{followup}");
+    let mut refused = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if event.kind == EventKind::Compression {
+            refused.push(event.data);
+        }
+    }
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0]["action"], "compress-refused");
+    assert_eq!(
+        refused[0]["result"], "range 1..3 includes the latest user message",
+        "{refused:?}"
+    );
+
+    let (status, _) = send(
+        &fixture.state,
+        &fixture.token,
+        "v1internal:streamGenerateContent",
+        body(conversation()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let folded = fixture.fake.body(3)["contents"].to_string();
+    assert!(folded.contains("block b1"), "{folded}");
+    let mut folds = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if event.kind == EventKind::Compression {
+            folds.push(event.data);
+        }
+    }
+    assert_eq!(folds.len(), 1, "{folds:?}");
+    assert_eq!(folds[0]["action"], "compress", "{folds:?}");
+}

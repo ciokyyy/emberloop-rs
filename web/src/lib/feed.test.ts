@@ -135,6 +135,22 @@ describe('feed reducer', () => {
     });
   });
 
+  it('shows a refused compress as a compression row carrying the refusal', () => {
+    const state = run(
+      ev('compression', {
+        action: 'compress-refused',
+        args: { start: 1, end: 3, summary: 'folded' },
+        result: 'range 1..3 includes the latest user message'
+      })
+    );
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0]).toMatchObject({
+      kind: 'compression',
+      action: 'compress-refused',
+      body: 'range 1..3 includes the latest user message'
+    });
+  });
+
   it('folds a harness retry banner and its finish into one status row', () => {
     const state = run(
       ev('notice', { text: 'Retrying (attempt 1/3, waiting 2s)', route: 'retry', state: 'retrying' }),
