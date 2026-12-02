@@ -727,20 +727,26 @@ fn a_protected_tool_result_alone_inside_the_range_refuses_the_fold() {
 }
 
 #[test]
-fn a_bad_range_in_a_batch_refuses_the_whole_batch_and_names_it() {
+fn a_recoverable_range_in_a_batch_is_withdrawn_and_the_rest_folds() {
     let (_dir, mut compressor) = fresh();
     let policy = CompressPolicy {
         protected_tools: vec!["tool".into()],
         ..CompressPolicy::default()
     };
     let mut contents = conversation();
-    let before = contents.clone();
-    let error = compressor
+    let report = compressor
         .compress_batch(&mut contents, vec![fold(0, 2), fold(6, 8)], &policy)
-        .unwrap_err();
-    assert_eq!(error, "range 2: range 6..8 includes protected tool tool");
-    assert_eq!(contents, before);
-    assert_eq!(compressor.status().blocks, 0);
+        .unwrap();
+    assert!(
+        report.contains(
+            "Warning: range 2 (start 6, end 8 as sent) was not folded: range 6..8 includes \
+             protected tool tool. Turn numbers shift after a fold; read current ranges from \
+             acp_status."
+        ),
+        "{report}"
+    );
+    assert!(!report.contains("Fold these runs instead"), "{report}");
+    assert_eq!(compressor.status().blocks, 1);
 }
 
 #[test]

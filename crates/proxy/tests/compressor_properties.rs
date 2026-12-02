@@ -1,10 +1,9 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
-//! Properties of the compression engine over generated conversations, through the public
-//! `NativeCompressor`/`Compressor` API: refolding a harness-rebuilt history, the fold and
-//! decompress round trip, and all-or-none batches. Conversations are 2 to 29 turns of user and
-//! model text and function-call/response pairs, always ending with the latest user message, so
-//! every generated range is valid unless the test breaks it on purpose.
+//! Properties of the compression engine through the public `NativeCompressor`/`Compressor` API:
+//! refolding a harness-rebuilt history, the fold and decompress round trip, and batches that
+//! either fail wholly or withdraw a range. Conversations are 2 to 29 turns ending with the latest
+//! user message, so every generated range is valid unless a test breaks it on purpose.
 
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -313,6 +312,7 @@ proptest! {
         (turns, folds, fault) in history_with_folds(true)
             .prop_flat_map(|(turns, folds)| (Just(turns), Just(folds), fault()))
     ) {
+        prop_assume!(!matches!(fault, Fault::IncludesLatestUser));
         let dir = tempdir().expect("temp dir");
         let mut compressor = NativeCompressor::new(dir.path()).map_err(engine_error)?;
         let mut batch = calls(&folds);
@@ -334,5 +334,32 @@ proptest! {
         prop_assert_eq!(contents, turns);
         prop_assert_eq!(compressor.status(), status_before);
         prop_assert_eq!(snapshot(dir.path()), files_before);
+    }
+
+    /// A range that cannot fold is withdrawn; the rest folds as if it had not been sent.
+    #[test]
+    fn a_withdrawn_range_is_named_and_the_rest_of_the_batch_folds(
+        (turns, folds) in history_with_folds(true)
+    ) {
+        let dir = tempdir().expect("temp dir");
+        let mut compressor = NativeCompressor::new(dir.path()).map_err(engine_error)?;
+        let mut batch = calls(&folds);
+        let (start, end) = (turns.len() - 1, turns.len());
+        batch.push(bad_call(Fault::IncludesLatestUser, turns.len()).expect("fault call"));
+        let mut contents = turns.clone();
+        let report = compressor
+            .compress_batch(&mut contents, batch, &CompressPolicy::default())
+            .map_err(engine_error)?;
+
+        let warning = format!(
+            "Warning: range {} (start {start}, end {end} as sent) was not folded: \
+             range {start}..{end} includes the latest user message. Turn numbers shift after a \
+             fold; read current ranges from acp_status.",
+            folds.len() + 1
+        );
+        prop_assert!(report.contains(&warning), "{report}");
+        prop_assert_eq!(compressor.status().blocks, folds.len());
+        let folded: usize = folds.iter().map(|&(start, end)| end - start).sum();
+        prop_assert_eq!(contents.len(), turns.len() - folded + folds.len());
     }
 }

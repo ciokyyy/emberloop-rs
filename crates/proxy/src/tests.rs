@@ -3178,6 +3178,54 @@ async fn one_compress_call_with_two_ranges_folds_both_on_the_wire() {
     );
 }
 
+#[tokio::test]
+async fn a_withdrawn_range_warns_while_the_other_folds_on_the_wire() {
+    let final_event = format!(
+        "data: {}\n\n",
+        json!({
+            "response": {
+                "candidates": [{"content": {"role": "model", "parts": [{"text": "done"}]}}]
+            },
+            "usageMetadata": {"promptTokenCount": 21, "candidatesTokenCount": 5}
+        })
+    );
+    let fixture = fixture_sse(vec![
+        sse_event(json!([{
+            "functionCall": {
+                "id": "call_partial",
+                "name": "compress",
+                "args": {"ranges": [
+                    {"start": 1, "end": 2, "summary": "first fold"},
+                    {"start": 1, "end": 3, "summary": "second fold"}
+                ]}
+            },
+            "thoughtSignature": "SIG-P"
+        }])),
+        final_event,
+    ])
+    .await;
+    let (status, _) = send(
+        &fixture.state,
+        &fixture.token,
+        "v1internal:streamGenerateContent",
+        body(conversation()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let followup = fixture.fake.body(1)["contents"].to_string();
+    assert!(
+        followup.contains(
+            "Warning: range 2 (start 1, end 3 as sent) was not folded: range 1..3 includes the \
+             latest user message. Turn numbers shift after a fold; read current ranges from \
+             acp_status."
+        ),
+        "{followup}"
+    );
+    assert!(!followup.contains("Fold these runs instead"), "{followup}");
+    assert!(followup.contains("block b1"), "{followup}");
+}
+
 #[test]
 fn acp_status_reports_usage_blocks_and_ranges() {
     let contents = json!([

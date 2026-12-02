@@ -356,25 +356,39 @@ impl Compressor for NativeCompressor {
             contents,
             compressible_end(contents, policy.preserve_recent_messages),
         );
-        let refusals: Vec<String> = calls
+        let mut kept: Vec<CompressCall> = Vec::with_capacity(calls.len());
+        let mut withdrawn = Vec::new();
+        for (index, call) in calls.into_iter().enumerate() {
+            match validate_foldable(&call, contents, policy) {
+                Ok(()) => kept.push(call),
+                Err(refusal) => withdrawn.push((index, call, refusal)),
+            }
+        }
+        if kept.is_empty() {
+            return Err(withdrawn
+                .iter()
+                .map(|(index, call, refusal)| numbered(*index, refusal.text(call, &runs)))
+                .collect::<Vec<_>>()
+                .join("\n"));
+        }
+        let mut warnings: Vec<String> = withdrawn
             .iter()
-            .enumerate()
-            .filter_map(|(index, call)| {
-                validate_foldable(call, contents, policy, &runs)
-                    .err()
-                    .map(|error| numbered(index, error))
+            .map(|(index, call, refusal)| {
+                format!(
+                    "Warning: range {} (start {}, end {} as sent) was not folded: {}. Turn numbers shift after a fold; read current ranges from acp_status.",
+                    index + 1,
+                    call.start,
+                    call.end,
+                    refusal.reason()
+                )
             })
             .collect();
-        if !refusals.is_empty() {
-            return Err(refusals.join("\n"));
-        }
         // In history order the earlier range wins: a range that starts inside the last kept one is
         // not folded, and the report says so, because the model must know the turns are still
         // there.
-        let mut kept: Vec<CompressCall> = Vec::with_capacity(calls.len());
-        let mut warnings = Vec::new();
-        for call in calls {
-            match kept.last() {
+        let mut folded: Vec<CompressCall> = Vec::with_capacity(kept.len());
+        for call in kept {
+            match folded.last() {
                 Some(last) if call.start < last.end => warnings.push(format!(
                     "Warning: turns {}–{} overlap turns {}–{} and were not folded.",
                     call.start,
@@ -382,7 +396,7 @@ impl Compressor for NativeCompressor {
                     last.start,
                     last.end.saturating_sub(1)
                 )),
-                _ => kept.push(call),
+                _ => folded.push(call),
             }
         }
 
@@ -390,11 +404,11 @@ impl Compressor for NativeCompressor {
         // folding one never moves the ones before it. All of it stages on a copy first: the
         // history, the blocks and the next id change only once every spill is written.
         let first_id = self.next_id;
-        let count = kept.len();
+        let count = folded.len();
         let mut working = contents.clone();
         let mut lines = vec![String::new(); count];
         let mut staged = Vec::with_capacity(count);
-        for (index, call) in kept.into_iter().enumerate().rev() {
+        for (index, call) in folded.into_iter().enumerate().rev() {
             let id = format!("b{}", first_id + index);
             let (line, block) = self.stage_fold(&mut working, &call, &id);
             lines[index] = line;
@@ -931,58 +945,57 @@ fn legal_runs_hint(call: &CompressCall, runs: &[Range<usize>]) -> String {
     hint
 }
 
-fn refusal(message: String, call: &CompressCall, runs: &[Range<usize>]) -> String {
-    format!("{message}. {}", legal_runs_hint(call, runs))
+enum Refusal {
+    Hinted(String),
+    Plain(String),
+}
+
+impl Refusal {
+    fn text(&self, call: &CompressCall, runs: &[Range<usize>]) -> String {
+        match self {
+            Self::Hinted(message) => format!("{message}. {}", legal_runs_hint(call, runs)),
+            Self::Plain(message) => message.clone(),
+        }
+    }
+
+    fn reason(&self) -> &str {
+        match self {
+            Self::Hinted(message) | Self::Plain(message) => message,
+        }
+    }
 }
 
 fn validate_foldable(
     call: &CompressCall,
     contents: &[Value],
     policy: &CompressPolicy,
-    runs: &[Range<usize>],
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     let turns = contents.len();
     if contents[call.start..call.end].iter().any(is_summary_turn) {
-        return Err(refusal(
-            format!(
-                "range {}..{} includes a block summary; blocks never fold again, fold only turns added after them (the nudge lists them)",
-                call.start, call.end
-            ),
-            call,
-            runs,
-        ));
+        return Err(Refusal::Hinted(format!(
+            "range {}..{} includes a block summary; blocks never fold again, fold only turns added after them (the nudge lists them)",
+            call.start, call.end
+        )));
     }
     if contents[call.start..call.end].iter().any(is_protected) {
-        return Err(refusal(
-            format!(
-                "range {}..{} includes protected system content (a system prompt or <system-reminder>), which never folds",
-                call.start, call.end
-            ),
-            call,
-            runs,
-        ));
+        return Err(Refusal::Hinted(format!(
+            "range {}..{} includes protected system content (a system prompt or <system-reminder>), which never folds",
+            call.start, call.end
+        )));
     }
     let keep = policy.preserve_recent_messages.min(turns);
     if call.end > turns - keep {
-        return Err(refusal(
-            format!(
-                "range {}..{} includes the last {keep} preserved turns",
-                call.start, call.end
-            ),
-            call,
-            runs,
-        ));
+        return Err(Refusal::Hinted(format!(
+            "range {}..{} includes the last {keep} preserved turns",
+            call.start, call.end
+        )));
     }
     if let Some(latest) = latest_user_turn(contents) {
         if (call.start..call.end).contains(&latest) {
-            return Err(refusal(
-                format!(
-                    "range {}..{} includes the latest user message",
-                    call.start, call.end
-                ),
-                call,
-                runs,
-            ));
+            return Err(Refusal::Hinted(format!(
+                "range {}..{} includes the latest user message",
+                call.start, call.end
+            )));
         }
     }
     if let Some(name) = policy.protected_tools.iter().find(|name| {
@@ -990,16 +1003,16 @@ fn validate_foldable(
             .iter()
             .any(|turn| turn_tool_names(turn).any(|tool| tool == name.as_str()))
     }) {
-        return Err(format!(
+        return Err(Refusal::Plain(format!(
             "range {}..{} includes protected tool {name}",
             call.start, call.end
-        ));
+        )));
     }
     if let Some(id) = split_pair(call, contents) {
-        return Err(format!(
+        return Err(Refusal::Plain(format!(
             "range {}..{} splits tool call {id} from its result; move an edge so both stay on one side",
             call.start, call.end
-        ));
+        )));
     }
     Ok(())
 }
