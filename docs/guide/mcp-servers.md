@@ -19,7 +19,7 @@ Edit `<config-root>/mcp.json` (default `~/.config/emberloop-rs/mcp.json`; `--con
 - `url` speaks Streamable HTTP; `"transport": "sse"` selects the legacy HTTP+SSE protocol. `headers` are sent on every request. A `url` entry takes no `args` or `setup`.
 - Optional on any entry: `include` and `exclude` (tool names), `enabled`, `summary`, `project`.
 - `"gated": true` hides the server unless the Session's Project lists an enabled tool with the same name. An entry without `gated` is global.
-- A server connects on first use. Call it from `execute`:
+- A server starts on its first call, not when the Session opens. Its tool list comes from `<config-root>/mcp-cache/<server>.json`, written by the last connect; a restart keeps that list, and `rm` of the file refreshes it. Call it from `execute`:
 
 ```python
 print(tools.docs.search(query="rate limits"))

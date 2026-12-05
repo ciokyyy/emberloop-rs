@@ -124,6 +124,7 @@ crates/tools/src/jail.rs	12
 crates/tools/src/lib.rs	44
 crates/tools/src/mcp.rs	5
 crates/tools/src/mcpclient.rs	54
+crates/tools/src/mcpclient/cache.rs	10
 crates/tools/src/mcpclient/design.rs	4
 crates/tools/src/mcpclient/sse.rs	5
 crates/tools/src/overflow.rs	4

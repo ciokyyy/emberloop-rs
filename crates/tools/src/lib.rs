@@ -375,7 +375,7 @@ impl Toolbox {
             .filter(|value| !value.is_empty())
     }
 
-    /// The MCP tools `execute` exposes; connects the servers on first use.
+    /// The MCP tools `execute` exposes; a cached server is listed without starting.
     pub async fn mcp_tools(&self) -> ToolResult<Vec<McpTool>> {
         self.mcp.tools().await
     }

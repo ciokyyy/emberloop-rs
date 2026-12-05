@@ -83,7 +83,7 @@ fn render_mcp(toolbox: &Toolbox) -> String {
 
 ## File format
 
-`mcp.json` uses a Claude-compatible `mcpServers` object. Emberloop only launches stdio child processes; entries specifying `"url"` are refused. Each connected server runs in its own process group and terminates when the Session's tool server stops.
+`mcp.json` uses a Claude-compatible `mcpServers` object. An entry gives exactly one of `command` (a stdio child process) or `url` (a remote Streamable HTTP or legacy SSE endpoint). Nothing starts when the Session opens: a server's tools are listed from `<config root>/mcp-cache/<server>.json`, the list its last connect answered with, and the server itself starts on its first call. Delete that file to make the next listing connect again. A connected stdio server runs in its own process group and terminates when the Session's tool server stops.
 
 ```json
 {{
@@ -107,7 +107,10 @@ fn render_mcp(toolbox: &Toolbox) -> String {
 
 ### Supported entry fields
 
-- `command` (string): executable to launch via stdio (`url` is rejected).
+- `command` (string): executable to launch via stdio; give exactly one of `command` or `url`.
+- `url` (string): remote endpoint instead of `command`; takes no `args` or `setup`.
+- `transport` (`"http"` or `"sse"`, default `"http"`): protocol for a `url` entry.
+- `headers` (object): request headers for a `url` entry, sent on every request.
 - `args` (string[]): command-line arguments.
 - `env` (object): additional environment variables for that server process only.
 - `include` (string[]): optional tool allowlist (empty = all server tools).
@@ -116,6 +119,7 @@ fn render_mcp(toolbox: &Toolbox) -> String {
 - `summary` (string): description returned by `tools.servers()` inside `execute`.
 - `project` (string): optional project name override for the `graph` server.
 - `setup` (string[][]): argv commands run once per `CBM_CACHE_DIR` before first start.
+- `gated` (bool, default `false`): hide the server unless the Session's Project enables a tool with the server's name.
 
 ## Using MCP tools from `execute`
 

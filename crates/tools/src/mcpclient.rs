@@ -16,7 +16,7 @@ use rmcp::service::{RoleClient, RunningService};
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::transport::{StreamableHttpClientTransport, TokioChildProcess};
 use rmcp::ServiceExt;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::sync::{mpsc, oneshot, Mutex, RwLock};
 
@@ -24,6 +24,7 @@ use crate::figcraft;
 use crate::graph;
 use crate::{ToolError, ToolResult};
 
+mod cache;
 mod design;
 mod sse;
 
@@ -37,7 +38,7 @@ fn yes() -> bool {
     true
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum Transport {
     #[default]
@@ -163,6 +164,7 @@ pub struct McpRegistry {
     servers: Vec<Arc<Server>>,
     /// A config that would not load; it costs the MCP tools and nothing else.
     error: Option<String>,
+    cache_dir: Option<PathBuf>,
     connected: Arc<RwLock<BTreeMap<String, Arc<Connected>>>>,
     /// Resolved `project` per server, so `list_projects` runs once.
     projects: RwLock<BTreeMap<String, String>>,
@@ -189,6 +191,7 @@ impl McpRegistry {
             root: root.to_path_buf(),
             servers: Vec::new(),
             error: None,
+            cache_dir: file.and_then(Path::parent).map(|dir| dir.join("mcp-cache")),
             connected: Arc::new(RwLock::new(BTreeMap::new())),
             projects: RwLock::new(BTreeMap::new()),
             locks: BTreeMap::new(),
@@ -265,11 +268,11 @@ impl McpRegistry {
         }
     }
 
-    /// Every exposed tool of every reachable server, connecting on first use.
+    /// Every exposed tool of every enabled server; a cached list starts nothing.
     pub async fn tools(&self) -> ToolResult<Vec<McpTool>> {
         self.loaded()?;
         let mut ready = self.empty();
-        self.drain(self.spawn_connects(), &mut ready).await;
+        self.drain(self.spawn_lists(), &mut ready).await;
         Ok(self.collect(ready))
     }
 
@@ -279,31 +282,45 @@ impl McpRegistry {
             return Vec::new();
         }
         let mut ready = self.empty();
-        let drain = self.drain(self.spawn_connects(), &mut ready);
+        let drain = self.drain(self.spawn_lists(), &mut ready);
         let _ = tokio::time::timeout(deadline, drain).await;
         self.collect(ready)
     }
 
-    fn empty(&self) -> Vec<Option<Arc<Connected>>> {
+    fn empty(&self) -> Vec<Option<Vec<Tool>>> {
         (0..self.servers.len()).map(|_| None).collect()
     }
 
-    /// One task per server, each answering `(server index, connection)`.
-    fn spawn_connects(&self) -> mpsc::Receiver<(usize, ToolResult<Arc<Connected>>)> {
+    fn cached(&self, server: &Server) -> Option<Vec<Tool>> {
+        cache::load(
+            self.cache_dir.as_deref()?,
+            &server.name,
+            &cache::key(&server.entry),
+        )
+    }
+
+    fn spawn_lists(&self) -> mpsc::Receiver<(usize, ToolResult<Vec<Tool>>)> {
         let (tx, rx) = mpsc::channel(self.servers.len().max(1));
         for (idx, server) in self.servers.iter().enumerate() {
             if server.error.is_some() {
                 continue;
             }
-            let server = Arc::clone(server);
             let Some(lock) = self.locks.get(&server.name).cloned() else {
                 continue;
             };
+            if let Some(tools) = self.cached(server) {
+                let _ = tx.try_send((idx, Ok(tools)));
+                continue;
+            }
+            let server = Arc::clone(server);
             let root = self.root.clone();
             let connected = Arc::clone(&self.connected);
+            let cache_dir = self.cache_dir.clone();
             let tx = tx.clone();
             let task = tokio::spawn(async move {
-                let result = connect_server(root, server, connected, lock).await;
+                let result = connect_server(root, server, connected, lock, cache_dir.as_deref())
+                    .await
+                    .map(|ready| ready.tools.clone());
                 let _ = tx.send((idx, result)).await;
             });
             self.track(task.abort_handle());
@@ -320,23 +337,23 @@ impl McpRegistry {
 
     async fn drain(
         &self,
-        mut rx: mpsc::Receiver<(usize, ToolResult<Arc<Connected>>)>,
-        ready: &mut [Option<Arc<Connected>>],
+        mut rx: mpsc::Receiver<(usize, ToolResult<Vec<Tool>>)>,
+        ready: &mut [Option<Vec<Tool>>],
     ) {
         while let Some((idx, result)) = rx.recv().await {
             match result {
-                Ok(connected) => ready[idx] = Some(connected),
+                Ok(tools) => ready[idx] = Some(tools),
                 Err(error) => eprintln!("{error}"),
             }
         }
     }
 
     /// Tools in `self.servers` order, which is the config's sorted server order.
-    fn collect(&self, ready: Vec<Option<Arc<Connected>>>) -> Vec<McpTool> {
+    fn collect(&self, ready: Vec<Option<Vec<Tool>>>) -> Vec<McpTool> {
         let mut tools = Vec::new();
-        for (server, connected) in self.servers.iter().zip(ready) {
-            if let Some(connected) = connected {
-                tools.extend(server_tools(server, &connected.tools));
+        for (server, listed) in self.servers.iter().zip(ready) {
+            if let Some(listed) = listed {
+                tools.extend(server_tools(server, &listed));
             }
         }
         tools
@@ -411,10 +428,11 @@ impl McpRegistry {
         let (tx, rx) = oneshot::channel();
         let root = self.root.clone();
         let connected = Arc::clone(&self.connected);
+        let cache_dir = self.cache_dir.clone();
         let lock = self.locks.get(&server.name).cloned();
         let task = tokio::spawn(async move {
             let result = match lock {
-                Some(lock) => connect_server(root, server, connected, lock)
+                Some(lock) => connect_server(root, server, connected, lock, cache_dir.as_deref())
                     .await
                     .map(|_| ()),
                 None => Err(ToolError::msg("unknown mcp server")),
@@ -532,6 +550,7 @@ impl McpRegistry {
             Arc::clone(server),
             Arc::clone(&self.connected),
             lock,
+            self.cache_dir.as_deref(),
         )
         .await
     }
@@ -553,6 +572,7 @@ async fn connect_server(
     server: Arc<Server>,
     connected: Arc<RwLock<BTreeMap<String, Arc<Connected>>>>,
     lock: Arc<Mutex<()>>,
+    cache_dir: Option<&Path>,
 ) -> ToolResult<Arc<Connected>> {
     if let Some(ready) = ready(&connected, &server.name).await {
         return Ok(ready);
@@ -576,6 +596,9 @@ async fn connect_server(
     };
     if server.name == figcraft::SERVER {
         design::connect_design(&root, &server, &ready).await?;
+    }
+    if let Some(dir) = cache_dir {
+        cache::remember(dir, &server.name, &cache::key(&server.entry), &ready.tools);
     }
     connected
         .write()

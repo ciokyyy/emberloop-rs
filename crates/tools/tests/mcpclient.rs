@@ -54,6 +54,33 @@ fn fake_tools(tools: &[(&str, &str)]) -> String {
     Value::Array(list).to_string()
 }
 
+fn starts(log: &Path) -> usize {
+    fs::read_to_string(log)
+        .map(|text| text.lines().count())
+        .unwrap_or(0)
+}
+
+fn cached(fixture: &Fixture, server: &str) -> PathBuf {
+    fixture
+        .mcp
+        .parent()
+        .expect("config dir")
+        .join("mcp-cache")
+        .join(format!("{server}.json"))
+}
+
+fn logged_fake(log: &Path, tools: &[(&str, &str)]) -> Value {
+    fake(
+        "fake",
+        json!({
+            "env": {
+                "FAKE_MCP_START_LOG": log.to_string_lossy(),
+                "FAKE_MCP_TOOLS": fake_tools(tools),
+            },
+        }),
+    )
+}
+
 #[tokio::test]
 async fn figcraft_refuses_a_detached_document_without_a_live_server() {
     let fixture = setup();
@@ -251,6 +278,117 @@ async fn mcp_config_exposes_included_tools_only() {
     let names: Vec<&str> = tools.iter().map(|tool| tool.call_name.as_str()).collect();
     assert_eq!(names, vec!["fake.echo"], "got {names:?}");
     assert_eq!(tools[0].description, "Echo.");
+}
+
+#[tokio::test]
+async fn a_cached_tool_list_lists_the_server_without_starting_it() {
+    let fixture = setup();
+    let log = fixture.root.parent().expect("parent").join("starts.log");
+    let servers = logged_fake(&log, &[("ping", "Answer.")]);
+
+    let first = toolbox_with(&fixture, servers.clone());
+    let names: Vec<String> = first
+        .mcp_tools()
+        .await
+        .expect("tools")
+        .iter()
+        .map(|tool| tool.call_name.clone())
+        .collect();
+    assert_eq!(names, vec!["fake.ping"], "the first listing connected");
+    assert_eq!(starts(&log), 1, "a cold listing starts the server once");
+    assert!(cached(&fixture, "fake").is_file(), "the list was cached");
+    drop(first);
+
+    let second = toolbox_with(&fixture, servers);
+    let names: Vec<String> = second
+        .mcp_tools()
+        .await
+        .expect("tools")
+        .iter()
+        .map(|tool| tool.call_name.clone())
+        .collect();
+    assert_eq!(names, vec!["fake.ping"], "a cached list still lists");
+    assert_eq!(
+        starts(&log),
+        1,
+        "the second listing answered from the cache"
+    );
+}
+
+#[tokio::test]
+async fn a_changed_entry_lists_the_server_again() {
+    let fixture = setup();
+    let log = fixture.root.parent().expect("parent").join("starts.log");
+    let plain = logged_fake(&log, &[("ping", "Answer.")]);
+    toolbox_with(&fixture, plain)
+        .mcp_tools()
+        .await
+        .expect("tools");
+    assert_eq!(starts(&log), 1);
+
+    let mut changed = logged_fake(&log, &[("ping", "Answer.")]);
+    changed["fake"]["args"] = json!(["--changed"]);
+    let names: Vec<String> = toolbox_with(&fixture, changed)
+        .mcp_tools()
+        .await
+        .expect("tools")
+        .iter()
+        .map(|tool| tool.call_name.clone())
+        .collect();
+    assert_eq!(names, vec!["fake.ping"], "the changed entry listed again");
+    assert_eq!(starts(&log), 2, "a changed key is a cache miss");
+}
+
+#[tokio::test]
+async fn a_connect_with_a_different_list_rewrites_the_cache() {
+    let fixture = setup();
+    let log = fixture.root.parent().expect("parent").join("starts.log");
+    let servers = logged_fake(&log, &[("ping", "Answer.")]);
+    toolbox_with(&fixture, servers.clone())
+        .mcp_tools()
+        .await
+        .expect("tools");
+
+    let path = cached(&fixture, "fake");
+    let mut stale: Value =
+        serde_json::from_str(&fs::read_to_string(&path).expect("cache")).expect("json");
+    stale["tools"] = json!([
+        {"name": "old", "description": "Gone.", "inputSchema": {"type": "object"}},
+    ]);
+    fs::write(&path, stale.to_string()).expect("stale cache");
+
+    toolbox_with(&fixture, servers)
+        .call("fake.ping", &json!({}))
+        .await
+        .expect("call");
+    let rewritten: Value =
+        serde_json::from_str(&fs::read_to_string(&path).expect("cache")).expect("json");
+    assert_eq!(
+        rewritten["tools"][0]["name"], "ping",
+        "the connect stored the list the server answered with"
+    );
+    assert_eq!(starts(&log), 2, "the call started the server");
+}
+
+#[tokio::test]
+async fn an_invalid_entry_lists_no_tools_even_with_a_stale_cache() {
+    let fixture = setup();
+    fs::create_dir_all(cached(&fixture, "web").parent().expect("cache dir")).expect("cache dir");
+    fs::write(
+        cached(&fixture, "web"),
+        json!({"key": "stale", "tools": [
+            {"name": "search", "description": "Old.", "inputSchema": {"type": "object"}},
+        ]})
+        .to_string(),
+    )
+    .expect("stale cache");
+
+    let toolbox = toolbox_with(&fixture, json!({"web": {}}));
+    let tools = toolbox.mcp_tools().await.expect("tools");
+    assert!(
+        tools.is_empty(),
+        "an entry error is checked before the cache: {tools:?}"
+    );
 }
 
 #[tokio::test]
