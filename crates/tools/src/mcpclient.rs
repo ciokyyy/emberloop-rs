@@ -148,6 +148,13 @@ struct Connected {
     tools: Vec<Tool>,
     /// The server's process group: its leader is the direct child and its helpers share it.
     group: Option<u32>,
+    used: std::sync::Mutex<Instant>,
+}
+
+impl Connected {
+    fn touch(&self) {
+        *self.used.lock().unwrap_or_else(|error| error.into_inner()) = Instant::now();
+    }
 }
 
 impl Drop for Connected {
@@ -462,6 +469,22 @@ impl McpRegistry {
             .is_some_and(|it| it.entry.persistent)
     }
 
+    pub async fn stop_idle(&self, now: Instant, idle: Duration) -> usize {
+        let mut connected = self.connected.write().await;
+        let before = connected.len();
+        connected.retain(|name, ready| {
+            Arc::strong_count(ready) > 1
+                || self.persistent(name)
+                || now.duration_since(*ready.used.lock().unwrap_or_else(|error| error.into_inner()))
+                    < idle
+        });
+        before - connected.len()
+    }
+
+    pub async fn connected_count(&self) -> usize {
+        self.connected.read().await.len()
+    }
+
     /// Calls `name` with a warmup budget for a cold connect and a tighter budget for the
     /// RPC. A timed-out connect is not aborted: it stays tracked and the next call finds
     /// it warm.
@@ -549,6 +572,7 @@ impl McpRegistry {
             return Err(ToolError::msg(error.clone()));
         }
         let connected = self.ensure(server_name).await?;
+        connected.touch();
         let args = self.arguments(server, tool, args).await?;
         if server_name == figcraft::SERVER {
             design::resync(&self.root, server, &connected).await?;
@@ -869,6 +893,7 @@ async fn connected(
         service,
         tools,
         group,
+        used: std::sync::Mutex::new(Instant::now()),
     })
 }
 
@@ -1221,6 +1246,68 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let builtin = McpRegistry::load_with(dir.path(), None, &[], None);
         assert_eq!(builtin.scope_of(figcraft::SERVER), Some(Scope::Session));
+    }
+
+    #[tokio::test]
+    async fn an_idle_connection_is_stopped_by_the_limit() {
+        let server = http_server().await;
+        let fixture = fixture(json!({"jobs": {"url": server.url}}));
+        let registry = registry(&fixture);
+        registry.call("jobs.echo", &json!({})).await.expect("call");
+        assert_eq!(registry.connected_count().await, 1);
+
+        let now = Instant::now() + Duration::from_secs(660);
+        assert_eq!(registry.stop_idle(now, Duration::from_secs(600)).await, 1);
+        assert_eq!(registry.connected_count().await, 0);
+        registry
+            .call("jobs.echo", &json!({}))
+            .await
+            .expect("a new connection answers");
+        assert_eq!(registry.connected_count().await, 1);
+    }
+
+    #[tokio::test]
+    async fn a_persistent_connection_is_never_stopped() {
+        let server = http_server().await;
+        let fixture = fixture(json!({"jobs": {"url": server.url, "persistent": true}}));
+        let registry = registry(&fixture);
+        registry.call("jobs.echo", &json!({})).await.expect("call");
+        let now = Instant::now() + Duration::from_secs(660);
+        assert_eq!(registry.stop_idle(now, Duration::from_secs(600)).await, 0);
+        assert_eq!(registry.connected_count().await, 1);
+    }
+
+    #[tokio::test]
+    async fn a_connection_a_caller_holds_is_not_stopped() {
+        let server = http_server().await;
+        let fixture = fixture(json!({"jobs": {"url": server.url}}));
+        let registry = registry(&fixture);
+        let held = registry.ensure("jobs").await.expect("connect");
+        let now = Instant::now() + Duration::from_secs(660);
+        assert_eq!(registry.stop_idle(now, Duration::from_secs(600)).await, 0);
+        assert_eq!(registry.connected_count().await, 1);
+        drop(held);
+        assert_eq!(registry.stop_idle(now, Duration::from_secs(600)).await, 1);
+    }
+
+    #[tokio::test]
+    async fn a_call_refreshes_the_idle_clock() {
+        let server = http_server().await;
+        let fixture = fixture(json!({"jobs": {"url": server.url}}));
+        let registry = registry(&fixture);
+        registry.call("jobs.echo", &json!({})).await.expect("call");
+        let ready = registry.ensure("jobs").await.expect("connect");
+        *ready.used.lock().unwrap_or_else(|error| error.into_inner()) =
+            Instant::now() - Duration::from_secs(700);
+        drop(ready);
+        registry.call("jobs.echo", &json!({})).await.expect("call");
+        assert_eq!(
+            registry
+                .stop_idle(Instant::now(), Duration::from_secs(600))
+                .await,
+            0
+        );
+        assert_eq!(registry.connected_count().await, 1);
     }
 
     #[tokio::test]

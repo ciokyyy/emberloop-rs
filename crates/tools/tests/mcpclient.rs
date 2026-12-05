@@ -1,9 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-
-use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tools::mcpclient::McpRegistry;
 use tools::{ToolConfig, Toolbox};
@@ -557,6 +557,51 @@ async fn a_killed_server_is_started_again_by_call_within() {
         .await
         .expect("a fresh server answers the next call");
     assert_eq!(out, "echo:{\"x\":2}");
+}
+
+#[tokio::test]
+async fn a_stopped_idle_server_is_gone_and_the_next_call_starts_a_new_one() {
+    let fixture = setup();
+    let log = fixture.root.join("starts.log");
+    let pid_file = fixture.root.join("child.pid");
+    let entry = fake(
+        "fake",
+        json!({
+            "env": {
+                "FAKE_MCP_START_LOG": log.to_string_lossy(),
+                "FAKE_MCP_CHILD_PID_FILE": pid_file.to_string_lossy(),
+                "FAKE_MCP_TOOLS": fake_tools(&[("echo", "Echo.")]),
+            }
+        }),
+    );
+    fs::write(&fixture.mcp, json!({ "mcpServers": entry }).to_string()).expect("mcp config");
+    let registry = McpRegistry::load(&fixture.root, Some(&fixture.mcp), None);
+    registry.call("fake.echo", &json!({})).await.expect("call");
+    assert_eq!(starts(&log), 1);
+
+    let now = Instant::now() + Duration::from_secs(660);
+    assert_eq!(registry.stop_idle(now, Duration::from_secs(600)).await, 1);
+    let pid: u32 = fs::read_to_string(&pid_file)
+        .expect("child pid")
+        .trim()
+        .parse()
+        .expect("pid number");
+    let mut settle = tokio::time::interval(Duration::from_millis(25));
+    let mut stopped = false;
+    for _ in 0..40 {
+        settle.tick().await;
+        if !Path::new(&format!("/proc/{pid}")).exists() {
+            stopped = true;
+            break;
+        }
+    }
+    assert!(stopped, "the stopped server's process group is gone");
+    assert_eq!(starts(&log), 1, "stopping starts nothing");
+    registry
+        .call("fake.echo", &json!({}))
+        .await
+        .expect("the next call starts a new server");
+    assert_eq!(starts(&log), 2, "a new server answered");
 }
 
 #[tokio::test]
