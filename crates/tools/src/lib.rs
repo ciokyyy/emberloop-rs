@@ -47,7 +47,7 @@ tokio::task_local! {
 
 pub use jail::ProjectJail;
 pub use mcp::McpServer;
-pub use mcpclient::McpTool;
+pub use mcpclient::{McpListing, McpTool, Unlisted};
 pub use overflow::OverflowStore;
 pub use seen::SeenLines;
 
@@ -380,12 +380,18 @@ impl Toolbox {
         self.mcp.tools().await
     }
 
-    /// Like `mcp_tools`, but gives up waiting after a few seconds so a slow
-    /// server start (cold `npx`) never stalls a script; the start goes on in the background.
-    pub async fn mcp_tools_soon(&self) -> Vec<McpTool> {
-        self.mcp
+    /// Like `mcp_tools`, but gives up waiting after a few seconds so a slow start (cold
+    /// `npx`) never stalls a script: the start goes on and the server is `unlisted`.
+    pub async fn mcp_tools_soon(&self) -> McpListing {
+        let tools = self
+            .mcp
             .tools_within(std::time::Duration::from_millis(1500))
-            .await
+            .await;
+        McpListing {
+            tools,
+            servers: self.mcp.summaries(),
+            unlisted: self.mcp.unlisted().await,
+        }
     }
 
     /// The shell prelude that loads the runtime env file and resolves the browser. Empty only

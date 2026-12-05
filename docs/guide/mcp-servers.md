@@ -1,6 +1,6 @@
 # MCP servers and Craft apps
 
-Extra MCP servers reach a Session through the `execute` tool, never as separate tools. A server named `photocraft` becomes `tools.photocraft.<tool>(...)` inside `execute`. A server can be global, or gated so that only the Projects that switch it on see it. The Craft apps (`photocraft`, `deckcraft` and the rest of `scripts/verify-craft.tsv`) and FigCraft use the gate.
+Extra MCP servers reach a Session through the `execute` tool, never as separate tools. A server named `photocraft` answers `tools.call("photocraft.<tool>", ...)` inside `execute`. A server can be global, or gated so that only the Projects that switch it on see it. The Craft apps (`photocraft`, `deckcraft` and the rest of `scripts/verify-craft.tsv`) and FigCraft use the gate.
 
 ## Add a server
 
@@ -19,10 +19,10 @@ Edit `<config-root>/mcp.json` (default `~/.config/emberloop-rs/mcp.json`; `--con
 - `url` speaks Streamable HTTP; `"transport": "sse"` selects the legacy HTTP+SSE protocol. `headers` are sent on every request. A `url` entry takes no `args` or `setup`.
 - Optional on any entry: `include` and `exclude` (tool names), `enabled`, `summary`, `project`.
 - `"gated": true` hides the server unless the Session's Project lists an enabled tool with the same name. An entry without `gated` is global.
-- A server starts on its first call, not when the Session opens. Its tool list comes from `<config-root>/mcp-cache/<server>.json`, written by the last connect; a restart keeps that list, and `rm` of the file refreshes it. Call it from `execute`:
+- A server starts on its first call, not when the Session opens. Its tool list comes from `<config-root>/mcp-cache/<server>.json`, written by the last connect; a restart keeps that list, and `rm` of the file refreshes it. A server whose first listing is still running after 1.5 s shows in `tools.servers()` as `server <name> is starting; run this call again`, and a bare tool name raises that message; `tools.call("<server>.<tool>", ...)` starts it at once. Call it from `execute`:
 
 ```python
-print(tools.docs.search(query="rate limits"))
+print(tools.call("docs.search", query="rate limits"))
 ```
 
 ## Switch a gated server on for a Project

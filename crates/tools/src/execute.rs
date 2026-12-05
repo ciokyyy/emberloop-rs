@@ -13,7 +13,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::{McpTool, ToolError, ToolResult, Toolbox};
+use crate::{McpListing, ToolError, ToolResult, Toolbox};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 120;
 const MAX_TIMEOUT_SECS: u64 = 600;
@@ -531,7 +531,7 @@ fn prepare_bridge(
     toolbox: &Toolbox,
     dir: &Path,
     code: &str,
-    mcp: &[McpTool],
+    mcp: &McpListing,
     exit_path: &Path,
 ) -> ToolResult<Bridge> {
     let (state, exec_path) = BridgeState::create(toolbox.spill_dir(), code, true)?;
@@ -607,7 +607,7 @@ struct KeepaliveSlot {
     _keepalive: Arc<std::sync::Mutex<Option<BridgeKeepalive>>>,
 }
 
-async fn run_background(toolbox: &Toolbox, code: &str, mcp: &[McpTool]) -> ToolResult<String> {
+async fn run_background(toolbox: &Toolbox, code: &str, mcp: &McpListing) -> ToolResult<String> {
     let dir = create_bridge_dir()?;
     let slot: Arc<std::sync::Mutex<Option<BridgeKeepalive>>> = Arc::default();
     let exec: Arc<std::sync::Mutex<Option<u64>>> = Arc::default();
@@ -898,7 +898,7 @@ impl Drop for ReplWorker {
 }
 
 impl ReplWorker {
-    async fn spawn(toolbox: &Toolbox, mcp: &[McpTool]) -> ToolResult<Self> {
+    async fn spawn(toolbox: &Toolbox, mcp: &McpListing) -> ToolResult<Self> {
         let dir = repl_dir()?;
         let sock_path = dir.join("sock");
         let mcp_json = serde_json::to_string(&mcp_stub(mcp)).unwrap_or_else(|_| "{}".to_string());
@@ -1019,7 +1019,7 @@ async fn repl_turn(
     worker: &mut ReplWorker,
     toolbox: &Toolbox,
     code: &str,
-    mcp: &[McpTool],
+    mcp: &McpListing,
     exec_slot: &std::sync::Mutex<Option<u64>>,
 ) -> ToolResult<ReplOutput> {
     let (state, exec_path) = BridgeState::create(toolbox.spill_dir(), code, false)?;
@@ -1104,7 +1104,7 @@ async fn run_repl(
     toolbox: &Toolbox,
     args: &ExecuteArgs,
     timeout_secs: u64,
-    mcp: &[McpTool],
+    mcp: &McpListing,
 ) -> ToolResult<(String, Vec<Image>)> {
     let runtime = toolbox.repl().cloned().ok_or_else(|| {
         ToolError::msg("nested execute is not supported inside an execute script")
@@ -1274,27 +1274,40 @@ fn tail_lines(s: &str, n: usize) -> String {
 
 /// The MCP tool list `tools.py` loads: specs for `search`/`help`, summaries for
 /// `servers()`, and a bare alias for each name only one server exposes.
-fn mcp_stub(tools: &[McpTool]) -> Value {
+fn mcp_stub(listing: &McpListing) -> Value {
     let mut specs = Map::new();
-    let mut servers = Map::new();
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-    for tool in tools {
+    for tool in &listing.tools {
         specs.insert(
             tool.call_name.clone(),
             json!({"sig": tool.signature, "desc": tool.description}),
         );
-        servers
-            .entry(tool.server.clone())
-            .or_insert_with(|| json!(tool.summary));
         *counts.entry(tool.name.as_str()).or_default() += 1;
     }
     let mut aliases = Map::new();
-    for tool in tools {
+    for tool in &listing.tools {
         if counts.get(tool.name.as_str()) == Some(&1) {
             aliases.insert(tool.name.clone(), json!(tool.call_name));
         }
     }
-    json!({"specs": specs, "servers": servers, "aliases": aliases})
+    let mut servers: Map<String, Value> = listing
+        .servers
+        .iter()
+        .map(|(server, summary)| (server.clone(), json!(summary)))
+        .collect();
+    let mut pending = Map::new();
+    for unlisted in &listing.unlisted {
+        let message = match &unlisted.error {
+            Some(error) => error.clone(),
+            None => format!(
+                "server {} is starting; run this call again",
+                unlisted.server
+            ),
+        };
+        servers.insert(unlisted.server.clone(), json!(message));
+        pending.insert(unlisted.server.clone(), json!(message));
+    }
+    json!({"specs": specs, "servers": servers, "aliases": aliases, "pending": pending})
 }
 
 fn build_tools_py(sock_path: &Path, mcp_json: &str, exec_path: &Path) -> String {
@@ -1586,6 +1599,9 @@ def help(name):
 def __getattr__(name):
     target = _MCP["aliases"].get(name)
     if target is None:
+        pending = _MCP.get("pending") or {}
+        if pending:
+            raise AttributeError("tools not listed yet: %s" % "; ".join(pending[key] for key in sorted(pending)))
         raise AttributeError("module %r has no attribute %r" % (__name__, name))
     return lambda **kwargs: _call(target, kwargs)
 "#;
@@ -1593,7 +1609,7 @@ def __getattr__(name):
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ToolConfig;
+    use crate::{McpTool, ToolConfig, Unlisted};
 
     async fn run(toolbox: Arc<Toolbox>, args: &Value) -> ToolResult<String> {
         run_parts(toolbox, args).await.map(|(text, _)| text)
@@ -1627,6 +1643,72 @@ mod tests {
         .await
         .unwrap();
         assert!(loaded.contains("lines"), "got: {loaded}");
+    }
+
+    #[tokio::test]
+    async fn the_stub_marks_a_pending_server_and_still_calls_listed_tools() {
+        let dir = tempfile::tempdir().unwrap();
+        let listing = McpListing {
+            tools: vec![McpTool {
+                server: "fast".to_string(),
+                summary: "Fast.".to_string(),
+                name: "echo".to_string(),
+                call_name: "fast.echo".to_string(),
+                signature: "fast.echo(text)".to_string(),
+                description: "Echo.".to_string(),
+            }],
+            servers: BTreeMap::from([
+                ("fast".to_string(), "Fast.".to_string()),
+                ("slow".to_string(), "Slow.".to_string()),
+            ]),
+            unlisted: vec![Unlisted {
+                server: "slow".to_string(),
+                summary: "Slow.".to_string(),
+                error: None,
+            }],
+        };
+        let mcp_json = serde_json::to_string(&mcp_stub(&listing)).unwrap();
+        fs::write(
+            dir.path().join("tools.py"),
+            build_tools_py(&dir.path().join("sock"), &mcp_json, Path::new("")),
+        )
+        .unwrap();
+        let script = r#"import json, tools
+out = {"servers": tools.servers()}
+try:
+    tools.slow_only
+except AttributeError as e:
+    out["pending"] = str(e)
+try:
+    tools.call("slow.other", x=1)
+except AttributeError as e:
+    out["call"] = "pending"
+except OSError:
+    out["call"] = "bridge"
+print(json.dumps(out))
+"#;
+        let output = std::process::Command::new(python_bin())
+            .current_dir(dir.path())
+            .args(["-c", script])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let verdict: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(verdict["servers"]["fast"], "Fast.");
+        assert_eq!(
+            verdict["servers"]["slow"], "server slow is starting; run this call again",
+            "servers() marks a pending server"
+        );
+        assert_eq!(
+            verdict["call"], "bridge",
+            "tools.call is not blocked by the pending guard"
+        );
+        assert!(
+            verdict["pending"].as_str().is_some_and(|text| {
+                text.contains("tools not listed yet: server slow is starting; run this call again")
+            }),
+            "{verdict}"
+        );
     }
 
     #[tokio::test]

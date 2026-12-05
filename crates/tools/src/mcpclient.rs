@@ -89,26 +89,33 @@ struct Server {
     entry: Entry,
     /// Why this server cannot be used; it still answers with the reason.
     error: Option<String>,
-    /// When this url server last failed to connect and why.
+    /// When this server last failed to connect and why; a url entry also backs off on it.
     failed: std::sync::Mutex<Option<(Instant, String)>>,
 }
 
 impl Server {
     fn recent_failure(&self) -> Option<String> {
         self.entry.url.as_ref()?;
+        self.last_failure().filter(|_| {
+            let failed = self
+                .failed
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            failed
+                .as_ref()
+                .is_some_and(|(at, _)| *at + FAILURE_BACKOFF > Instant::now())
+        })
+    }
+
+    fn last_failure(&self) -> Option<String> {
         let failed = self
             .failed
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        failed
-            .as_ref()
-            .and_then(|(at, error)| (*at + FAILURE_BACKOFF > Instant::now()).then(|| error.clone()))
+        failed.as_ref().map(|(_, error)| error.clone())
     }
 
     fn remember_failure(&self, error: &str) {
-        if self.entry.url.is_none() {
-            return;
-        }
         *self
             .failed
             .lock()
@@ -146,6 +153,21 @@ pub struct McpTool {
     pub call_name: String,
     pub signature: String,
     pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unlisted {
+    pub server: String,
+    pub summary: String,
+    pub error: Option<String>,
+}
+
+/// What `execute` sees of MCP: every cached tool, every server's summary, and the servers that missed the wait.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct McpListing {
+    pub tools: Vec<McpTool>,
+    pub servers: BTreeMap<String, String>,
+    pub unlisted: Vec<Unlisted>,
 }
 
 /// Why `call_within` gave up; `find` maps these onto fallback telemetry.
@@ -297,6 +319,26 @@ impl McpRegistry {
             &server.name,
             &cache::key(&server.entry),
         )
+    }
+
+    pub fn summaries(&self) -> BTreeMap<String, String> {
+        self.servers
+            .iter()
+            .map(|server| (server.name.clone(), server.entry.summary.clone()))
+            .collect()
+    }
+
+    pub async fn unlisted(&self) -> Vec<Unlisted> {
+        let connected = self.connected.read().await;
+        self.servers
+            .iter()
+            .filter(|server| self.cached(server).is_none() && !connected.contains_key(&server.name))
+            .map(|server| Unlisted {
+                server: server.name.clone(),
+                summary: server.entry.summary.clone(),
+                error: server.error.clone().or_else(|| server.last_failure()),
+            })
+            .collect()
     }
 
     fn spawn_lists(&self) -> mpsc::Receiver<(usize, ToolResult<Vec<Tool>>)> {

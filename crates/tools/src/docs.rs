@@ -125,9 +125,9 @@ fn render_mcp(toolbox: &Toolbox) -> String {
 
 MCP servers are never exposed as top-level harness tools; call them inside `execute`:
 
-- `tools.<server>.<tool>(**kwargs)` or `tools.call("<server>.<tool>", **kwargs)`
+- `tools.call("<server>.<tool>", **kwargs)`
 - `tools.<tool>(**kwargs)` works as a bare alias when only one server defines `<tool>`
-- `tools.servers()` lists configured servers and connection status
+- `tools.servers()` lists every enabled server and its summary; one whose first listing is still running shows `server <name> is starting; run this call again`, and an unresolved bare name raises `tools not listed yet:` with that message
 "#
     )
 }

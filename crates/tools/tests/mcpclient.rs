@@ -392,6 +392,107 @@ async fn an_invalid_entry_lists_no_tools_even_with_a_stale_cache() {
 }
 
 #[tokio::test]
+async fn a_slow_first_listing_is_unlisted_and_caches_after_the_connect() {
+    let fixture = setup();
+    let log = fixture.root.parent().expect("parent").join("starts.log");
+    let fast_log = fixture.root.parent().expect("parent").join("fast.log");
+    let mut slow = logged_fake(&log, &[("ping", "Answer.")]);
+    slow["fake"]["env"]["FAKE_MCP_DELAY_MS"] = json!("2500");
+    slow["fake"]["summary"] = json!("Slow fake.");
+    slow["fast"] = logged_fake(&fast_log, &[("pong", "Answer.")])["fake"].clone();
+    let toolbox = toolbox_with(&fixture, slow);
+    let listing = toolbox.mcp_tools_soon().await;
+
+    let listed: Vec<&str> = listing
+        .tools
+        .iter()
+        .map(|tool| tool.call_name.as_str())
+        .collect();
+    assert_eq!(listed, vec!["fast.pong"], "the fast server is listed");
+    assert!(
+        cached(&fixture, "fast").is_file(),
+        "the fast listing wrote its cache"
+    );
+    let unlisted: Vec<&str> = listing
+        .unlisted
+        .iter()
+        .map(|item| item.server.as_str())
+        .collect();
+    assert_eq!(unlisted, vec!["fake"], "the slow server is unlisted");
+    assert!(
+        listing.unlisted[0].error.is_none(),
+        "a starting server is not a failure: {:?}",
+        listing.unlisted[0]
+    );
+    assert_eq!(
+        listing.servers.get("fake").map(String::as_str),
+        Some("Slow fake."),
+        "every enabled server keeps its summary"
+    );
+
+    toolbox
+        .call("fake.ping", &json!({}))
+        .await
+        .expect("the call joins the connect that outlived the wait");
+    assert!(
+        cached(&fixture, "fake").is_file(),
+        "the tracked connect stored its list"
+    );
+}
+
+#[tokio::test]
+async fn an_invalid_entry_is_unlisted_with_its_error() {
+    let fixture = setup();
+    let listing = toolbox_with(&fixture, json!({"web": {"summary": "Web."}}))
+        .mcp_tools_soon()
+        .await;
+    assert_eq!(
+        listing.servers.get("web").map(String::as_str),
+        Some("Web."),
+        "an invalid entry is still a listed server"
+    );
+    let unlisted = listing.unlisted.first().expect("unlisted");
+    assert_eq!(unlisted.server, "web");
+    assert!(
+        unlisted
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("command")),
+        "an invalid entry is unlisted with the reason: {unlisted:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_zero_tool_cached_server_appears_in_servers() {
+    let fixture = setup();
+    let log = fixture.root.parent().expect("parent").join("starts.log");
+    let mut empty = logged_fake(&log, &[]);
+    empty["fake"]["summary"] = json!("Empty fake.");
+    toolbox_with(&fixture, empty.clone())
+        .mcp_tools()
+        .await
+        .expect("tools");
+    assert!(cached(&fixture, "fake").is_file(), "the empty list cached");
+
+    let listing = toolbox_with(&fixture, empty).mcp_tools_soon().await;
+    assert!(
+        listing.tools.is_empty(),
+        "a zero-tool server lists no tools"
+    );
+    assert!(
+        listing.unlisted.is_empty(),
+        "a cached empty list is a hit: {:?}",
+        listing.unlisted
+    );
+    assert_eq!(
+        listing.servers.get("fake").map(String::as_str),
+        Some("Empty fake."),
+        "a zero-tool server still appears in servers()"
+    );
+    assert_eq!(starts(&log), 1, "the second listing started nothing");
+}
+
+#[tokio::test]
 async fn mcp_call_reaches_the_server_and_returns_its_text() {
     let fixture = setup();
     let toolbox = toolbox_with(&fixture, fake("fake", json!({})));
