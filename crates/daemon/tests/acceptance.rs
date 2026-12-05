@@ -481,14 +481,16 @@ async fn mcp_names(
     config_root: &Path,
     project_tools: Option<Vec<String>>,
 ) -> Vec<String> {
-    let toolbox = Toolbox::new(mcp_tool_config(
+    let mut config = mcp_tool_config(
         root.to_path_buf(),
         root.join("spill"),
         config_root,
         None,
         project_tools,
-    ))
-    .unwrap();
+    );
+    config.session_url = None;
+    config.mcp_host_url = None;
+    let toolbox = Toolbox::new(config).unwrap();
     let mut names: Vec<String> = toolbox
         .mcp_tools()
         .await

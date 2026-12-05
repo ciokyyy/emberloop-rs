@@ -8,7 +8,7 @@ use std::io::Read;
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::AppState;
 use axum::body::Body;
@@ -26,7 +26,7 @@ use prompts::{PromptStore, PromptWatcher};
 use proxy::{ProxyConfig, ProxyState};
 use rust_embed::RustEmbed;
 use store::{DataRoot, ProjectsStore, SessionsStore};
-use tools::{McpServer, ToolConfig, Toolbox};
+use tools::{mcp_host::McpHost, McpServer, ToolConfig, Toolbox};
 
 pub mod binaries;
 pub mod claude_login;
@@ -486,6 +486,7 @@ pub struct Daemon {
     pub prompts: Arc<PromptStore>,
     pub app_state: AppState,
     pub proxy_state: ProxyState,
+    pub mcp_host: Arc<McpHost>,
     harness: Arc<dyn harness::Harness>,
     _watcher: PromptWatcher,
     /// The Sessions to prompt once the listener is up after an update.
@@ -539,6 +540,12 @@ impl Daemon {
                 Arc::new(ClaudeSource),
             ],
         ));
+        let mcp_host = Arc::new(McpHost::new(
+            Some(config.config_root.join("mcp.json")),
+            config.config_root.clone(),
+            tools::graph::default_bin_dirs(),
+            config.data_root.clone(),
+        ));
         let mut app_state = AppState::with_prompts(
             data_root.clone(),
             projects.clone(),
@@ -549,6 +556,7 @@ impl Daemon {
         .with_models(models)
         .with_tool_keys_file(config.config_root.join("tool-keys.json"))
         .with_figcraft(config.config_root.join("mcp.json"))
+        .with_mcp_host(Arc::clone(&mcp_host))
         .with_global_skills(config.global_skills.clone())
         .with_groq_keys(keys_file.clone(), api::transcribe::GROQ_URL)
         .with_binaries(Arc::new(binaries::BinariesChecker::new(&config.data_root)));
@@ -649,6 +657,7 @@ impl Daemon {
             sessions,
             prompts,
             app_state,
+            mcp_host,
             proxy_state,
             harness,
             _watcher: watcher,
@@ -765,6 +774,17 @@ impl Daemon {
                 }
             });
         }
+        let mcp_host = Arc::clone(&self.mcp_host);
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(30));
+            loop {
+                tick.tick().await;
+                let stopped = mcp_host.stop_idle(Instant::now()).await;
+                if stopped > 0 {
+                    tracing::info!(stopped, "stopped idle MCP servers");
+                }
+            }
+        });
         axum::serve(listener, app)
             .with_graceful_shutdown(shutdown_signal())
             .await?;
@@ -869,6 +889,8 @@ pub fn mcp_tool_config(
     global_skills: Option<PathBuf>,
     project_tools: Option<Vec<String>>,
 ) -> ToolConfig {
+    let session_url = std::env::var("EMBERLOOP_SESSION_URL").ok();
+    let mcp_host_url = session_url.as_ref().map(|url| format!("{url}/mcp"));
     ToolConfig {
         env_file: Some(config_root.join("env")),
         tool_keys_file: Some(config_root.join("tool-keys.json")),
@@ -876,7 +898,8 @@ pub fn mcp_tool_config(
         prompts_dir: Some(config_root.join("prompts")),
         project_tools,
         global_skills,
-        session_url: std::env::var("EMBERLOOP_SESSION_URL").ok(),
+        session_url,
+        mcp_host_url,
         reviewer: std::env::var("EMBERLOOP_REVIEWER").as_deref() == Ok("1"),
         subagent_role: std::env::var("EMBERLOOP_SUBAGENT_ROLE")
             .ok()

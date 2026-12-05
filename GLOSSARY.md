@@ -31,3 +31,11 @@ An ordered list of model and reasoning-effort rungs assigned to a Reviewer role 
 
 **Goldfish Tier Ladder**:
 The `goldfish_tiers` Fallback Ladder an Intelligence Tier picks for a Goldfish, kept separate so reviewers can run a model family different from the Elephant's; an empty ladder inherits the matching `subagent_tiers` ladder.
+
+**MCP host**:
+The one long-lived pool, inside the daemon, that owns the MCP servers Sessions share instead of starting their own. A Session's `emberloop-daemon mcp` process asks it to list tools and to run a call; it never starts a shared server itself.
+_Avoid_: hub, gateway, proxy
+
+**Sharing scope**:
+How widely one running MCP server is shared, set per server in `mcp.json`: `root` (default, one copy per Project root), `global` (one copy for every Session) or `session` (one copy inside the Session's own tool process, for a server with per-client state).
+_Avoid_: mode, isolation level

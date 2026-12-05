@@ -26,6 +26,10 @@ Edit `<config-root>/mcp.json` (default `~/.config/emberloop-rs/mcp.json`; `--con
 print(tools.call("docs.search", query="rate limits"))
 ```
 
+## Where a server runs
+
+A `root` or `global` server runs inside the daemon's MCP host, so two Sessions on one Project share one process; the daemon stops it after ten idle minutes unless `persistent` is set, and a `session` server belongs to its Session's tool process. The tool process reaches the host over `POST /api/sessions/<id>/mcp/list` and `/mcp/call`, which trust only the Session id in the path, the same trust model as the rest of the API. Any local process that knows a Session id can call the servers that Session's Project enables, and a daemon bound to a non-loopback host exposes those servers to the network, so keep the default loopback bind unless you mean it.
+
 ## Switch a gated server on for a Project
 
 Open the Project's tools drawer (the tools icon in the Project header) and flip the app's `Switch`. The same thing over HTTP, with the daemon at its default port:

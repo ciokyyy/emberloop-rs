@@ -50,6 +50,7 @@ crates/daemon/src/tooldisplay.rs	1
 crates/daemon/src/update.rs	65
 crates/daemon/tests/acceptance.rs	1
 crates/daemon/tests/claude_login.rs	2
+crates/daemon/tests/mcp_host.rs	2
 crates/daemon/tests/mcp_stdout.rs	1
 crates/daemon/tests/providers.rs	1
 crates/daemon/tests/runner.rs	17
