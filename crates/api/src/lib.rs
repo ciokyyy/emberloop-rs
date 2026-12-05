@@ -4,6 +4,7 @@ pub mod build;
 pub mod design;
 pub mod driver;
 pub mod files;
+pub mod mcp_host;
 pub mod models;
 pub mod persist;
 pub mod personas;

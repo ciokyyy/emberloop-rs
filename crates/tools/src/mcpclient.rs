@@ -29,8 +29,8 @@ mod cache;
 mod design;
 mod sse;
 
-pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
-pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 /// A url server that failed to connect is left alone this long, so a model that
 /// keeps asking for its tools does not handshake on every request.
 const FAILURE_BACKOFF: Duration = Duration::from_secs(30);

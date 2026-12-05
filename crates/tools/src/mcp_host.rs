@@ -11,7 +11,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::mcpclient::{McpRegistry, Scope, WithinError, CALL_TIMEOUT, CONNECT_TIMEOUT};
+use crate::mcpclient::{McpRegistry, Scope, WithinError};
+pub use crate::mcpclient::{CALL_TIMEOUT, CONNECT_TIMEOUT};
 
 /// A shared server unused for this long is stopped by the daemon's reaper.
 pub const IDLE: Duration = Duration::from_secs(600);

@@ -1057,6 +1057,16 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/sessions/{id}/steer", post(steer_session))
         .route("/api/sessions/{id}/cancel", post(cancel_session))
+        .route(
+            "/api/sessions/{id}/mcp/list",
+            post(crate::mcp_host::list)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route(
+            "/api/sessions/{id}/mcp/call",
+            post(crate::mcp_host::call)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
         .route("/api/builds", get(crate::build::list))
         .route(
             "/api/sessions/{id}/build",

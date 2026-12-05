@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use store::{DataRoot, EventLog, ProjectsStore, SessionsStore};
 use tokio::sync::RwLock;
+use tools::mcp_host::McpHost;
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -262,6 +263,7 @@ pub struct AppState {
     pub supervisor: crate::supervision::Supervisor,
     /// Web Push: the VAPID keypair and the browsers that subscribed.
     pub push: Arc<crate::push::Push>,
+    pub mcp_host: Arc<McpHost>,
 }
 
 impl AppState {
@@ -289,6 +291,12 @@ impl AppState {
         let steers = SteerQueues::with_dir(data_root.sessions_dir());
         let settings = load_settings(data_root.root());
         let push = Arc::new(crate::push::Push::load(data_root.root()));
+        let mcp_host = Arc::new(McpHost::new(
+            None,
+            data_root.root().to_path_buf(),
+            Vec::new(),
+            data_root.root().to_path_buf(),
+        ));
         Self {
             data_root,
             projects,
@@ -308,6 +316,7 @@ impl AppState {
             designs: Arc::new(crate::design::Designs::default()),
             supervisor: crate::supervision::Supervisor::new(),
             push,
+            mcp_host,
         }
     }
 
@@ -358,6 +367,11 @@ impl AppState {
 
     pub fn with_supervisor(mut self, supervisor: crate::supervision::Supervisor) -> Self {
         self.supervisor = supervisor;
+        self
+    }
+
+    pub fn with_mcp_host(mut self, mcp_host: Arc<McpHost>) -> Self {
+        self.mcp_host = mcp_host;
         self
     }
 
