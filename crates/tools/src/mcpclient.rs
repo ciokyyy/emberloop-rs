@@ -22,14 +22,15 @@ use tokio::sync::{mpsc, oneshot, Mutex, RwLock};
 
 use crate::figcraft;
 use crate::graph;
+use crate::mcp_host::{HostKind, HostLink};
 use crate::{ToolError, ToolResult};
 
 mod cache;
 mod design;
 mod sse;
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
-const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 /// A url server that failed to connect is left alone this long, so a model that
 /// keeps asking for its tools does not handshake on every request.
 const FAILURE_BACKOFF: Duration = Duration::from_secs(30);
@@ -214,6 +215,7 @@ pub struct McpRegistry {
     locks: BTreeMap<String, Arc<Mutex<()>>>,
     /// Connect tasks still running; aborted when the registry drops.
     pending: std::sync::Mutex<Vec<tokio::task::AbortHandle>>,
+    host: Option<HostLink>,
 }
 
 impl McpRegistry {
@@ -234,6 +236,7 @@ impl McpRegistry {
             servers: Vec::new(),
             error: None,
             cache_dir: file.and_then(Path::parent).map(|dir| dir.join("mcp-cache")),
+            host: None,
             connected: Arc::new(RwLock::new(BTreeMap::new())),
             projects: RwLock::new(BTreeMap::new()),
             locks: BTreeMap::new(),
@@ -378,6 +381,34 @@ impl McpRegistry {
                 let _ = tx.try_send((idx, Ok(tools)));
                 continue;
             }
+            if let Some(host) = self.link(&server.name) {
+                let host = host.clone();
+                let cache_dir = self.cache_dir.clone();
+                let name = server.name.clone();
+                let entry = server.entry.clone();
+                let server = Arc::clone(server);
+                let tx = tx.clone();
+                let task = tokio::spawn(async move {
+                    let result = host
+                        .list(&name, CONNECT_TIMEOUT)
+                        .await
+                        .inspect(|tools| {
+                            if let Some(dir) = cache_dir.as_deref() {
+                                cache::remember(dir, &name, &cache::key(&entry), tools);
+                            }
+                        })
+                        .inspect_err(|error| {
+                            if error.kind == HostKind::Failed {
+                                server.remember_failure(&error.message);
+                            }
+                        });
+                    let _ = tx
+                        .send((idx, result.map_err(|error| ToolError::msg(error.message))))
+                        .await;
+                });
+                self.track(task.abort_handle());
+                continue;
+            }
             let server = Arc::clone(server);
             let root = self.root.clone();
             let connected = Arc::clone(&self.connected);
@@ -432,6 +463,9 @@ impl McpRegistry {
 
     async fn attempt_retry(&self, name: &str, args: &Value) -> ToolResult<String> {
         let server = name.split_once('.').map_or(name, |(server, _)| server);
+        if self.link(server).is_some() {
+            return self.attempt(name, args).await;
+        }
         match self.attempt(name, args).await {
             Err(error) if self.transport_closed(server, &error).await => {
                 self.connected.write().await.remove(server);
@@ -485,6 +519,53 @@ impl McpRegistry {
         self.connected.read().await.len()
     }
 
+    pub fn with_host(mut self, host: HostLink) -> Self {
+        self.host = Some(host);
+        self
+    }
+
+    fn link(&self, server: &str) -> Option<&HostLink> {
+        self.host.as_ref().filter(|_| self.shared(server))
+    }
+
+    fn shared(&self, server: &str) -> bool {
+        self.scope_of(server)
+            .is_some_and(|scope| scope != Scope::Session)
+    }
+
+    pub(crate) async fn list_one(
+        &self,
+        server_name: &str,
+        budget: Duration,
+    ) -> Result<Vec<Tool>, WithinError> {
+        let Some(server) = self.servers.iter().find(|it| it.name == server_name) else {
+            return Err(WithinError::Failed(ToolError::msg(format!(
+                "unknown tool {server_name:?}"
+            ))));
+        };
+        if let Some(error) = &server.error {
+            return Err(WithinError::Failed(ToolError::msg(error.clone())));
+        }
+        if let Some(tools) = self.cached(server) {
+            return Ok(tools);
+        }
+        match tokio::time::timeout(budget, self.spawn_warm(Arc::clone(server))).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(error))) => return Err(WithinError::Failed(error)),
+            Ok(Err(_)) => {
+                return Err(WithinError::Failed(ToolError::msg(
+                    "the connect task ended without an answer",
+                )))
+            }
+            Err(_) => return Err(WithinError::Warming),
+        }
+        let ready = self
+            .ensure(server_name)
+            .await
+            .map_err(WithinError::Failed)?;
+        Ok(ready.tools.clone())
+    }
+
     /// Calls `name` with a warmup budget for a cold connect and a tighter budget for the
     /// RPC. A timed-out connect is not aborted: it stays tracked and the next call finds
     /// it warm.
@@ -508,6 +589,12 @@ impl McpRegistry {
         };
         if let Some(error) = &server.error {
             return Err(WithinError::Failed(ToolError::msg(error.clone())));
+        }
+        if let Some(host) = self.link(server_name) {
+            return host
+                .call(name, args, Some((connect_budget, call_budget)))
+                .await
+                .map_err(WithinError::from);
         }
         if !self.connected.read().await.contains_key(server_name) {
             let warm = self.spawn_warm(Arc::clone(server));
@@ -570,6 +657,12 @@ impl McpRegistry {
         };
         if let Some(error) = &server.error {
             return Err(ToolError::msg(error.clone()));
+        }
+        if let Some(host) = self.link(server_name) {
+            return host
+                .call(name, args, None)
+                .await
+                .map_err(|error| ToolError::msg(error.message));
         }
         let connected = self.ensure(server_name).await?;
         connected.touch();

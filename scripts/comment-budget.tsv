@@ -123,6 +123,7 @@ crates/tools/src/intercept.rs	25
 crates/tools/src/jail.rs	12
 crates/tools/src/lib.rs	44
 crates/tools/src/mcp.rs	5
+crates/tools/src/mcp_host.rs	13
 crates/tools/src/mcpclient.rs	54
 crates/tools/src/mcpclient/cache.rs	10
 crates/tools/src/mcpclient/design.rs	4
@@ -144,6 +145,7 @@ crates/tools/tests/contract.rs	9
 crates/tools/tests/figcraft_live.rs	1
 crates/tools/tests/find.rs	3
 crates/tools/tests/hidden_build.rs	1
+crates/tools/tests/mcp_host.rs	1
 crates/tools/tests/mcpclient.rs	3
 crates/tools/tests/tools.rs	3
 web/src/lib/brands.ts	3

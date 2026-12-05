@@ -17,6 +17,7 @@ pub mod grep;
 pub mod intercept;
 pub mod jail;
 pub mod mcp;
+pub mod mcp_host;
 pub mod mcpclient;
 pub mod overflow;
 pub mod personas;
@@ -95,6 +96,7 @@ pub struct ToolConfig {
     pub global_skills: Option<PathBuf>,
     /// `<config root>/prompts`: the prompt overrides `el://docs` lists.
     pub prompts_dir: Option<PathBuf>,
+    pub mcp_host_url: Option<String>,
     pub session_url: Option<String>,
     pub reviewer: bool,
     pub subagent_role: Option<String>,
@@ -129,6 +131,7 @@ impl ToolConfig {
             global_skills: None,
             prompts_dir: None,
             session_url: None,
+            mcp_host_url: None,
             reviewer: false,
             subagent_role: None,
             max_call_secs: None,
@@ -210,12 +213,17 @@ impl Toolbox {
             jail = jail.with_extra_root(global);
         }
         let background = Arc::new(background::BackgroundManager::new(spill_dir, &config.root));
-        let mcp = Arc::new(mcpclient::McpRegistry::load_with(
+        let mcp = mcpclient::McpRegistry::load_with(
             &config.root,
             config.mcp_file.as_deref(),
             &config.bin_dirs,
             config.project_tools.as_deref(),
-        ));
+        );
+        let mcp = match &config.mcp_host_url {
+            Some(url) => mcp.with_host(mcp_host::HostLink::new(url.clone())),
+            None => mcp,
+        };
+        let mcp = Arc::new(mcp);
         Ok(Self {
             background,
             config,

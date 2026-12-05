@@ -83,7 +83,7 @@ fn render_mcp(toolbox: &Toolbox) -> String {
 
 ## File format
 
-`mcp.json` uses a Claude-compatible `mcpServers` object. An entry gives exactly one of `command` (a stdio child process) or `url` (a remote Streamable HTTP or legacy SSE endpoint). Nothing starts when the Session opens: a server's tools are listed from `<config root>/mcp-cache/<server>.json`, the list its last connect answered with, and the server itself starts on its first call. Delete that file to make the next listing connect again. A connected stdio server runs in its own process group and terminates when the Session's tool server stops.
+`mcp.json` uses a Claude-compatible `mcpServers` object. An entry gives exactly one of `command` (a stdio child process) or `url` (a remote Streamable HTTP or legacy SSE endpoint). Nothing starts when the Session opens: a server's tools are listed from `<config root>/mcp-cache/<server>.json`, the list its last connect answered with, and the server itself starts on its first call. Delete that file to make the next listing connect again. A server whose `scope` is `root` (the default) or `global` runs in the daemon's shared MCP host: one process per Project root, or one for every root with `global`, stopped after 10 idle minutes; a `session` server runs in the Session's own tool process, in its own process group, and terminates when that process stops.
 
 ```json
 {{
