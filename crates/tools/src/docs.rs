@@ -120,6 +120,8 @@ fn render_mcp(toolbox: &Toolbox) -> String {
 - `project` (string): optional project name override for the `graph` server.
 - `setup` (string[][]): argv commands run once per `CBM_CACHE_DIR` before first start.
 - `gated` (bool, default `false`): hide the server unless the Session's Project enables a tool with the server's name.
+- `scope` (`"root"`, `"global"` or `"session"`, default `"root"`): where a shared server process runs; `global` there says where the process runs, not whether the server is gated.
+- `persistent` (bool, default `false`): keep a shared server running instead of stopping it once idle.
 
 ## Using MCP tools from `execute`
 

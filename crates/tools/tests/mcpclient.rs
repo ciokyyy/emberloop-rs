@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
+use tools::mcpclient::McpRegistry;
 use tools::{ToolConfig, Toolbox};
 
 struct Fixture {
@@ -527,6 +528,32 @@ async fn a_killed_server_is_started_again_for_the_next_call() {
     }
     let out = toolbox
         .call("fake.echo", &json!({"x": 2}))
+        .await
+        .expect("a fresh server answers the next call");
+    assert_eq!(out, "echo:{\"x\":2}");
+}
+
+#[tokio::test]
+async fn a_killed_server_is_started_again_by_call_within() {
+    let fixture = setup();
+    fs::write(
+        &fixture.mcp,
+        json!({ "mcpServers": fake("fake", json!({"env": {"FAKE_MCP_EXIT_AFTER": "1"}})) })
+            .to_string(),
+    )
+    .expect("mcp config");
+    let registry = McpRegistry::load(&fixture.root, Some(&fixture.mcp), None);
+    let budget = std::time::Duration::from_millis(2000);
+    registry
+        .call_within("fake.echo", &json!({"x": 1}), budget, budget)
+        .await
+        .expect("first call");
+    let mut settle = tokio::time::interval(std::time::Duration::from_millis(25));
+    for _ in 0..8 {
+        settle.tick().await;
+    }
+    let out = registry
+        .call_within("fake.echo", &json!({"x": 2}), budget, budget)
         .await
         .expect("a fresh server answers the next call");
     assert_eq!(out, "echo:{\"x\":2}");

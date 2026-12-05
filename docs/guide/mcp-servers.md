@@ -17,7 +17,8 @@ Edit `<config-root>/mcp.json` (default `~/.config/emberloop-rs/mcp.json`; `--con
 ```
 
 - `url` speaks Streamable HTTP; `"transport": "sse"` selects the legacy HTTP+SSE protocol. `headers` are sent on every request. A `url` entry takes no `args` or `setup`.
-- Optional on any entry: `include` and `exclude` (tool names), `enabled`, `summary`, `project`.
+- Optional on any entry: `include` and `exclude` (tool names), `enabled`, `summary`, `project`, `scope`, `persistent`.
+- `"scope"`: `root` (the default) shares one server process per Project root, `global` shares it across roots, and `session` keeps it to this Session's own tool process. `"persistent": true` keeps a shared server running instead of stopping it once idle. `scope: global` is unrelated to `gated`: it says where the process runs, not whether the Session sees the server. A `session`-scope server stops with the Session's tool process.
 - `"gated": true` hides the server unless the Session's Project lists an enabled tool with the same name. An entry without `gated` is global.
 - A server starts on its first call, not when the Session opens. Its tool list comes from `<config-root>/mcp-cache/<server>.json`, written by the last connect; a restart keeps that list, and `rm` of the file refreshes it. A server whose first listing is still running after 1.5 s shows in `tools.servers()` as `server <name> is starting; run this call again`, and a bare tool name raises that message; `tools.call("<server>.<tool>", ...)` starts it at once. Call it from `execute`:
 
@@ -39,7 +40,7 @@ curl -X PATCH http://127.0.0.1:3000/api/projects/<id> \
 
 ## Craft apps
 
-The daemon adds a gated entry to `mcp.json` for every Craft app and for `figcraft` when none exists. The app's CLI must be on the daemon's `PATH`. `scripts/verify-craft [app...]` checks that an app's CLI lists a tool and its web bundle loads.
+The daemon adds a gated entry to `mcp.json` for every Craft app and for `figcraft` when none exists. The app's CLI must be on the daemon's `PATH`. `figcraft` is always `session`-scoped, whatever its entry says, because its live document pump assumes one connection. `scripts/verify-craft [app...]` checks that an app's CLI lists a tool and its web bundle loads.
 
 `GET /api/craft` lists the apps for the drawer: `[{name, label, summary, url, web, installed}]`.
 

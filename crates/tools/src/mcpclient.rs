@@ -47,6 +47,15 @@ enum Transport {
     Sse,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    #[default]
+    Root,
+    Global,
+    Session,
+}
+
 /// One `mcpServers` entry: a command or a url, never both.
 #[derive(Clone, Debug, Deserialize)]
 struct Entry {
@@ -80,6 +89,10 @@ struct Entry {
     /// Hidden from a harness Session unless that Session's Project lists the tool.
     #[serde(default)]
     gated: bool,
+    #[serde(default)]
+    scope: Scope,
+    #[serde(default)]
+    persistent: bool,
     #[serde(default)]
     url: Option<String>,
 }
@@ -223,7 +236,8 @@ impl McpRegistry {
             if let Err(error) = registry.read(file, bin_dirs, project_tools) {
                 registry.error = Some(error);
             }
-        } else if let Ok(entry) = serde_json::from_value::<Entry>(figcraft::default_entry()) {
+        } else if let Ok(mut entry) = serde_json::from_value::<Entry>(figcraft::default_entry()) {
+            force_session(&mut entry);
             registry.servers.push(Arc::new(Server {
                 name: figcraft::SERVER.to_string(),
                 entry,
@@ -256,6 +270,9 @@ impl McpRegistry {
         for (name, value) in servers {
             let mut entry: Entry = serde_json::from_value(value.clone())
                 .map_err(|error| format!("{}: server {name:?}: {error}", file.display()))?;
+            if name == figcraft::SERVER {
+                force_session(&mut entry);
+            }
             if name == graph::SERVER
                 && graph::is_npx_fallback(entry.command.as_deref(), &entry.args)
             {
@@ -403,6 +420,10 @@ impl McpRegistry {
 
     /// Calls `server.tool`; a server's own error text becomes our error.
     pub async fn call(&self, name: &str, args: &Value) -> ToolResult<String> {
+        self.attempt_retry(name, args).await
+    }
+
+    async fn attempt_retry(&self, name: &str, args: &Value) -> ToolResult<String> {
         let server = name.split_once('.').map_or(name, |(server, _)| server);
         match self.attempt(name, args).await {
             Err(error) if self.transport_closed(server, &error).await => {
@@ -418,6 +439,27 @@ impl McpRegistry {
         self.servers
             .iter()
             .any(|server| server.name == name && server.error.is_none())
+    }
+
+    pub fn scope_of(&self, server: &str) -> Option<Scope> {
+        self.servers
+            .iter()
+            .find(|it| it.name == server && it.error.is_none())
+            .map(|it| it.entry.scope)
+    }
+
+    pub fn gated(&self, server: &str) -> Option<bool> {
+        self.servers
+            .iter()
+            .find(|it| it.name == server)
+            .map(|it| it.entry.gated)
+    }
+
+    pub fn persistent(&self, server: &str) -> bool {
+        self.servers
+            .iter()
+            .find(|it| it.name == server)
+            .is_some_and(|it| it.entry.persistent)
     }
 
     /// Calls `name` with a warmup budget for a cold connect and a tighter budget for the
@@ -457,7 +499,7 @@ impl McpRegistry {
                 Err(_) => return Err(WithinError::Warming),
             }
         }
-        match tokio::time::timeout(call_budget, self.attempt(name, args)).await {
+        match tokio::time::timeout(call_budget, self.attempt_retry(name, args)).await {
             Ok(Ok(text)) => Ok(text),
             Ok(Err(error)) => Err(WithinError::Failed(error)),
             Err(_) => Err(WithinError::Timeout),
@@ -669,6 +711,10 @@ async fn ready(
         }
         None => None,
     }
+}
+
+fn force_session(entry: &mut Entry) {
+    entry.scope = Scope::Session;
 }
 
 fn exposes(entry: &Entry, tool: &str) -> bool {
@@ -1142,6 +1188,39 @@ mod tests {
             vec!["open", "photocraft"]
         );
         assert_eq!(names(None), vec!["open", "photocraft"]);
+    }
+
+    #[test]
+    fn a_scope_defaults_to_root_and_parses_each_value() {
+        let fixture = fixture(json!({
+            "plain": {"command": "figcraft-cli"},
+            "everywhere": {"command": "figcraft-cli", "scope": "global"},
+            "here": {"command": "figcraft-cli", "scope": "session"},
+        }));
+        let registry = registry(&fixture);
+        assert_eq!(registry.scope_of("plain"), Some(Scope::Root));
+        assert_eq!(registry.scope_of("everywhere"), Some(Scope::Global));
+        assert_eq!(registry.scope_of("here"), Some(Scope::Session));
+        assert_eq!(registry.scope_of("nosuch"), None);
+    }
+
+    #[test]
+    fn an_unknown_scope_is_a_load_error() {
+        let fixture = fixture(json!({"jobs": {"command": "figcraft-cli", "scope": "planet"}}));
+        let registry = registry(&fixture);
+        assert!(registry.loaded().is_err(), "a bad scope is refused");
+    }
+
+    #[test]
+    fn figcraft_is_session_scope_in_the_config_and_without_one() {
+        let configured = registry(&fixture(json!({
+            "figcraft": {"command": "figcraft-cli", "scope": "global"},
+        })));
+        assert_eq!(configured.scope_of(figcraft::SERVER), Some(Scope::Session));
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let builtin = McpRegistry::load_with(dir.path(), None, &[], None);
+        assert_eq!(builtin.scope_of(figcraft::SERVER), Some(Scope::Session));
     }
 
     #[tokio::test]
