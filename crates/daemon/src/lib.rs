@@ -30,7 +30,6 @@ use tools::{mcp_host::McpHost, McpServer, ToolConfig, Toolbox};
 
 pub mod binaries;
 pub mod claude_login;
-pub mod codegraph;
 pub mod codex;
 pub mod digest;
 pub mod figcraft;
@@ -564,7 +563,6 @@ impl Daemon {
         seed_base_url(&config, &app_state).await?;
 
         let updated = announce_update(&app_state, &events, &data_root).await;
-        let _ = codegraph::ensure(&config.config_root);
         let _ = figcraft::ensure(&config.config_root);
         let mut proxy_config = ProxyConfig::new(random_secret())
             .with_global_skills(Some(config.global_skills.clone()));

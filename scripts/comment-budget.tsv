@@ -35,7 +35,6 @@ crates/core/src/steer.rs	39
 crates/core/src/toolset.rs	24
 crates/daemon/src/binaries.rs	4
 crates/daemon/src/claude_login.rs	6
-crates/daemon/src/codegraph.rs	4
 crates/daemon/src/codex.rs	1
 crates/daemon/src/digest.rs	17
 crates/daemon/src/figcraft.rs	3

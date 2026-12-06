@@ -2,10 +2,10 @@
 
 ## Baked-in vs User-Installed MCPs
 
-Core subsystems (codebase memory graph, design system MCPs) must not rely on manual user configuration in `mcp.json`:
+Core subsystems (design system MCPs) must not rely on manual user configuration in `mcp.json`:
 
 1. **Daemon Boot Ensure (`crates/daemon/src/`)**:
-   - Call an `ensure(&config_root)` function at daemon initialization (pattern: `codegraph::ensure`).
+   - Call an `ensure(&config_root)` function at daemon initialization (pattern: `figcraft::ensure`).
    - Write server definitions (command, binary fallback via npm/cargo, cache directories, setup commands, included tools) if missing.
    - User overrides survive, but absence or invalid config is repaired with stable system defaults.
 
