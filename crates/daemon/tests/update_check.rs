@@ -27,14 +27,7 @@ fn update_check_reports_the_daemon_and_every_external_binary() {
     assert!(output.status.success(), "stdout: {stdout}");
     assert!(stdout.contains("update check failed"), "{stdout}");
     assert!(stdout.contains("external binaries:"), "{stdout}");
-    for id in [
-        "agy",
-        "claude",
-        "pi",
-        "rtk",
-        "figcraft",
-        "codebase-memory-mcp",
-    ] {
+    for id in ["agy", "claude", "pi", "rtk", "figcraft"] {
         assert!(
             stdout.lines().any(|line| line.trim_start().starts_with(id)),
             "{id} missing from {stdout}"

@@ -12,7 +12,6 @@ pub mod execute;
 pub mod failedcalls;
 pub mod figcraft;
 pub mod find;
-pub mod graph;
 pub mod grep;
 pub mod intercept;
 pub mod jail;
@@ -105,7 +104,6 @@ pub struct ToolConfig {
     /// A harness cuts an MCP call that blocks longer (Antigravity: 3 minutes) and then dies, so
     /// every blocking tool wait is clamped to this many seconds. `None` keeps each tool's own cap.
     pub max_call_secs: Option<u64>,
-    pub bin_dirs: Vec<PathBuf>,
     /// Whether oversized tool output spills to `ctx:` handles and `ctx_search` is available.
     pub ctx_spill_enabled: bool,
     /// Record MCP tool results into `spill_dir/mcp_outputs/` for harnesses (like agy) that drop
@@ -136,7 +134,6 @@ impl ToolConfig {
             subagent_role: None,
             max_call_secs: None,
             image_input: true,
-            bin_dirs: graph::default_bin_dirs(),
             ctx_spill_enabled: false,
             capture_mcp_output: false,
             retry_allowlist: ["spawn", "steer", "write", "edit"]
@@ -216,7 +213,6 @@ impl Toolbox {
         let mcp = mcpclient::McpRegistry::load_with(
             &config.root,
             config.mcp_file.as_deref(),
-            &config.bin_dirs,
             config.project_tools.as_deref(),
         );
         let mcp = match &config.mcp_host_url {

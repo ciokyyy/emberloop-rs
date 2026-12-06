@@ -4,9 +4,7 @@
 //! server is never visible as a tool of its own.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -21,7 +19,6 @@ use serde_json::{Map, Value};
 use tokio::sync::{mpsc, oneshot, Mutex, RwLock};
 
 use crate::figcraft;
-use crate::graph;
 use crate::mcp_host::{HostKind, HostLink};
 use crate::{ToolError, ToolResult};
 
@@ -78,13 +75,6 @@ struct Entry {
     /// Shown by `tools.servers()`.
     #[serde(default)]
     summary: String,
-    /// Overrides the resolved `project` argument for the `graph` server.
-    #[serde(default)]
-    project: Option<String>,
-    /// Argv tails run before the server first starts, so a binary that has to be
-    /// configured (codebase-memory-mcp) is configured the same way every time.
-    #[serde(default)]
-    setup: Vec<Vec<String>>,
     #[serde(default)]
     transport: Transport,
     /// Hidden from a harness Session unless that Session's Project lists the tool.
@@ -214,8 +204,6 @@ pub struct McpRegistry {
     cache_dir: Option<PathBuf>,
     records: Option<PathBuf>,
     connected: Arc<RwLock<BTreeMap<String, Arc<Connected>>>>,
-    /// Resolved `project` per server, so `list_projects` runs once.
-    projects: RwLock<BTreeMap<String, String>>,
     /// One connect lock per server, so concurrent callers spawn one child, not two.
     locks: BTreeMap<String, Arc<Mutex<()>>>,
     /// Connect tasks still running; aborted when the registry drops.
@@ -225,17 +213,11 @@ pub struct McpRegistry {
 
 impl McpRegistry {
     pub fn load(root: &Path, file: Option<&Path>, project_tools: Option<&[String]>) -> Self {
-        Self::load_with(root, file, &graph::default_bin_dirs(), project_tools)
+        Self::load_with(root, file, project_tools)
     }
 
-    /// `bin_dirs` is searched for a native codebase-memory-mcp that replaces the npx fallback.
     /// `project_tools` is the Session Project's enabled tool names; `None` disables gating.
-    pub fn load_with(
-        root: &Path,
-        file: Option<&Path>,
-        bin_dirs: &[PathBuf],
-        project_tools: Option<&[String]>,
-    ) -> Self {
+    pub fn load_with(root: &Path, file: Option<&Path>, project_tools: Option<&[String]>) -> Self {
         let mut registry = Self {
             root: root.to_path_buf(),
             servers: Vec::new(),
@@ -244,12 +226,11 @@ impl McpRegistry {
             records: None,
             host: None,
             connected: Arc::new(RwLock::new(BTreeMap::new())),
-            projects: RwLock::new(BTreeMap::new()),
             locks: BTreeMap::new(),
             pending: std::sync::Mutex::new(Vec::new()),
         };
         if let Some(file) = file {
-            if let Err(error) = registry.read(file, bin_dirs, project_tools) {
+            if let Err(error) = registry.read(file, project_tools) {
                 registry.error = Some(error);
             }
         } else if let Ok(mut entry) = serde_json::from_value::<Entry>(figcraft::default_entry()) {
@@ -269,12 +250,7 @@ impl McpRegistry {
         registry
     }
 
-    fn read(
-        &mut self,
-        file: &Path,
-        bin_dirs: &[PathBuf],
-        project_tools: Option<&[String]>,
-    ) -> Result<(), String> {
+    fn read(&mut self, file: &Path, project_tools: Option<&[String]>) -> Result<(), String> {
         let raw = std::fs::read_to_string(file)
             .map_err(|error| format!("{}: {error}", file.display()))?;
         let parsed: Value =
@@ -288,14 +264,6 @@ impl McpRegistry {
                 .map_err(|error| format!("{}: server {name:?}: {error}", file.display()))?;
             if name == figcraft::SERVER {
                 force_session(&mut entry);
-            }
-            if name == graph::SERVER
-                && graph::is_npx_fallback(entry.command.as_deref(), &entry.args)
-            {
-                if let Some(native) = graph::native_binary(bin_dirs) {
-                    entry.command = Some(native.to_string_lossy().into_owned());
-                    entry.args.clear();
-                }
             }
             if !entry.enabled {
                 continue;
@@ -718,45 +686,7 @@ impl McpRegistry {
                 }
             }
         }
-        if let Some(project) = self.project(server, tool).await {
-            if let Value::Object(map) = &mut args {
-                map.entry("project").or_insert(Value::String(project));
-            }
-        }
         Ok(args)
-    }
-
-    async fn project(&self, server: &Server, tool: &str) -> Option<String> {
-        if server.name != graph::SERVER || matches!(tool, "list_projects" | "index_status") {
-            return None;
-        }
-        if let Some(project) = &server.entry.project {
-            return Some(project.clone());
-        }
-        if let Some(cached) = self.projects.read().await.get(&server.name) {
-            return Some(cached.clone());
-        }
-        let resolved = self.resolve_project(server).await;
-        self.projects
-            .write()
-            .await
-            .insert(server.name.clone(), resolved.clone());
-        Some(resolved)
-    }
-
-    /// `list_projects` knows the name when the root is indexed; otherwise the
-    /// name codebase-memory derives from the path is the one auto-index creates.
-    async fn resolve_project(&self, server: &Server) -> String {
-        let fallback = graph::project_from_path(&self.root);
-        let Ok(connected) = self.ensure(&server.name).await else {
-            return fallback;
-        };
-        let args = serde_json::json!({"format": "json", "limit": 500});
-        let resolved = raw_call(server, &connected, "list_projects", args)
-            .await
-            .ok()
-            .and_then(|output| graph::match_project(&output, &self.root));
-        resolved.unwrap_or(fallback)
     }
 
     async fn ensure(&self, name: &str) -> ToolResult<Arc<Connected>> {
@@ -872,67 +802,6 @@ fn exposes(entry: &Entry, tool: &str) -> bool {
         && !entry.exclude.iter().any(|it| it == tool)
 }
 
-/// The marker that records a finished setup. It lives in the server's cache dir, because
-/// codebase-memory keeps its configuration there, and holds the setup it applied.
-const SETUP_MARKER: &str = "emberloop-setup.json";
-
-fn setup_marker(server: &Server) -> Option<PathBuf> {
-    let cache = server.entry.env.get("CBM_CACHE_DIR")?;
-    Some(PathBuf::from(cache).join(SETUP_MARKER))
-}
-
-/// Best effort: a setup step that fails costs the log line, not the server. A setup that
-/// finished once for this cache dir is not repeated by later Sessions; a failed one reruns.
-async fn run_setup(root: &Path, server: &Server) {
-    if server.entry.setup.is_empty() {
-        return;
-    }
-    let record = serde_json::to_string(&server.entry.setup).unwrap_or_default();
-    let marker = setup_marker(server);
-    if let Some(marker) = &marker {
-        if fs::read_to_string(marker).ok().as_deref() == Some(record.as_str()) {
-            return;
-        }
-    }
-    let mut finished = true;
-    for extra in &server.entry.setup {
-        let mut command =
-            tokio::process::Command::new(server.entry.command.clone().unwrap_or_default());
-        command
-            .args(&server.entry.args)
-            .args(extra)
-            .envs(&server.entry.env)
-            .current_dir(root)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        match tokio::time::timeout(CONNECT_TIMEOUT, command.status()).await {
-            Ok(Ok(status)) if status.success() => {}
-            Ok(Ok(status)) => {
-                finished = false;
-                eprintln!(
-                    "mcp server {:?}: setup {extra:?} gave {status}",
-                    server.name
-                );
-            }
-            Ok(Err(error)) => {
-                finished = false;
-                eprintln!("mcp server {:?}: setup {extra:?}: {error}", server.name);
-            }
-            Err(_) => {
-                finished = false;
-                eprintln!("mcp server {:?}: setup {extra:?} timed out", server.name);
-            }
-        }
-    }
-    if let (true, Some(marker)) = (finished, marker) {
-        if let Some(dir) = marker.parent() {
-            let _ = fs::create_dir_all(dir);
-        }
-        let _ = fs::write(marker, record);
-    }
-}
-
 async fn connect(root: &Path, server: &Server) -> ToolResult<Connected> {
     match (&server.entry.url, server.entry.transport) {
         (Some(url), Transport::Http) => connect_http(server, url).await,
@@ -953,8 +822,8 @@ fn entry_error(name: &str, entry: &Entry) -> Option<String> {
         (true, false) => None,
         (true, true) => refuse("give a command or a url, not both"),
         (false, true) => {
-            if !entry.args.is_empty() || !entry.setup.is_empty() {
-                return refuse("url entries cannot have args or setup");
+            if !entry.args.is_empty() {
+                return refuse("url entries cannot have args");
             }
             let url = entry.url.as_deref().unwrap_or_default();
             let valid = reqwest::Url::parse(url)
@@ -970,7 +839,6 @@ fn entry_error(name: &str, entry: &Entry) -> Option<String> {
 }
 
 async fn connect_stdio(root: &Path, server: &Server) -> ToolResult<Connected> {
-    run_setup(root, server).await;
     let mut command =
         tokio::process::Command::new(server.entry.command.clone().unwrap_or_default());
     command
@@ -1307,9 +1175,9 @@ mod tests {
     fn fixture(servers: Value) -> Fixture {
         let dir = tempfile::tempdir().expect("tempdir");
         let root = dir.path().join("project");
-        fs::create_dir(&root).expect("root");
+        std::fs::create_dir(&root).expect("root");
         let file = dir.path().join("mcp.json");
-        fs::write(&file, json!({ "mcpServers": servers }).to_string()).expect("config");
+        std::fs::write(&file, json!({ "mcpServers": servers }).to_string()).expect("config");
         Fixture {
             _dir: dir,
             root,
@@ -1318,7 +1186,7 @@ mod tests {
     }
 
     fn registry(fixture: &Fixture) -> McpRegistry {
-        McpRegistry::load_with(&fixture.root, Some(&fixture.file), &[], None)
+        McpRegistry::load_with(&fixture.root, Some(&fixture.file), None)
     }
 
     #[test]
@@ -1328,7 +1196,7 @@ mod tests {
             "open": {"command": "figcraft-cli"},
         }));
         let names = |project_tools: Option<&[String]>| {
-            McpRegistry::load_with(&fixture.root, Some(&fixture.file), &[], project_tools)
+            McpRegistry::load_with(&fixture.root, Some(&fixture.file), project_tools)
                 .servers
                 .iter()
                 .map(|server| server.name.clone())
@@ -1371,7 +1239,7 @@ mod tests {
         assert_eq!(configured.scope_of(figcraft::SERVER), Some(Scope::Session));
 
         let dir = tempfile::tempdir().expect("tempdir");
-        let builtin = McpRegistry::load_with(dir.path(), None, &[], None);
+        let builtin = McpRegistry::load_with(dir.path(), None, None);
         assert_eq!(builtin.scope_of(figcraft::SERVER), Some(Scope::Session));
     }
 
@@ -1476,11 +1344,7 @@ mod tests {
             ),
             (
                 json!({"jobs": {"url": "https://example.com/mcp", "args": ["-x"]}}),
-                "mcp server \"jobs\": url entries cannot have args or setup",
-            ),
-            (
-                json!({"jobs": {"url": "https://example.com/mcp", "setup": [["a"]]}}),
-                "mcp server \"jobs\": url entries cannot have args or setup",
+                "mcp server \"jobs\": url entries cannot have args",
             ),
             (
                 json!({"jobs": {"url": "ftp://example.com/mcp"}}),

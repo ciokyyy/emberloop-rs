@@ -88,18 +88,14 @@ fn render_mcp(toolbox: &Toolbox) -> String {
 ```json
 {{
   "mcpServers": {{
-    "graph": {{
+    "example": {{
       "command": "npx",
-      "args": ["-y", "codebase-memory-mcp@0.12.1"],
-      "env": {{
-        "CBM_CACHE_DIR": "/path/to/cache"
-      }},
-      "include": ["search_graph", "trace_path"],
+      "args": ["-y", "some-mcp-server@1.2.3"],
+      "env": {{}},
+      "include": [],
       "exclude": [],
       "enabled": true,
-      "summary": "Codebase knowledge graph",
-      "project": "optional-override",
-      "setup": [["binary", "--init"]]
+      "summary": "Example MCP server"
     }}
   }}
 }}
@@ -108,7 +104,7 @@ fn render_mcp(toolbox: &Toolbox) -> String {
 ### Supported entry fields
 
 - `command` (string): executable to launch via stdio; give exactly one of `command` or `url`.
-- `url` (string): remote endpoint instead of `command`; takes no `args` or `setup`.
+- `url` (string): remote endpoint instead of `command`; takes no `args`.
 - `transport` (`"http"` or `"sse"`, default `"http"`): protocol for a `url` entry.
 - `headers` (object): request headers for a `url` entry, sent on every request.
 - `args` (string[]): command-line arguments.
@@ -117,8 +113,6 @@ fn render_mcp(toolbox: &Toolbox) -> String {
 - `exclude` (string[]): optional tool denylist applied after `include`.
 - `enabled` (bool, default `true`): set `false` to skip connecting the server.
 - `summary` (string): description returned by `tools.servers()` inside `execute`.
-- `project` (string): optional project name override for the `graph` server.
-- `setup` (string[][]): argv commands run once per `CBM_CACHE_DIR` before first start.
 - `gated` (bool, default `false`): hide the server unless the Session's Project enables a tool with the server's name.
 - `scope` (`"root"`, `"global"` or `"session"`, default `"root"`): where a shared server process runs; `global` there says where the process runs, not whether the server is gated.
 - `persistent` (bool, default `false`): keep a shared server running instead of stopping it once idle.

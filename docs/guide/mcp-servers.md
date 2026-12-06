@@ -16,7 +16,7 @@ Edit `<config-root>/mcp.json` (default `~/.config/emberloop-rs/mcp.json`; `--con
 }
 ```
 
-- `url` speaks Streamable HTTP; `"transport": "sse"` selects the legacy HTTP+SSE protocol. `headers` are sent on every request. A `url` entry takes no `args` or `setup`.
+- `url` speaks Streamable HTTP; `"transport": "sse"` selects the legacy HTTP+SSE protocol. `headers` are sent on every request. A `url` entry takes no `args`.
 - Optional on any entry: `include` and `exclude` (tool names), `enabled`, `summary`, `project`, `scope`, `persistent`.
 - `"scope"`: `root` (the default) shares one server process per Project root, `global` shares it across roots, and `session` keeps it to this Session's own tool process. `"persistent": true` keeps a shared server running instead of stopping it once idle. `scope: global` is unrelated to `gated`: it says where the process runs, not whether the Session sees the server. A `session`-scope server stops with the Session's tool process.
 - `"gated": true` hides the server unless the Session's Project lists an enabled tool with the same name. An entry without `gated` is global.

@@ -294,7 +294,6 @@ impl AppState {
         let mcp_host = Arc::new(McpHost::new(
             None,
             data_root.root().to_path_buf(),
-            Vec::new(),
             data_root.root().to_path_buf(),
         ));
         Self {

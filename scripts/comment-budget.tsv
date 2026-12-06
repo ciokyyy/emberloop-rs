@@ -104,7 +104,6 @@ crates/store/src/event_log.rs	13
 crates/store/src/projects.rs	2
 crates/store/src/sessions.rs	7
 crates/store/src/tool_keys.rs	7
-crates/tools/examples/live_cbm.rs	3
 crates/tools/fake/fake_mcp.rs	4
 crates/tools/src/background.rs	19
 crates/tools/src/bash.rs	3
@@ -119,7 +118,6 @@ crates/tools/src/execute.rs	14
 crates/tools/src/failedcalls.rs	1
 crates/tools/src/figcraft.rs	6
 crates/tools/src/find.rs	3
-crates/tools/src/graph.rs	7
 crates/tools/src/grep.rs	3
 crates/tools/src/intercept.rs	25
 crates/tools/src/jail.rs	12

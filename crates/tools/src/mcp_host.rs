@@ -32,22 +32,15 @@ struct Pooled {
 pub struct McpHost {
     mcp_file: Option<PathBuf>,
     config_root: PathBuf,
-    bin_dirs: Vec<PathBuf>,
     records: PathBuf,
     pool: tokio::sync::Mutex<HashMap<PathBuf, Pooled>>,
 }
 
 impl McpHost {
-    pub fn new(
-        mcp_file: Option<PathBuf>,
-        config_root: PathBuf,
-        bin_dirs: Vec<PathBuf>,
-        data_root: PathBuf,
-    ) -> Self {
+    pub fn new(mcp_file: Option<PathBuf>, config_root: PathBuf, data_root: PathBuf) -> Self {
         Self {
             mcp_file,
             config_root,
-            bin_dirs,
             records: data_root.join("mcp-host"),
             pool: tokio::sync::Mutex::new(HashMap::new()),
         }
@@ -228,7 +221,7 @@ impl McpHost {
     }
 
     fn load(&self, root: &Path) -> McpRegistry {
-        McpRegistry::load_with(root, self.mcp_file.as_deref(), &self.bin_dirs, None)
+        McpRegistry::load_with(root, self.mcp_file.as_deref(), None)
             .with_records(self.records.clone())
     }
 

@@ -123,7 +123,6 @@ fn host(dir: &Path, config: &Path) -> Arc<McpHost> {
     Arc::new(McpHost::new(
         Some(config.to_path_buf()),
         dir.to_path_buf(),
-        Vec::new(),
         dir.to_path_buf(),
     ))
 }

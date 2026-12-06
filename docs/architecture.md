@@ -188,8 +188,8 @@ rewrite one and the next Session's declarations carry it.
   (`~` expands, a relative path joins the project root) after symlinks;
   `grep` and `find` stay inside the project root (`jail.rs`).
 - **`execute`** runs one Python script that calls the tools as functions, so a
-  batch of reads or a loop costs one turn. It reaches the code graph
-  (`graph.rs`) and the other tools through the same `Toolbox`.
+  batch of reads or a loop costs one turn. It reaches every enabled `mcp.json`
+  server and the other tools through the same `Toolbox`.
 - **Large output** spills to a `ctx:` handle instead of the context window;
   `ctx_search` ranks the spilled text with BM25 and `read ctx:<id>:<start>-<end>`
   pages it.

@@ -26,7 +26,6 @@ struct Endpoints {
     pi: String,
     rtk: String,
     figcraft: String,
-    codebase_memory_mcp: String,
 }
 
 impl Default for Endpoints {
@@ -39,7 +38,6 @@ impl Default for Endpoints {
             pi: "yannelli/pi-rust".into(),
             rtk: "rtk-ai/rtk".into(),
             figcraft: "storytold/figcraft".into(),
-            codebase_memory_mcp: "DeusData/codebase-memory-mcp".into(),
         }
     }
 }
@@ -51,7 +49,6 @@ enum Bin {
     Pi,
     Rtk,
     Figcraft,
-    CodebaseMemory,
 }
 
 struct Spec {
@@ -60,7 +57,7 @@ struct Spec {
     bin: Bin,
 }
 
-const SPECS: [Spec; 6] = [
+const SPECS: [Spec; 5] = [
     Spec {
         id: "agy",
         name: "Antigravity ACP",
@@ -85,11 +82,6 @@ const SPECS: [Spec; 6] = [
         id: "figcraft",
         name: "FigCraft",
         bin: Bin::Figcraft,
-    },
-    Spec {
-        id: "codebase-memory-mcp",
-        name: "codebase-memory-mcp",
-        bin: Bin::CodebaseMemory,
     },
 ];
 
@@ -285,10 +277,6 @@ impl BinariesChecker {
             Bin::Pi => self.github_latest(&self.endpoints.pi).await,
             Bin::Rtk => self.github_latest(&self.endpoints.rtk).await,
             Bin::Figcraft => self.github_latest(&self.endpoints.figcraft).await,
-            Bin::CodebaseMemory => {
-                self.github_latest(&self.endpoints.codebase_memory_mcp)
-                    .await
-            }
         }
     }
 
@@ -426,9 +414,7 @@ fn parse_version(bin: Bin, text: &str) -> Option<String> {
             .split_whitespace()
             .next()?,
         Bin::Claude => text.split_whitespace().next()?,
-        Bin::Pi | Bin::Rtk | Bin::Figcraft | Bin::CodebaseMemory => {
-            text.split_whitespace().last()?
-        }
+        Bin::Pi | Bin::Rtk | Bin::Figcraft => text.split_whitespace().last()?,
     };
     Some(clean_version(token))
 }
@@ -504,7 +490,6 @@ struct Paths {
     rtk: Option<PathBuf>,
     figcraft_cli: Option<PathBuf>,
     figcraft_server: Option<PathBuf>,
-    codebase_memory_mcp: Option<PathBuf>,
 }
 
 impl Paths {
@@ -517,7 +502,6 @@ impl Paths {
             rtk: which("rtk"),
             figcraft_cli: which("figcraft-cli"),
             figcraft_server: which("figcraft-server"),
-            codebase_memory_mcp: tools::graph::native_binary(&tools::graph::default_bin_dirs()),
         }
     }
 
@@ -536,12 +520,6 @@ impl Paths {
                     .unwrap_or_else(|| PathBuf::from("figcraft-cli")),
                 self.figcraft_server.clone(),
             ),
-            Bin::CodebaseMemory => (
-                self.codebase_memory_mcp
-                    .clone()
-                    .unwrap_or_else(|| PathBuf::from("codebase-memory-mcp")),
-                None,
-            ),
         }
     }
 }
@@ -557,8 +535,14 @@ fn executable(path: &Path) -> Option<PathBuf> {
 }
 
 fn which(name: &str) -> Option<PathBuf> {
-    tools::graph::default_bin_dirs()
+    let home = std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join(".local").join("bin"))
+        .into_iter();
+    std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
+        .unwrap_or_default()
         .into_iter()
+        .chain(home)
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
 }

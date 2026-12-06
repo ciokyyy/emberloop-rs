@@ -76,7 +76,7 @@ Running coding agents directly against providers fragments critical infrastructu
 ### 🔧 MCP Tool Server & Python REPL (`crates/tools`)
 
 - **Anchored file editing & project search** — Serves line-numbered `read` (range paging, `:raw`, images, `ctx:` handles, `el://skills/<name>`, `el://docs/<topic>`), hashline `edit` (including atomic multi-file patches), `write`, and project-jailed `grep` and `find`
-- **Shell, background jobs & stateful Python `execute` REPL** — Runs `bash` (with automatic `rtk` output compression when installed, sourced `$EMBERLOOP_ENV_FILE`, and browser discovery for `agent-browser`/`obscura`), `background` (`list`, `read`, `wait`, `stop`), and `execute` (persistent Python REPL bridging `tools.*`, `tools.parallel`, `tools.save`/`run`, `tools.store`/`load`, `tools.rerun`, plus configured `mcp.json` servers over stdio, Streamable HTTP or legacy SSE, such as `codebase-memory-mcp` and `figcraft`)
+- **Shell, background jobs & stateful Python `execute` REPL** — Runs `bash` (with automatic `rtk` output compression when installed, sourced `$EMBERLOOP_ENV_FILE`, and browser discovery for `agent-browser`/`obscura`), `background` (`list`, `read`, `wait`, `stop`), and `execute` (persistent Python REPL bridging `tools.*`, `tools.parallel`, `tools.save`/`run`, `tools.store`/`load`, `tools.rerun`, plus configured `mcp.json` servers over stdio, Streamable HTTP or legacy SSE, such as `figcraft`)
 - **Search & call recovery** — Provides BM25 `ctx_search` over spilled output, `websearch` (Brave, Exa, DeepSeek), BM25 `skill_search`, and `retry_call` to re-run failed tool calls with targeted patches
 
 ### 🤖 Pluggable Harnesses & Providers (`crates/harness*`, `crates/core`)
@@ -98,7 +98,7 @@ Running coding agents directly against providers fragments critical infrastructu
 
 ### 🌐 Embedded Web UI & PWA (`web/`)
 
-- **Live operator console** — Embedded into `emberloop-daemon` via `rust-embed` with live SSE Session streams, collapsible tool/thinking runs, context-ring breakdown, `/cache` prompt-cache analyzer, composer attachments and `/skill` slash expansion, subagent tree/report cards, provider OAuth & API-key settings, usage history, skills viewer/editor, `/design` FigCraft live viewer, External Binaries status monitor (`agy`, `claude`, `pi`, `rtk`, `figcraft`, `codebase-memory-mcp`), and installable PWA Web Push notifications
+- **Live operator console** — Embedded into `emberloop-daemon` via `rust-embed` with live SSE Session streams, collapsible tool/thinking runs, context-ring breakdown, `/cache` prompt-cache analyzer, composer attachments and `/skill` slash expansion, subagent tree/report cards, provider OAuth & API-key settings, usage history, skills viewer/editor, `/design` FigCraft live viewer, External Binaries status monitor (`agy`, `claude`, `pi`, `rtk`, `figcraft`), and installable PWA Web Push notifications
 
 ### 🛠️ Tech Stack
 
@@ -149,7 +149,7 @@ flowchart LR
   H -->|MCP stdio| TL["MCP Tool Server<br/>crates/tools"]
 
   TL -->|file/bash/REPL/subagents| WS["Project Workspace<br/>& Python execute"]
-  TL -->|stdio bridges| EXT["External MCPs<br/>codebase-memory-mcp / figcraft"]
+  TL -->|stdio bridges| EXT["External MCPs<br/>figcraft"]
   PX -->|folds, splices, meter| ST[("Session Store<br/>events, spill/, usage")]
   TL -->|ctx spill, backups, usage| ST
 ```
@@ -211,7 +211,7 @@ flowchart LR
   TB --> FS["read / edit (hashline) / write / grep / find"]
   TB --> SH["bash (rtk + ENV) / background"]
   TB --> PY["execute Python REPL<br/>tools.* / parallel / save / store / rerun"]
-  PY -->|mcp.json stdio or http| EX["codebase-memory-mcp & figcraft"]
+  PY -->|mcp.json stdio or http| EX["figcraft"]
   TB -->|output over cap| SP[("spill/: ctx handle")]
   SP --> CX["ctx_search (BM25) & read ctx:..."]
 
@@ -338,7 +338,7 @@ Ensure these tools are installed before building:
 - `git`
 - Python 3 (for the `execute` REPL bridge)
 - At least one agent harness binary (`agy`, `pi`, `claude`, or an ACP agent) on `PATH` or configured via env var
-- Optional companion tools monitored on **Status -> External Binaries**: `rtk`, `figcraft` (`scripts/install-figcraft`), and `codebase-memory-mcp`
+- Optional companion tools monitored on **Status -> External Binaries**: `rtk` and `figcraft` (`scripts/install-figcraft`)
 
 ### 📦 Installation
 

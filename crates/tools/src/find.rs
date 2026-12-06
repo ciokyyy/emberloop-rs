@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use crate::mcpclient::WithinError;
 use crate::tag::{content_hash, lines_of};
-use crate::{graph, ToolError, ToolResult, Toolbox};
+use crate::{ToolError, ToolResult, Toolbox};
 
 const DEFAULT_HITS: usize = 12;
 const MAX_HITS: usize = 50;
@@ -17,6 +17,7 @@ const MAX_BYTES: usize = 6 * 1024;
 const GRAPH_CONNECT_SECS: u64 = 15;
 const GRAPH_CALL_SECS: u64 = 5;
 const GRAPH_LIMIT: usize = 20;
+const GRAPH_SERVER: &str = "graph";
 const THRESHOLD: f64 = 0.20;
 const PASSAGE_WINDOW: usize = 6;
 
@@ -609,7 +610,7 @@ async fn graph_answer(toolbox: &Toolbox, tool: &str, request: Value) -> Option<S
     }
     let connect = Duration::from_secs(toolbox.cap_secs(GRAPH_CONNECT_SECS));
     let call = Duration::from_secs(toolbox.cap_secs(GRAPH_CALL_SECS));
-    let name = format!("{}.{tool}", graph::SERVER);
+    let name = format!("{}.{tool}", GRAPH_SERVER);
     let result = toolbox
         .mcp()
         .call_within(&name, &request, connect, call)
@@ -621,7 +622,7 @@ fn graph_skip_reason(toolbox: &Toolbox) -> Option<&'static str> {
     if toolbox.is_goldfish() {
         return Some("goldfish");
     }
-    if !toolbox.has_mcp_server(graph::SERVER) {
+    if !toolbox.has_mcp_server(GRAPH_SERVER) {
         return Some("unconfigured");
     }
     if !toolbox.is_graph_healthy() {

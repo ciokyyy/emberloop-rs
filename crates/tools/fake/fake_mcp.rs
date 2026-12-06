@@ -14,20 +14,6 @@ fn default_tools() -> Value {
 }
 
 fn main() {
-    let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some("config") {
-        let rest: Vec<String> = args.collect();
-        if let Some(log) = std::env::var_os("FAKE_MCP_SETUP_LOG") {
-            if let Ok(mut file) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(log)
-            {
-                let _ = writeln!(file, "{}", rest.join(" "));
-            }
-        }
-        return;
-    }
     if let Some(log) = std::env::var_os("FAKE_MCP_ARGV_LOG") {
         let argv: Vec<String> = std::env::args().skip(1).collect();
         let _ = std::fs::write(log, argv.join(" "));
@@ -69,7 +55,6 @@ fn main() {
         .ok()
         .and_then(|raw| raw.parse::<u32>().ok());
     let mut calls = 0u32;
-    let projects = std::env::var("FAKE_MCP_PROJECTS").unwrap_or_else(|_| "[]".to_string());
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
     for line in stdin.lock().lines() {
@@ -92,7 +77,7 @@ fn main() {
             "tools/call" => {
                 calls += 1;
                 let name = params["name"].as_str().unwrap_or_default();
-                call_reply(name, params, &projects)
+                call_reply(name, params)
             }
             _ => json!({}),
         };
@@ -107,7 +92,7 @@ fn main() {
     }
 }
 
-fn call_reply(name: &str, params: &Value, projects: &str) -> Value {
+fn call_reply(name: &str, params: &Value) -> Value {
     if let Some(log) = std::env::var_os("FAKE_MCP_CALL_LOG") {
         let args = params.get("arguments").cloned().unwrap_or(json!({}));
         if let Ok(mut file) = std::fs::OpenOptions::new()
@@ -123,9 +108,6 @@ fn call_reply(name: &str, params: &Value, projects: &str) -> Value {
     }
     if name == "broken" {
         json!({"content": [{"type": "text", "text": "boom"}], "isError": true})
-    } else if name == "list_projects" {
-        let text = format!("{{\"projects\":{projects}}}");
-        json!({"content": [{"type": "text", "text": text}]})
     } else if name == "pwd" {
         let cwd = std::env::current_dir().unwrap_or_default();
         json!({"content": [{"type": "text", "text": cwd.to_string_lossy()}]})

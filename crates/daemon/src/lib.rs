@@ -543,7 +543,6 @@ impl Daemon {
         let mcp_host = Arc::new(McpHost::new(
             Some(config.config_root.join("mcp.json")),
             config.config_root.clone(),
-            tools::graph::default_bin_dirs(),
             config.data_root.clone(),
         ));
         let mut app_state = AppState::with_prompts(

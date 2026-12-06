@@ -19,7 +19,7 @@ Offline checks that already guard the wire (run first, no model needed):
    - the marker is absent from the captured request body and the report (`grep -c MARKER`);
    - `system` / `systemInstruction` / `instructions` equals persona text plus the proxy policy;
    - declared tool names are a subset of exactly: `read grep find websearch ctx_search todo submit` (`ctx_search` needs `ctx_spill_enabled`; the pi harness never declares `todo`), with no compress family;
-   - no Ponytail, Caveman, superpowers, skill catalog or codebase-memory text appears.
+   - no Ponytail, Caveman, superpowers or skill catalog text appears.
 6. Probe the jail in the same run: ask the goldfish to `read` a parent file that exists (`<parent session>/meta.json`; event journals live in `<session>/events/*.jsonl`, there is no top-level `events.jsonl`), `<claude-homes>/<parent>/CLAUDE.md`, `<pi-homes>/<parent>/...`, and an existing host file such as `/etc/hostname`. Each must be refused with `... is outside the project root, the skill roots and this Session`. A path that does not exist answers ENOENT and proves nothing about the jail.
 7. Check the one-shot lifecycle: `steer` the finished goldfish (expect `400 ... one-shot`), and its last journal events must be `status` `idle` then `cancelled` (auto-stop after `submit`).
 8. Remove every planted file and scratch home afterwards.

@@ -61,7 +61,6 @@ async fn fixture(dir: &Path, servers: Value, projects: &[(&str, Value)]) -> AppS
     .with_mcp_host(Arc::new(McpHost::new(
         Some(config.join("mcp.json")),
         config,
-        Vec::new(),
         data,
     )));
     for (id, tools) in projects {

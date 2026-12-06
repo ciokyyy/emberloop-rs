@@ -116,106 +116,6 @@ async fn a_server_starts_in_the_project_root() {
     );
 }
 
-#[tokio::test]
-async fn setup_commands_run_before_the_server_starts() {
-    let fixture = setup();
-    let log = fixture.root.join("setup.log");
-    let toolbox = toolbox_with(
-        &fixture,
-        fake(
-            "graph",
-            json!({
-                "env": {"FAKE_MCP_SETUP_LOG": log.to_string_lossy()},
-                "setup": [["config", "set", "auto_index", "true"],
-                          ["config", "set", "ignore_worktrees", "true"]],
-            }),
-        ),
-    );
-
-    toolbox
-        .call("graph.echo", &json!({"x": 1}))
-        .await
-        .expect("call after setup");
-    let written = fs::read_to_string(&log).expect("setup log");
-    assert_eq!(
-        written, "set auto_index true\nset ignore_worktrees true\n",
-        "each setup argv tail reaches the binary in order"
-    );
-}
-
-/// A fake `npx` and a fake native `codebase-memory-mcp`, both the scripted server, in `dir`.
-#[cfg(unix)]
-fn fake_graph_binaries(dir: &Path) -> PathBuf {
-    fs::create_dir_all(dir).expect("bin dir");
-    let server = PathBuf::from(env!("CARGO_BIN_EXE_fake-mcp"));
-    std::os::unix::fs::symlink(&server, dir.join("codebase-memory-mcp")).expect("native link");
-    let npx = dir.join("npx");
-    std::os::unix::fs::symlink(&server, &npx).expect("npx link");
-    npx
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn the_graph_setup_runs_once_for_a_cache_dir_across_sessions() {
-    let fixture = setup();
-    let log = fixture.root.join("setup.log");
-    let cache = fixture.root.parent().expect("parent").join("cache");
-    let servers = fake(
-        "graph",
-        json!({
-            "env": {
-                "FAKE_MCP_SETUP_LOG": log.to_string_lossy(),
-                "CBM_CACHE_DIR": cache.to_string_lossy(),
-            },
-            "setup": [["config", "set", "auto_index", "true"]],
-        }),
-    );
-    for _session in 0..2 {
-        let toolbox = toolbox_with(&fixture, servers.clone());
-        toolbox
-            .call("graph.echo", &json!({"x": 1}))
-            .await
-            .expect("graph call");
-    }
-    let written = fs::read_to_string(&log).expect("setup log");
-    assert_eq!(
-        written, "set auto_index true\n",
-        "setup ran once, not per Session"
-    );
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn the_npx_fallback_launches_the_native_binary_when_it_is_installed() {
-    let fixture = setup();
-    let bin = fixture.root.parent().expect("parent").join("bin");
-    let npx = fake_graph_binaries(&bin);
-    let argv = fixture.root.parent().expect("parent").join("argv.log");
-    fs::write(
-        &fixture.mcp,
-        json!({"mcpServers": {"graph": {
-            "command": npx.to_string_lossy(),
-            "args": ["-y", "codebase-memory-mcp@0.12.1"],
-            "env": {"FAKE_MCP_ARGV_LOG": argv.to_string_lossy()},
-            "include": ["echo"],
-        }}})
-        .to_string(),
-    )
-    .expect("mcp config");
-    let config = ToolConfig {
-        mcp_file: Some(fixture.mcp.clone()),
-        bin_dirs: vec![bin],
-        ..ToolConfig::new(&fixture.root, fixture.root.join("spill"))
-    };
-    let toolbox = Toolbox::new(config).expect("toolbox");
-    toolbox
-        .call("graph.echo", &json!({"x": 1}))
-        .await
-        .expect("graph call");
-    let launched = fs::read_to_string(&argv).expect("argv log");
-    assert_eq!(launched, "", "the native binary runs with no npx arguments");
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn a_dropped_server_takes_its_process_group_with_it() {
@@ -224,14 +124,14 @@ async fn a_dropped_server_takes_its_process_group_with_it() {
     let toolbox = toolbox_with(
         &fixture,
         fake(
-            "graph",
+            "worker",
             json!({"env": {"FAKE_MCP_CHILD_PID_FILE": pid_file.to_string_lossy()}}),
         ),
     );
     toolbox
-        .call("graph.echo", &json!({"x": 1}))
+        .call("worker.echo", &json!({"x": 1}))
         .await
-        .expect("graph call");
+        .expect("call");
     let pid: i32 = fs::read_to_string(&pid_file)
         .expect("child pid")
         .trim()
@@ -625,64 +525,6 @@ async fn entries_without_a_command_or_url_are_refused_and_unknown_servers_stay_u
 }
 
 #[tokio::test]
-async fn graph_calls_get_the_project_cbm_reports_for_this_root() {
-    let fixture = setup();
-    let projects = json!([
-        {"name": "somewhere-else", "root_path": "/nope"},
-        {"name": "the-project", "root_path": fixture.root.to_string_lossy()},
-    ])
-    .to_string();
-    let toolbox = toolbox_with(
-        &fixture,
-        fake(
-            "graph",
-            json!({
-                "include": ["search_graph"],
-                "env": {
-                    "FAKE_MCP_TOOLS": fake_tools(&[("search_graph", "Search the graph.")]),
-                    "FAKE_MCP_PROJECTS": projects,
-                },
-            }),
-        ),
-    );
-
-    let out = toolbox
-        .call("graph.search_graph", &json!({"query": "auth"}))
-        .await
-        .expect("call");
-    let arguments = out.strip_prefix("search_graph:").expect("tool name");
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(arguments).expect("arguments"),
-        json!({"project": "the-project", "query": "auth"})
-    );
-}
-
-#[tokio::test]
-async fn an_unindexed_root_falls_back_to_the_name_cbm_derives() {
-    let fixture = setup();
-    let expected = tools::graph::project_from_path(&fixture.root);
-    let toolbox = toolbox_with(
-        &fixture,
-        fake(
-            "graph",
-            json!({
-                "include": ["search_graph"],
-                "env": {"FAKE_MCP_TOOLS": fake_tools(&[("search_graph", "Search the graph.")])},
-            }),
-        ),
-    );
-
-    let out = toolbox
-        .call("graph.search_graph", &json!({"query": "auth"}))
-        .await
-        .expect("call");
-    assert!(
-        out.contains(&format!("\"project\":\"{expected}\"")),
-        "{out}"
-    );
-}
-
-#[tokio::test]
 async fn execute_sees_mcp_tools_and_can_call_them() {
     let fixture = setup();
     let toolbox = toolbox_with(
@@ -696,7 +538,6 @@ async fn execute_sees_mcp_tools_and_can_call_them() {
                     "FAKE_MCP_TOOLS": fake_tools(&[("search_graph", "Search the graph."),
                                                    ("trace_path", "Trace a path."),
                                                    ("detect_changes", "Hidden.")]),
-                    "FAKE_MCP_PROJECTS": json!([{"name": "demo", "root_path": fixture.root.to_string_lossy()}]).to_string(),
                 },
             }),
         ),
@@ -712,10 +553,6 @@ async fn execute_sees_mcp_tools_and_can_call_them() {
         .await
         .expect("execute");
     assert!(out.contains("graph"), "servers() lists graph: {out}");
-    assert!(
-        out.contains("\"project\":\"demo\""),
-        "the project reaches the call: {out}"
-    );
     assert!(out.contains("graph.search_graph"), "search finds it: {out}");
     assert!(!out.contains("detect_changes"), "excluded: {out}");
 }
@@ -801,7 +638,7 @@ async fn a_broken_config_costs_the_mcp_tools_and_nothing_else() {
 
     assert!(toolbox.mcp_tools().await.is_err(), "the error surfaces");
     let err = toolbox
-        .call("graph.search_graph", &json!({}))
+        .call("notes.read", &json!({}))
         .await
         .unwrap_err()
         .to_string();
@@ -812,13 +649,5 @@ async fn a_broken_config_costs_the_mcp_tools_and_nothing_else() {
             .await
             .is_ok(),
         "builtin tools still work"
-    );
-}
-
-#[test]
-fn project_names_follow_cbm() {
-    assert_eq!(
-        tools::graph::project_from_path(Path::new("/tmp/cbm-spike/tiny")),
-        "tmp-cbm-spike-tiny"
     );
 }
