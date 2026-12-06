@@ -1,11 +1,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! The daemon owns the shared MCP host: `mcp_tool_config` points a Session's tool process at it,
 //! and the idle reaper stops a shared server nobody called for ten minutes.
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use emberloop_daemon::{mcp_tool_config, Config, Daemon};
 use serde_json::json;
+use tools::mcp_host::McpHost;
 
 const FAKE_MCP: &str = r#"
 import json, os, sys
@@ -90,6 +92,13 @@ async fn the_idle_reaper_stops_a_shared_server() {
         .await
         .unwrap();
     assert_eq!(answer, "pong");
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("data/mcp-host"))
+            .unwrap()
+            .count(),
+        1,
+        "a shared server writes one record"
+    );
     let pid: i32 = std::fs::read_to_string(&pid_file)
         .unwrap()
         .trim()
@@ -110,4 +119,83 @@ async fn the_idle_reaper_stops_a_shared_server() {
         ticks.tick().await;
     }
     assert!(!Path::new(&format!("/proc/{pid}")).exists());
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("data/mcp-host"))
+            .unwrap()
+            .count(),
+        0,
+        "a stopped server leaves no record"
+    );
+}
+
+fn boot_id() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
+fn start_time(pid: u32) -> String {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    let after_comm = &stat[stat.rfind(')').unwrap() + 1..];
+    after_comm.split_whitespace().nth(19).unwrap().to_string()
+}
+
+#[tokio::test]
+async fn adoption_kills_a_recorded_group_and_ignores_a_record_whose_start_time_differs() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let records = data.join("mcp-host");
+    std::fs::create_dir_all(&records).unwrap();
+    let mut orphan = std::process::Command::new("sleep")
+        .arg("30")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let mut alive = std::process::Command::new("sleep")
+        .arg("30")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let record = |pid: u32, start: &str| {
+        json!({"pid": pid, "startTime": start, "bootId": boot_id()}).to_string()
+    };
+    std::fs::write(
+        records.join(format!("{}.json", orphan.id())),
+        record(orphan.id(), &start_time(orphan.id())),
+    )
+    .unwrap();
+    std::fs::write(
+        records.join(format!("{}.json", alive.id())),
+        record(alive.id(), "1"),
+    )
+    .unwrap();
+
+    McpHost::adopt_orphans(&data);
+
+    let mut ticks = tokio::time::interval(Duration::from_millis(25));
+    let mut killed = false;
+    for _ in 0..40 {
+        if orphan
+            .try_wait()
+            .unwrap()
+            .is_some_and(|status| !status.success())
+        {
+            killed = true;
+            break;
+        }
+        ticks.tick().await;
+    }
+    assert!(killed, "the recorded orphan is killed");
+    assert!(
+        alive.try_wait().unwrap().is_none(),
+        "a record whose start time differs is left alone"
+    );
+    assert_eq!(
+        std::fs::read_dir(&records).unwrap().count(),
+        0,
+        "every record is deleted"
+    );
+    let _ = alive.kill();
+    let _ = alive.wait();
 }

@@ -540,6 +540,7 @@ impl Daemon {
                 Arc::new(ClaudeSource),
             ],
         ));
+        McpHost::adopt_orphans(&config.data_root);
         let mcp_host = Arc::new(McpHost::new(
             Some(config.config_root.join("mcp.json")),
             config.config_root.clone(),

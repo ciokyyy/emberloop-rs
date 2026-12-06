@@ -601,7 +601,7 @@ fn load_adopted(dir: &Path) -> (HashMap<String, Entry>, Vec<String>) {
     (entries, notices)
 }
 
-fn identity_matches(pid: u32, start_time: &str, boot_id_stored: &str) -> bool {
+pub(crate) fn identity_matches(pid: u32, start_time: &str, boot_id_stored: &str) -> bool {
     !start_time.is_empty()
         && boot_id() == boot_id_stored
         && proc_start_time(pid).as_deref() == Some(start_time)
@@ -624,7 +624,7 @@ pub fn any_running(dir: &Path) -> bool {
     !running_ids(dir).is_empty()
 }
 
-fn boot_id() -> String {
+pub(crate) fn boot_id() -> String {
     fs::read_to_string("/proc/sys/kernel/random/boot_id")
         .map(|text| text.trim().to_string())
         .unwrap_or_default()
@@ -632,7 +632,7 @@ fn boot_id() -> String {
 
 /// Field 22 (`starttime`) of `/proc/<pid>/stat`. The command name in field 2
 /// can contain spaces and `)`, so split after its last `)`.
-fn proc_start_time(pid: u32) -> Option<String> {
+pub(crate) fn proc_start_time(pid: u32) -> Option<String> {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let after_comm = &stat[stat.rfind(')')? + 1..];
     after_comm.split_whitespace().nth(19).map(str::to_string)

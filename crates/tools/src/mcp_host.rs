@@ -33,6 +33,7 @@ pub struct McpHost {
     mcp_file: Option<PathBuf>,
     config_root: PathBuf,
     bin_dirs: Vec<PathBuf>,
+    records: PathBuf,
     pool: tokio::sync::Mutex<HashMap<PathBuf, Pooled>>,
 }
 
@@ -41,13 +42,36 @@ impl McpHost {
         mcp_file: Option<PathBuf>,
         config_root: PathBuf,
         bin_dirs: Vec<PathBuf>,
-        _data_root: PathBuf,
+        data_root: PathBuf,
     ) -> Self {
         Self {
             mcp_file,
             config_root,
             bin_dirs,
+            records: data_root.join("mcp-host"),
             pool: tokio::sync::Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn adopt_orphans(data_root: &Path) {
+        let dir = data_root.join("mcp-host");
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                if let Ok(record) = serde_json::from_str::<Record>(&text) {
+                    if crate::background::identity_matches(
+                        record.pid,
+                        &record.start_time,
+                        &record.boot_id,
+                    ) {
+                        crate::bash::kill_group(record.pid);
+                    }
+                }
+            }
+            let _ = std::fs::remove_file(&path);
         }
     }
 
@@ -203,6 +227,7 @@ impl McpHost {
 
     fn load(&self, root: &Path) -> McpRegistry {
         McpRegistry::load_with(root, self.mcp_file.as_deref(), &self.bin_dirs, None)
+            .with_records(self.records.clone())
     }
 
     fn mcp_mtime(&self) -> Option<SystemTime> {
@@ -406,6 +431,30 @@ pub struct CallResponse {
 pub struct ErrorBody {
     pub error: String,
     pub kind: HostKind,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Record {
+    pid: u32,
+    start_time: String,
+    boot_id: String,
+}
+
+pub(crate) fn write_record(dir: &Path, pid: u32) -> PathBuf {
+    let path = dir.join(format!("{pid}.json"));
+    let record = Record {
+        pid,
+        start_time: crate::background::proc_start_time(pid).unwrap_or_default(),
+        boot_id: crate::background::boot_id(),
+    };
+    if let Ok(text) = serde_json::to_string(&record) {
+        if let Err(error) = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, text))
+        {
+            eprintln!("mcp host: cannot record the process group {pid}: {error}");
+        }
+    }
+    path
 }
 
 fn unknown_tool(server: &str) -> HostError {

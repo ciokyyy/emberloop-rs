@@ -150,6 +150,7 @@ struct Connected {
     /// The server's process group: its leader is the direct child and its helpers share it.
     group: Option<u32>,
     used: std::sync::Mutex<Instant>,
+    record: Option<PathBuf>,
 }
 
 impl Connected {
@@ -162,6 +163,9 @@ impl Drop for Connected {
     fn drop(&mut self) {
         if let Some(group) = self.group {
             crate::bash::kill_group(group);
+        }
+        if let Some(record) = &self.record {
+            let _ = std::fs::remove_file(record);
         }
     }
 }
@@ -208,6 +212,7 @@ pub struct McpRegistry {
     /// A config that would not load; it costs the MCP tools and nothing else.
     error: Option<String>,
     cache_dir: Option<PathBuf>,
+    records: Option<PathBuf>,
     connected: Arc<RwLock<BTreeMap<String, Arc<Connected>>>>,
     /// Resolved `project` per server, so `list_projects` runs once.
     projects: RwLock<BTreeMap<String, String>>,
@@ -236,6 +241,7 @@ impl McpRegistry {
             servers: Vec::new(),
             error: None,
             cache_dir: file.and_then(Path::parent).map(|dir| dir.join("mcp-cache")),
+            records: None,
             host: None,
             connected: Arc::new(RwLock::new(BTreeMap::new())),
             projects: RwLock::new(BTreeMap::new()),
@@ -413,11 +419,19 @@ impl McpRegistry {
             let root = self.root.clone();
             let connected = Arc::clone(&self.connected);
             let cache_dir = self.cache_dir.clone();
+            let records = self.records.clone();
             let tx = tx.clone();
             let task = tokio::spawn(async move {
-                let result = connect_server(root, server, connected, lock, cache_dir.as_deref())
-                    .await
-                    .map(|ready| ready.tools.clone());
+                let result = connect_server(
+                    root,
+                    server,
+                    connected,
+                    lock,
+                    cache_dir.as_deref(),
+                    records.as_deref(),
+                )
+                .await
+                .map(|ready| ready.tools.clone());
                 let _ = tx.send((idx, result)).await;
             });
             self.track(task.abort_handle());
@@ -524,6 +538,11 @@ impl McpRegistry {
         self
     }
 
+    pub fn with_records(mut self, dir: PathBuf) -> Self {
+        self.records = Some(dir);
+        self
+    }
+
     fn link(&self, server: &str) -> Option<&HostLink> {
         self.host.as_ref().filter(|_| self.shared(server))
     }
@@ -623,12 +642,20 @@ impl McpRegistry {
         let root = self.root.clone();
         let connected = Arc::clone(&self.connected);
         let cache_dir = self.cache_dir.clone();
+        let records = self.records.clone();
         let lock = self.locks.get(&server.name).cloned();
         let task = tokio::spawn(async move {
             let result = match lock {
-                Some(lock) => connect_server(root, server, connected, lock, cache_dir.as_deref())
-                    .await
-                    .map(|_| ()),
+                Some(lock) => connect_server(
+                    root,
+                    server,
+                    connected,
+                    lock,
+                    cache_dir.as_deref(),
+                    records.as_deref(),
+                )
+                .await
+                .map(|_| ()),
                 None => Err(ToolError::msg("unknown mcp server")),
             };
             let _ = tx.send(result);
@@ -752,6 +779,7 @@ impl McpRegistry {
             Arc::clone(&self.connected),
             lock,
             self.cache_dir.as_deref(),
+            self.records.as_deref(),
         )
         .await
     }
@@ -774,6 +802,7 @@ async fn connect_server(
     connected: Arc<RwLock<BTreeMap<String, Arc<Connected>>>>,
     lock: Arc<Mutex<()>>,
     cache_dir: Option<&Path>,
+    records: Option<&Path>,
 ) -> ToolResult<Arc<Connected>> {
     if let Some(ready) = ready(&connected, &server.name).await {
         return Ok(ready);
@@ -786,9 +815,12 @@ async fn connect_server(
         return Err(ToolError::msg(error));
     }
     let ready = match connect(&root, &server).await {
-        Ok(ready) => {
+        Ok(mut ready) => {
             server.clear_failure();
-            Arc::new(ready)
+            if let (Some(dir), Some(group)) = (records, ready.group) {
+                ready.record = Some(crate::mcp_host::write_record(dir, group));
+            }
+            ready
         }
         Err(error) => {
             server.remember_failure(&error.to_string());
@@ -801,6 +833,7 @@ async fn connect_server(
     if let Some(dir) = cache_dir {
         cache::remember(dir, &server.name, &cache::key(&server.entry), &ready.tools);
     }
+    let ready = Arc::new(ready);
     connected
         .write()
         .await
@@ -987,6 +1020,7 @@ async fn connected(
         tools,
         group,
         used: std::sync::Mutex::new(Instant::now()),
+        record: None,
     })
 }
 
