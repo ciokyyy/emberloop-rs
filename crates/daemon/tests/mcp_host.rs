@@ -173,20 +173,21 @@ async fn adoption_kills_a_recorded_group_and_ignores_a_record_whose_start_time_d
 
     McpHost::adopt_orphans(&data);
 
+    let proc_dir = format!("/proc/{}", orphan.id());
     let mut ticks = tokio::time::interval(Duration::from_millis(25));
-    let mut killed = false;
+    let mut reaped = false;
     for _ in 0..40 {
-        if orphan
-            .try_wait()
-            .unwrap()
-            .is_some_and(|status| !status.success())
-        {
-            killed = true;
+        if !Path::new(&proc_dir).exists() {
+            reaped = true;
             break;
         }
         ticks.tick().await;
     }
-    assert!(killed, "the recorded orphan is killed");
+    assert!(
+        reaped,
+        "the recorded orphan is killed and reaped, not left as a zombie"
+    );
+    let _ = orphan.wait();
     assert!(
         alive.try_wait().unwrap().is_none(),
         "a record whose start time differs is left alone"

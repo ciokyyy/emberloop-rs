@@ -168,6 +168,22 @@ pub(crate) fn kill_group(pid: u32) {
     let _ = pid;
 }
 
+pub(crate) fn reap_group(pid: u32) {
+    #[cfg(unix)]
+    if pid > 0 {
+        unsafe {
+            libc::waitpid(pid as i32, std::ptr::null_mut(), 0);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = pid;
+}
+
+pub(crate) fn reap_zombies() {
+    #[cfg(unix)]
+    while unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) } > 0 {}
+}
+
 fn feed_views(toolbox: &Toolbox, command: &str) {
     let mut parts = command.split_whitespace();
     let Some(program) = parts.next() else {

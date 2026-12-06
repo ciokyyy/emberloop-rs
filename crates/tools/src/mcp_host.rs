@@ -54,6 +54,7 @@ impl McpHost {
     }
 
     pub fn adopt_orphans(data_root: &Path) {
+        crate::bash::reap_zombies();
         let dir = data_root.join("mcp-host");
         let Ok(entries) = std::fs::read_dir(&dir) else {
             return;
@@ -68,6 +69,7 @@ impl McpHost {
                         &record.boot_id,
                     ) {
                         crate::bash::kill_group(record.pid);
+                        crate::bash::reap_group(record.pid);
                     }
                 }
             }
