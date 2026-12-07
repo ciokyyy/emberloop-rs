@@ -61,3 +61,9 @@ export function viewOf(routeId: string | null | undefined): View {
 export function newSessionProjects<T extends { id: string }>(scope: string | null, projects: T[]): T[] {
   return scope ? projects.filter((project) => project.id === scope) : projects;
 }
+
+/** afterProjectDelete is where the UI goes once a Project is gone: the next one, or the empty state. */
+export function afterProjectDelete(remaining: { id: string }[]): string {
+  const next = remaining[0];
+  return next ? projectPath(next.id, 'general') : '/';
+}

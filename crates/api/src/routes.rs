@@ -450,7 +450,12 @@ pub async fn delete_project(
         .list(Some(&id))
         .await
         .into_iter()
-        .any(|session| state.steers.queue(&session.id).is_turn_active());
+        .any(|session| {
+            state
+                .steers
+                .get(&session.id)
+                .is_some_and(|queue| queue.is_turn_active())
+        });
     if running {
         return Err((
             StatusCode::CONFLICT,

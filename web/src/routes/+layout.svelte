@@ -44,7 +44,7 @@
   import { chosenWindow } from '$lib/contextMeter';
   import { splitAttachments, toPromptFile, toPromptImage } from '$lib/images';
   import { modelIconId } from '$lib/brands';
-  import { cachePath, designPath, newPath, newSessionProjects, projectPath, projectTabOf, projectTabRedirect, sessionPath, skillPath, viewOf, viewPath, type Page, type View } from '$lib/route';
+  import { afterProjectDelete, cachePath, designPath, newPath, newSessionProjects, projectPath, projectTabOf, projectTabRedirect, sessionPath, skillPath, viewOf, viewPath, type Page, type View } from '$lib/route';
 
   let { children } = $props();
   /** The Skill page's SKILL.md path, which its component loads and the header shows. */
@@ -456,8 +456,8 @@
   async function deleteProject(project: Project) {
     await api.deleteProject(project.id);
     projects = projects.filter((existing) => existing.id !== project.id);
-    const next = projects[0];
-    await goto(next ? viewPath(next.id, 'settings') : '/');
+    sessions = sessions.filter((session) => session.projectId !== project.id);
+    await goto(afterProjectDelete(projects));
   }
 
   async function sendPrompt(text: string, files: File[]) {

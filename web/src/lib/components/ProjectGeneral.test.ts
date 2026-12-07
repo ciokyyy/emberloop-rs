@@ -43,3 +43,15 @@ it('asks for the Project name before deleting and shows root and Session count',
   await fireEvent.click(confirm);
   expect(ondelete).toHaveBeenCalledWith(project);
 });
+
+it('keeps the dialog open with the server error when the delete is refused', async () => {
+  const ondelete = vi.fn(async () => {
+    throw new Error('409 Stop its running Sessions first');
+  });
+  render(ProjectGeneral, { project, onupdate: vi.fn(), ondelete, sessionCount: 1 });
+  await fireEvent.click(screen.getByRole('button', { name: 'Delete project' }));
+  await fireEvent.input(screen.getByLabelText('Project name'), { target: { value: 'Pi' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  expect(await screen.findByText('409 Stop its running Sessions first')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeTruthy();
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cachePath, newPath, newSessionProjects, projectPath, projectTabOf, projectTabRedirect, sessionPath, skillPath, specPath, viewOf, viewPath } from './route';
+import { afterProjectDelete, cachePath, newPath, newSessionProjects, projectPath, projectTabOf, projectTabRedirect, sessionPath, skillPath, specPath, viewOf, viewPath } from './route';
 
 describe('route', () => {
   it('builds the paths the Go app uses', () => {
@@ -29,6 +29,11 @@ describe('route', () => {
   it('redirects a view that moved into the Project page', () => {
     expect(projectTabRedirect('p1', 'skills')).toBe('/p/p1/project/skills');
     expect(projectTabRedirect('p1', 'usage')).toBeNull();
+  });
+
+  it('goes to the next Project after a delete, or the empty state', () => {
+    expect(afterProjectDelete([])).toBe('/');
+    expect(afterProjectDelete([{ id: 'p2' }])).toBe('/p/p2/project/general');
   });
 
   it('names the view from the route the router matched', () => {

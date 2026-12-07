@@ -221,5 +221,6 @@ async fn delete_project_keeps_its_sessions_and_refuses_a_running_one() {
     let deleted = delete(&router, &id).await;
     assert_eq!(deleted.status(), StatusCode::OK);
     assert!(state.sessions.get("s1").await.is_some());
+    assert!(state.projects.get(&id).await.is_none());
     assert!(root.path().join("keep.txt").exists());
 }
