@@ -412,6 +412,21 @@ async fn mcp_call_reaches_the_server_and_returns_its_text() {
 }
 
 #[tokio::test]
+async fn the_connection_test_lists_a_server_tools() {
+    let fixture = setup();
+    let entry = json!({
+        "command": env!("CARGO_BIN_EXE_fake-mcp"),
+        "env": {"FAKE_MCP_TOOLS": fake_tools(&[("search", "Find."), ("fetch", "Get.")])}
+    });
+    let registry = McpRegistry::one(&fixture.root, "fake", entry).expect("registry");
+    let tools = registry
+        .test("fake", tools::mcpclient::CONNECT_TIMEOUT)
+        .await
+        .expect("tools");
+    assert_eq!(tools, ["search", "fetch"]);
+}
+
+#[tokio::test]
 async fn a_killed_server_is_started_again_for_the_next_call() {
     let fixture = setup();
     let toolbox = toolbox_with(

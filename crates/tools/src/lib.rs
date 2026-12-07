@@ -16,6 +16,7 @@ pub mod grep;
 pub mod intercept;
 pub mod jail;
 pub mod mcp;
+pub mod mcp_config;
 pub mod mcp_host;
 pub mod mcpclient;
 pub mod overflow;

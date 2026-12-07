@@ -126,6 +126,24 @@ impl McpHost {
         stopped
     }
 
+    pub async fn forget(&self, server: &str) {
+        let registries: Vec<Arc<McpRegistry>> = {
+            let pool = self.pool.lock().await;
+            pool.values()
+                .map(|entry| Arc::clone(&entry.registry))
+                .collect()
+        };
+        for registry in registries {
+            registry.stop(server).await;
+        }
+        let dir = self
+            .mcp_file
+            .as_deref()
+            .and_then(Path::parent)
+            .unwrap_or(&self.config_root);
+        let _ = std::fs::remove_file(dir.join("mcp-cache").join(format!("{server}.json")));
+    }
+
     /// The registry that must serve `server` for `root`, after the scope and gate checks.
     async fn registry_for(
         &self,

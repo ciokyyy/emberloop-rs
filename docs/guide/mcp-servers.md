@@ -2,7 +2,7 @@
 
 Extra MCP servers reach a Session through the `execute` tool, never as separate tools. A server named `photocraft` answers `tools.call("photocraft.<tool>", ...)` inside `execute`. A server can be global, or gated so that only the Projects that switch it on see it. The Craft apps (`photocraft`, `deckcraft` and the rest of `scripts/verify-craft.tsv`) and FigCraft use the gate.
 
-## Add a server
+## The mcp.json entry
 
 Edit `<config-root>/mcp.json` (default `~/.config/emberloop-rs/mcp.json`; `--config-root` moves it). Each entry gives exactly one of `command` (a local stdio process) or `url` (a remote server):
 
@@ -32,7 +32,7 @@ A `root` or `global` server runs inside the daemon's MCP host, so two Sessions o
 
 ## Switch a gated server on for a Project
 
-Open the Project's MCP tools tab (`/p/<id>/project/mcp`) and flip the server's `Switch`. `GET /api/mcp/servers?project=<id>` is the same list the tab shows: every `mcp.json` entry as `{name, kind, summary, scope, gated, enabled}`, where `enabled` is that Project's setting. The same thing over HTTP, with the daemon at its default port:
+Open the Project's MCP tools tab (`/p/<id>/project/mcp`) and flip the server's `Switch`. `GET /api/mcp/servers?project=<id>` is the same list the tab shows: every enabled `mcp.json` entry as `{name, kind, summary, scope, gated, enabled, command, args, url}`, where `scope` is `project` for a gated server and `global` otherwise, and `enabled` is that Project's setting (a global server is always enabled). The same thing over HTTP, with the daemon at its default port:
 
 ```sh
 curl -X PATCH http://127.0.0.1:3000/api/projects/<id> \
@@ -41,6 +41,17 @@ curl -X PATCH http://127.0.0.1:3000/api/projects/<id> \
 ```
 
 `tools` replaces the whole list; omit it to keep the list, send `[]` to clear it. A name must match an `mcp.json` entry to do anything. At most 32 tools, unique names, `url` empty or `http(s)://`. A bad list answers 400 with a message starting `project tools:`.
+
+## Add, edit or remove a server
+
+The MCP tools tab has an **Add MCP server** button; every row also has edit and remove icons. The dialog takes a stdio server (`Command` and `Arguments`) or an HTTP one (`URL` and `Headers`, one `Key: value` per line), and **Available to** decides the scope: *This project only* writes `"gated": true` and adds the name to the Project's `tools`, *All projects* writes `"gated": false`. **Test connection** starts the entry without saving it and prints the tool count or the error.
+
+- `POST /api/mcp/servers` with `{name, command, args}` or `{name, url, headers}`, plus `gated` and `project`: 201; 400 for a bad name or an entry with both transports or neither; 409 when the name exists.
+- `PATCH /api/mcp/servers/{name}` changes the entry in place; unknown keys already in the stored entry survive.
+- `DELETE /api/mcp/servers/{name}` answers 204, or 404 for an unknown name.
+- `POST /api/mcp/servers/test` with the same body answers `{tools: [...], error: null}` or `{tools: [], error: "..."}`.
+
+Every change rewrites `mcp.json` atomically (a temp file, then a rename), so a crash never leaves half a file, and drops the running server and its `mcp-cache/<server>.json`. The daemon's figcraft entry is written the same way.
 
 ## Craft apps
 

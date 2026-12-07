@@ -1,6 +1,7 @@
 import { base, call, requestJson, sessionFileBase } from './client';
 import type {
   BuildDetail,
+  McpServerRequest,
   PromptFile,
   PromptImage,
   ProjectTool,
@@ -33,6 +34,12 @@ export const api = {
     call('post', '/api/fs/mkdir', { json: { parent, name } }),
   listMcpServers: (projectId: string) =>
     call('get', '/api/mcp/servers', { query: { project: projectId } }),
+  addMcpServer: (server: McpServerRequest) => call('post', '/api/mcp/servers', { json: server }),
+  updateMcpServer: (name: string, server: McpServerRequest) =>
+    call('patch', '/api/mcp/servers/{name}', { path: { name }, json: server }),
+  removeMcpServer: (name: string) => call('delete', '/api/mcp/servers/{name}', { path: { name } }),
+  testMcpServer: (server: McpServerRequest) =>
+    call('post', '/api/mcp/servers/test', { json: server }),
 
   listSessions: (projectId?: string) => call('get', '/api/sessions', { query: { projectId } }),
   createSession: (

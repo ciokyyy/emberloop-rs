@@ -2,36 +2,32 @@
 
 use serde_json::Value;
 use std::path::Path;
+use tools::mcp_config;
 
 /// Write the Craft entries into `<config root>/mcp.json` when absent; figcraft also gets its live-server env.
 pub fn ensure(config_root: &Path) -> bool {
     let file = config_root.join("mcp.json");
-    let Some(mut config) = read(&file) else {
-        return false;
+    let mut config = match mcp_config::read(&file) {
+        Ok(config) => config,
+        Err(error) => {
+            tracing::warn!(%error, path = %file.display(), "mcp.json is unreadable; leaving it alone");
+            return false;
+        }
     };
     match insert(&mut config, config_root) {
         None => false,
         Some(false) => enabled(&config),
-        Some(true) => {
-            if let Err(error) = write(&file, &config) {
-                tracing::warn!(%error, path = %file.display(), "cannot write mcp.json");
-                return false;
-            }
-            enabled(&config)
-        }
+        Some(true) => save(&file, &config) && enabled(&config),
     }
 }
 
-fn read(file: &Path) -> Option<Value> {
-    match std::fs::read_to_string(file) {
-        Ok(text) => match serde_json::from_str::<Value>(&text) {
-            Ok(config) => Some(config),
-            Err(error) => {
-                tracing::warn!(%error, path = %file.display(), "mcp.json is not JSON; leaving it alone");
-                None
-            }
-        },
-        Err(_) => Some(serde_json::json!({})),
+fn save(file: &Path, config: &Value) -> bool {
+    match mcp_config::write(file, config) {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(%error, path = %file.display(), "cannot write mcp.json");
+            false
+        }
     }
 }
 
@@ -77,16 +73,6 @@ fn enabled(config: &Value) -> bool {
         .pointer("/mcpServers/figcraft/enabled")
         .and_then(Value::as_bool)
         .unwrap_or(true)
-}
-
-fn write(file: &Path, config: &Value) -> std::io::Result<()> {
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let text = serde_json::to_string_pretty(config)?;
-    let tmp = file.with_extension(format!("tmp.{}", std::process::id()));
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, file)
 }
 
 /// Keep the native collaboration server alive for the daemon's lifetime.

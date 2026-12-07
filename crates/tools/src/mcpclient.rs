@@ -194,6 +194,10 @@ pub struct ServerInfo {
     pub summary: String,
     pub scope: Scope,
     pub gated: bool,
+    pub command: Option<String>,
+    pub args: Vec<String>,
+    pub url: Option<String>,
+    pub headers: BTreeMap<String, String>,
 }
 
 /// Every server in `mcp.json`, disabled ones included; a missing file has none.
@@ -229,6 +233,10 @@ pub fn servers(file: &Path) -> Result<Vec<ServerInfo>, String> {
             summary: entry.summary,
             scope: entry.scope,
             gated: entry.gated,
+            command: entry.command,
+            args: entry.args,
+            url: entry.url,
+            headers: entry.headers,
         });
     }
     listed.sort_by(|left, right| left.name.cmp(&right.name));
@@ -549,6 +557,55 @@ impl McpRegistry {
 
     pub async fn connected_count(&self) -> usize {
         self.connected.read().await.len()
+    }
+
+    /// Stops one connected server; its child's process group is killed when the state drops.
+    pub async fn stop(&self, server: &str) -> bool {
+        self.connected.write().await.remove(server).is_some()
+    }
+
+    /// A registry holding one entry, for testing a server before it is saved.
+    pub fn one(root: &Path, name: &str, entry: Value) -> Result<Self, String> {
+        let entry: Entry =
+            serde_json::from_value(entry).map_err(|error| format!("server {name:?}: {error}"))?;
+        let error = entry_error(name, &entry);
+        let mut registry = Self {
+            root: root.to_path_buf(),
+            servers: vec![Arc::new(Server {
+                name: name.to_string(),
+                entry,
+                error,
+                failed: std::sync::Mutex::new(None),
+            })],
+            error: None,
+            cache_dir: None,
+            records: None,
+            connected: Arc::new(RwLock::new(BTreeMap::new())),
+            locks: BTreeMap::new(),
+            pending: std::sync::Mutex::new(Vec::new()),
+            host: None,
+        };
+        registry
+            .locks
+            .insert(name.to_string(), Arc::new(Mutex::new(())));
+        Ok(registry)
+    }
+
+    /// Connects one server and lists its tool names for the connection test.
+    pub async fn test(&self, server: &str, budget: Duration) -> Result<Vec<String>, String> {
+        self.loaded().map_err(|error| error.to_string())?;
+        let tools = match self.list_one(server, budget).await {
+            Ok(tools) => tools,
+            Err(WithinError::Warming) => return Err(format!("{server} is still connecting")),
+            Err(WithinError::Timeout) => {
+                return Err(format!("{server} did not answer within {budget:?}"))
+            }
+            Err(WithinError::Failed(error)) => return Err(error.to_string()),
+        };
+        Ok(tools
+            .into_iter()
+            .map(|tool| tool.name.to_string())
+            .collect())
     }
 
     pub fn with_host(mut self, host: HostLink) -> Self {
@@ -1278,7 +1335,7 @@ mod tests {
     fn servers_lists_every_entry_with_its_kind_and_scope() {
         let fixture = fixture(json!({
             "shell": {"command": "node", "summary": "runs things"},
-            "box": {"url": "https://box/mcp", "scope": "global"},
+            "box": {"url": "https://box/mcp", "scope": "global", "headers": {"Authorization": "Bearer t"}},
             "figcraft": {"command": "figcraft-mcp", "scope": "global"}
         }));
         let listed = servers(&fixture.file).expect("servers");
@@ -1302,6 +1359,12 @@ mod tests {
                 ("shell", "stdio", Scope::Root, false, "runs things"),
             ]
         );
+
+        let boxed = listed
+            .iter()
+            .find(|server| server.name == "box")
+            .expect("box");
+        assert_eq!(boxed.headers["Authorization"], "Bearer t");
     }
 
     #[test]

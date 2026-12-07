@@ -28,6 +28,10 @@ use crate::state::{AppState, Settings};
         update_project_rules,
         get_global_rules,
         update_global_rules,
+        add_mcp_server,
+        update_mcp_server,
+        remove_mcp_server,
+        test_mcp_server,
         list_mcp_servers,
         list_sessions,
         create_session,
@@ -92,6 +96,8 @@ use crate::state::{AppState, Settings};
             ProjectDesignDto,
             RulesDto,
             McpServerDto,
+            McpServerRequest,
+            McpTestDto,
             CreateProjectRequest,
             CloneProjectRequest,
             UpdateProjectRequest,
@@ -648,6 +654,10 @@ pub struct McpServerDto {
     pub scope: String,
     pub gated: bool,
     pub enabled: bool,
+    pub command: Option<String>,
+    pub args: Vec<String>,
+    pub url: Option<String>,
+    pub headers: HashMap<String, String>,
 }
 
 #[utoipa::path(
@@ -694,10 +704,326 @@ pub async fn list_mcp_servers(
                 } else {
                     true
                 },
+                command: server.command,
+                args: server.args,
+                url: server.url,
+                headers: server.headers.into_iter().collect(),
             }
         })
         .collect();
     Ok(Json(dtos))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct McpServerRequest {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub headers: HashMap<String, String>,
+    #[serde(default)]
+    pub gated: bool,
+    #[serde(default)]
+    pub project: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct McpTestDto {
+    pub tools: Vec<String>,
+    pub error: Option<String>,
+}
+
+fn mcp_file(state: &AppState) -> Result<PathBuf, (StatusCode, String)> {
+    let root = state.config_root.as_deref().ok_or((
+        StatusCode::CONFLICT,
+        "This daemon has no config root, so MCP servers cannot be saved.".to_string(),
+    ))?;
+    Ok(root.join("mcp.json"))
+}
+
+fn server_name(name: &str) -> Result<(), (StatusCode, String)> {
+    if !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::BAD_REQUEST,
+            "A server name needs letters, digits, '-' or '_'".to_string(),
+        ))
+    }
+}
+
+fn entry_of(request: &McpServerRequest) -> Result<serde_json::Value, (StatusCode, String)> {
+    let command = request
+        .command
+        .as_deref()
+        .map(str::trim)
+        .filter(|command| !command.is_empty());
+    let url = request
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|url| !url.is_empty());
+    if let Some(url) = url {
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "A server url needs http:// or https://".to_string(),
+            ));
+        }
+    }
+    match (command, url) {
+        (Some(command), None) => Ok(serde_json::json!({
+            "command": command,
+            "args": request.args,
+            "gated": request.gated,
+        })),
+        (None, Some(url)) => Ok(serde_json::json!({
+            "url": url,
+            "headers": request.headers,
+            "gated": request.gated,
+        })),
+        _ => Err((
+            StatusCode::BAD_REQUEST,
+            "A server needs exactly one of a command or a url".to_string(),
+        )),
+    }
+}
+
+fn stored_entry(
+    file: &std::path::Path,
+    name: &str,
+) -> Result<Option<serde_json::Value>, (StatusCode, String)> {
+    let config = tools::mcp_config::read(file)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    Ok(config
+        .get("mcpServers")
+        .and_then(|servers| servers.get(name))
+        .cloned())
+}
+
+async fn set_project_tool(
+    state: &AppState,
+    project: &str,
+    name: &str,
+    listed: bool,
+) -> Result<(), (StatusCode, String)> {
+    let current = state.projects.get(project).await.ok_or_else(|| {
+        (
+            StatusCode::NOT_FOUND,
+            format!("Project {project} not found"),
+        )
+    })?;
+    let mut tools = current.tools;
+    tools.retain(|tool| tool.name != name);
+    if listed {
+        tools.push(ProjectTool {
+            name: name.to_string(),
+            url: String::new(),
+            enabled: true,
+        });
+    }
+    state
+        .projects
+        .update(project, None, None, Some(tools))
+        .await
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    Ok(())
+}
+
+async fn known_project(
+    state: &AppState,
+    project: Option<&str>,
+) -> Result<(), (StatusCode, String)> {
+    if let Some(id) = project {
+        if state.projects.get(id).await.is_none() {
+            return Err((StatusCode::NOT_FOUND, format!("Project {id} not found")));
+        }
+    }
+    Ok(())
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/mcp/servers",
+    request_body = McpServerRequest,
+    responses(
+        (status = 201, description = "Server added"),
+        (status = 400, description = "Bad name or entry"),
+        (status = 404, description = "Project not found"),
+        (status = 409, description = "Name already exists or no config root"),
+        (status = 500, description = "mcp.json cannot be read or written")
+    )
+)]
+pub async fn add_mcp_server(
+    State(state): State<AppState>,
+    Json(payload): Json<McpServerRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    server_name(&payload.name)?;
+    let entry = entry_of(&payload)?;
+    if payload.gated && payload.project.is_none() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "A Project-only server needs a Project".to_string(),
+        ));
+    }
+    let file = mcp_file(&state)?;
+    known_project(&state, payload.project.as_deref()).await?;
+    if stored_entry(&file, &payload.name)?.is_some() {
+        return Err((
+            StatusCode::CONFLICT,
+            format!("{} already exists", payload.name),
+        ));
+    }
+    let name = payload.name.clone();
+    tools::mcp_config::update(&file, |servers| {
+        servers.insert(name.clone(), entry.clone());
+        Ok(())
+    })
+    .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    state.mcp_host.forget(&payload.name).await;
+    if let Some(project) = payload.project.as_deref() {
+        if let Err(error) = set_project_tool(&state, project, &payload.name, payload.gated).await {
+            let name = payload.name.clone();
+            let _ = tools::mcp_config::update(&file, |servers| {
+                servers.remove(&name);
+                Ok(())
+            });
+            return Err(error);
+        }
+    }
+    Ok(StatusCode::CREATED)
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/mcp/servers/{name}",
+    request_body = McpServerRequest,
+    responses(
+        (status = 200, description = "Server changed"),
+        (status = 400, description = "Bad entry"),
+        (status = 404, description = "Server or Project not found"),
+        (status = 409, description = "No config root"),
+        (status = 500, description = "mcp.json cannot be read or written")
+    )
+)]
+pub async fn update_mcp_server(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    Json(payload): Json<McpServerRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    server_name(&name)?;
+    let entry = entry_of(&payload)?;
+    let file = mcp_file(&state)?;
+    known_project(&state, payload.project.as_deref()).await?;
+    let Some(previous) = stored_entry(&file, &name)? else {
+        return Err((StatusCode::NOT_FOUND, format!("{name} not found")));
+    };
+    tools::mcp_config::update(&file, |servers| {
+        let stored = servers
+            .get_mut(&name)
+            .and_then(serde_json::Value::as_object_mut)
+            .ok_or_else(|| format!("{name} is not an object"))?;
+        if let Some(entry) = entry.as_object() {
+            for (key, value) in entry {
+                stored.insert(key.clone(), value.clone());
+            }
+            if entry.contains_key("command") {
+                stored.remove("url");
+                stored.remove("headers");
+            } else {
+                stored.remove("command");
+                stored.remove("args");
+            }
+        }
+        Ok(())
+    })
+    .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    state.mcp_host.forget(&name).await;
+    if let Some(project) = payload.project.as_deref() {
+        if let Err(error) = set_project_tool(&state, project, &name, payload.gated).await {
+            let restore = previous.clone();
+            let stored = name.clone();
+            let _ = tools::mcp_config::update(&file, |servers| {
+                servers.insert(stored.clone(), restore.clone());
+                Ok(())
+            });
+            return Err(error);
+        }
+    }
+    Ok(StatusCode::OK)
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/mcp/servers/{name}",
+    responses(
+        (status = 204, description = "Server removed"),
+        (status = 404, description = "Server not found"),
+        (status = 409, description = "No config root"),
+        (status = 500, description = "mcp.json cannot be read or written")
+    )
+)]
+pub async fn remove_mcp_server(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let file = mcp_file(&state)?;
+    if stored_entry(&file, &name)?.is_none() {
+        return Err((StatusCode::NOT_FOUND, format!("{name} not found")));
+    }
+    tools::mcp_config::update(&file, |servers| {
+        servers.remove(&name);
+        Ok(())
+    })
+    .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    state.mcp_host.forget(&name).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/mcp/servers/test",
+    request_body = McpServerRequest,
+    responses(
+        (status = 200, description = "The tools the server lists, or why it failed", body = McpTestDto),
+        (status = 400, description = "Bad name or entry"),
+        (status = 404, description = "Project not found")
+    )
+)]
+pub async fn test_mcp_server(
+    State(state): State<AppState>,
+    Json(payload): Json<McpServerRequest>,
+) -> Result<Json<McpTestDto>, (StatusCode, String)> {
+    server_name(&payload.name)?;
+    let entry = entry_of(&payload)?;
+    let root = match payload.project.as_deref() {
+        Some(id) => state
+            .projects
+            .get(id)
+            .await
+            .map(|project| project.root)
+            .ok_or_else(|| (StatusCode::NOT_FOUND, format!("Project {id} not found")))?,
+        None => state.config_root.clone().unwrap_or_default(),
+    };
+    let registry = tools::mcpclient::McpRegistry::one(&root, &payload.name, entry)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error))?;
+    let (tools, error) = match registry
+        .test(&payload.name, tools::mcpclient::CONNECT_TIMEOUT)
+        .await
+    {
+        Ok(tools) => (tools, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
+    Ok(Json(McpTestDto { tools, error }))
 }
 
 #[utoipa::path(
@@ -1288,7 +1614,15 @@ pub fn build_router(state: AppState) -> Router {
             get(get_project_rules).put(update_project_rules),
         )
         .route("/api/rules", get(get_global_rules).put(update_global_rules))
-        .route("/api/mcp/servers", get(list_mcp_servers))
+        .route(
+            "/api/mcp/servers",
+            get(list_mcp_servers).post(add_mcp_server),
+        )
+        .route("/api/mcp/servers/test", post(test_mcp_server))
+        .route(
+            "/api/mcp/servers/{name}",
+            patch(update_mcp_server).delete(remove_mcp_server),
+        )
         .route("/api/figcraft/live/", get(crate::design::live))
         .route("/api/sessions", get(list_sessions).post(create_session))
         .route(
@@ -2073,7 +2407,7 @@ mod openapi_tests {
         let paths = doc.paths.paths;
         assert_eq!(
             paths.len(),
-            52,
+            54,
             "paths: {:?}",
             paths.keys().collect::<Vec<_>>()
         );
@@ -2086,7 +2420,7 @@ mod openapi_tests {
                     .count()
             })
             .sum::<usize>();
-        assert_eq!(operations, 66);
+        assert_eq!(operations, 70);
 
         for path in [
             "/api/skills",

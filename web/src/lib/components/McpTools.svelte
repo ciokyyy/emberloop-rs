@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Plug } from '@lucide/svelte';
+  import { Pencil, Plug, Plus, Trash2 } from '@lucide/svelte';
   import { api } from '$lib/api';
   import type { McpServer, Project } from '$lib/api/types';
+  import AddMcpServer from './AddMcpServer.svelte';
+  import Button from './ui/button.svelte';
   import Switch from './ui/switch.svelte';
 
   let { project, onupdate }: { project: Project; onupdate: (project: Project) => void } = $props();
@@ -13,8 +15,10 @@
   let error = $state('');
   /** Bumped after a failed save so the Switch remounts and shows the stored value again. */
   let revision = $state(0);
+  let dialogOpen = $state(false);
+  let editing = $state<McpServer | null>(null);
 
-  onMount(async () => {
+  async function reload() {
     try {
       servers = await api.listMcpServers(project.id);
     } catch (cause) {
@@ -22,7 +26,43 @@
     } finally {
       loading = false;
     }
-  });
+  }
+
+  async function saved() {
+    await reload();
+    try {
+      const fresh = (await api.listProjects()).find((it) => it.id === project.id);
+      if (fresh) onupdate(fresh);
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+    }
+  }
+
+  onMount(reload);
+
+  function add() {
+    editing = null;
+    dialogOpen = true;
+  }
+
+  function edit(server: McpServer) {
+    editing = server;
+    dialogOpen = true;
+  }
+
+  async function remove(server: McpServer) {
+    if (busy) return;
+    busy = server.name;
+    error = '';
+    try {
+      await api.removeMcpServer(server.name);
+      await reload();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      busy = '';
+    }
+  }
 
   async function toggle(server: McpServer) {
     if (busy) return;
@@ -49,8 +89,14 @@
 
 <div class="flex min-h-0 flex-1 flex-col overflow-auto p-6">
   <section class="grid w-full max-w-2xl gap-3">
-    <h2 class="text-[14px] font-semibold text-fg-1">MCP servers</h2>
-    <p class="text-[12px] text-fg-3">Switch on the servers this Project may use.</p>
+    <div class="flex items-center gap-2">
+      <h2 class="text-[14px] font-semibold text-fg-1">MCP servers</h2>
+      <span class="flex-1"></span>
+      <Button variant="primary" onclick={add}>
+        <Plus class="size-3.5" />
+        Add MCP server
+      </Button>
+    </div>
     {#if loading}
       <p class="text-[12px] text-fg-3">Loading…</p>
     {:else if servers.length}
@@ -79,6 +125,22 @@
               disabled={busy !== '' || !server.gated}
               onchange={() => toggle(server)}
             />
+            <button
+              class="shrink-0 text-fg-3 hover:text-fg-1"
+              type="button"
+              aria-label={`Edit ${server.name}`}
+              onclick={() => edit(server)}
+            >
+              <Pencil class="size-3.5" />
+            </button>
+            <button
+              class="shrink-0 text-fg-3 hover:text-status-failed"
+              type="button"
+              aria-label={`Remove ${server.name}`}
+              onclick={() => remove(server)}
+            >
+              <Trash2 class="size-3.5" />
+            </button>
           </li>
         {/each}
       </ul>
@@ -94,3 +156,5 @@
     {/if}
   </section>
 </div>
+
+<AddMcpServer bind:open={dialogOpen} {project} server={editing} onsave={saved} />

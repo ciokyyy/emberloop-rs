@@ -181,6 +181,142 @@
             "description": "mcp.json unreadable"
           }
         }
+      },
+      "post": {
+        "tags": [],
+        "operationId": "add_mcp_server",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpServerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Server added"
+          },
+          "400": {
+            "description": "Bad name or entry"
+          },
+          "404": {
+            "description": "Project not found"
+          },
+          "409": {
+            "description": "Name already exists or no config root"
+          },
+          "500": {
+            "description": "mcp.json cannot be read or written"
+          }
+        }
+      }
+    },
+    "/api/mcp/servers/test": {
+      "post": {
+        "tags": [],
+        "operationId": "test_mcp_server",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpServerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The tools the server lists, or why it failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpTestDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad name or entry"
+          },
+          "404": {
+            "description": "Project not found"
+          }
+        }
+      }
+    },
+    "/api/mcp/servers/{name}": {
+      "delete": {
+        "tags": [],
+        "operationId": "remove_mcp_server",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Server removed"
+          },
+          "404": {
+            "description": "Server not found"
+          },
+          "409": {
+            "description": "No config root"
+          },
+          "500": {
+            "description": "mcp.json cannot be read or written"
+          }
+        }
+      },
+      "patch": {
+        "tags": [],
+        "operationId": "update_mcp_server",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpServerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Server changed"
+          },
+          "400": {
+            "description": "Bad entry"
+          },
+          "404": {
+            "description": "Server or Project not found"
+          },
+          "409": {
+            "description": "No config root"
+          },
+          "500": {
+            "description": "mcp.json cannot be read or written"
+          }
+        }
       }
     },
     "/api/models": {
@@ -2692,14 +2828,37 @@
           "summary",
           "scope",
           "gated",
-          "enabled"
+          "enabled",
+          "args",
+          "headers"
         ],
         "properties": {
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "enabled": {
             "type": "boolean"
           },
           "gated": {
             "type": "boolean"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "kind": {
             "type": "string"
@@ -2712,6 +2871,76 @@
           },
           "summary": {
             "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "McpServerRequest": {
+        "type": "object",
+        "properties": {
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gated": {
+            "type": "boolean"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "project": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "McpTestDto": {
+        "type": "object",
+        "required": [
+          "tools"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
