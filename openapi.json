@@ -422,6 +422,85 @@
         }
       }
     },
+    "/api/projects/{id}/rules": {
+      "get": {
+        "tags": [],
+        "operationId": "get_project_rules",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project Rules, capped at 8 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found"
+          },
+          "500": {
+            "description": "Rules file unreadable"
+          }
+        }
+      },
+      "put": {
+        "tags": [],
+        "operationId": "update_project_rules",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RulesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Rules saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found"
+          },
+          "413": {
+            "description": "Rules over 8192 bytes"
+          },
+          "500": {
+            "description": "Rules file unwritable"
+          }
+        }
+      }
+    },
     "/api/prompts": {
       "get": {
         "tags": [],
@@ -2956,6 +3035,17 @@
         ],
         "properties": {
           "sessionId": {
+            "type": "string"
+          }
+        }
+      },
+      "RulesDto": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
             "type": "string"
           }
         }

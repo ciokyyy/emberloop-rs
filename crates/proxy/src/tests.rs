@@ -36,7 +36,7 @@ fn the_skill_catalog_is_read_once_so_a_later_skill_never_changes_the_prompt() {
         dir.path().join("splices.json"),
     )
     .unwrap();
-    let before = crate::wire::prompt_text(&runtime.pins, &runtime.catalog);
+    let before = crate::wire::prompt_text(&runtime.pins, &runtime.catalog, "");
     std::fs::write(
         dir.path().join("skill-catalog.md"),
         "- first: one\n- second: two\n",
@@ -44,7 +44,7 @@ fn the_skill_catalog_is_read_once_so_a_later_skill_never_changes_the_prompt() {
     .unwrap();
     assert!(before.contains("- first: one"), "{before}");
     assert_eq!(
-        crate::wire::prompt_text(&runtime.pins, &runtime.catalog),
+        crate::wire::prompt_text(&runtime.pins, &runtime.catalog, ""),
         before
     );
 }
@@ -4204,6 +4204,7 @@ fn prepare(
         window,
         pins: &runtime.pins,
         catalog: &runtime.catalog,
+        rules: "",
         role: runtime.subagent_role.as_deref(),
         goldfish: runtime.goldfish.as_ref(),
         last_input_tokens: runtime.last_input_tokens.load(Ordering::Relaxed),
@@ -4951,6 +4952,36 @@ async fn a_plain_session_keeps_the_round_after_an_accepted_submit_result() {
     assert!(String::from_utf8_lossy(&response).contains("plain"));
 }
 
+#[tokio::test]
+async fn project_rules_ride_the_system_prompt_and_are_reread_every_turn() {
+    let fixture = fixture().await;
+    let root = fixture.projects.get("proj_1").await.unwrap().root;
+    let rules = root.join("RULES.md");
+    let last_system = |fixture: &Fixture| {
+        fixture.fake.body(fixture.fake.calls() - 1)["systemInstruction"]["parts"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+
+    for text in [
+        "# Project rules\n\nUse tabs.",
+        "# Project rules\n\nUse spaces.",
+    ] {
+        std::fs::write(&rules, text).unwrap();
+        let (status, _) = send(
+            &fixture.state,
+            &fixture.token,
+            "v1internal:generateContent",
+            body(conversation()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let system = last_system(&fixture);
+        assert!(system.ends_with(text), "{system}");
+    }
+}
+
 async fn mark_goldfish(fixture: &Fixture, persona: &str) {
     let mut meta = fixture.sessions.get("ses_1").await.unwrap();
     meta.reviewer = Some(store::sessions::ReviewerAssignment {
@@ -4982,6 +5013,8 @@ async fn goldfish_fixture() -> Fixture {
 #[tokio::test]
 async fn a_goldfish_request_carries_the_persona_policy_and_the_exact_tool_allowlist() {
     let fixture = goldfish_fixture().await;
+    let root = fixture.projects.get("proj_1").await.unwrap().root;
+    std::fs::write(root.join("RULES.md"), "GOLDFISH-RULES-MARKER").unwrap();
     let mut request = body(conversation());
     request["systemInstruction"] = json!({"parts": [{"text": "HARNESS-SYSTEM-MARKER"}]});
     let declared = [
@@ -5028,10 +5061,11 @@ async fn a_goldfish_request_carries_the_persona_policy_and_the_exact_tool_allowl
         .collect();
     want.sort_unstable();
     assert_eq!(names, want, "no proxy tool joins a goldfish allowlist");
-    let system = upstream["systemInstruction"]["parts"][0]["text"]
-        .as_str()
-        .unwrap();
+    let parts = upstream["systemInstruction"]["parts"].as_array().unwrap();
+    let system = parts[0]["text"].as_str().unwrap();
     assert!(system.starts_with("PERSONA-BODY-MARKER"));
+    let rules = parts.last().unwrap()["text"].as_str().unwrap();
+    assert!(rules.ends_with("GOLDFISH-RULES-MARKER"), "{rules}");
     for absent in [
         "HARNESS-SYSTEM-MARKER",
         "lazy senior developer",

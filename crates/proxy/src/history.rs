@@ -52,6 +52,7 @@ pub(crate) struct Prepare<'a> {
     pub window: usize,
     pub pins: &'a PinnedPrompts,
     pub catalog: &'a str,
+    pub rules: &'a str,
     pub role: Option<&'a str>,
     pub goldfish: Option<&'a GoldfishPersona>,
     /// Snapshot; the atomic itself stays in `SessionRuntime`.
@@ -118,6 +119,7 @@ impl History {
             pins,
             catalog,
             role,
+            rules,
             goldfish,
             last_input_tokens,
         } = step;
@@ -133,6 +135,7 @@ impl History {
             )
             .ok_or_else(|| ProxyError::Persona(goldfish.id.clone()))?;
             crate::wire::isolate_goldfish(wire, request, pins, &persona);
+            crate::wire::inject_text_for_wire(wire, request, rules);
         } else {
             match role {
                 Some(role) if emberloop_core::steer::is_reviewer_role(role) => {
@@ -148,7 +151,7 @@ impl History {
             if settings.proxy_compression && settings.inject_tool {
                 inject_tools_for_wire(wire, request, pins);
             }
-            inject_prompts_for_wire(wire, request, pins, catalog);
+            inject_prompts_for_wire(wire, request, pins, catalog, rules);
         }
         let Some(mut contents) = extract_core_contents(wire, request) else {
             return Ok(PrepareOutcome {
@@ -607,6 +610,7 @@ mod tests {
             window: 0,
             pins,
             catalog: "",
+            rules: "",
             role: None,
             goldfish: None,
             last_input_tokens: 0,
@@ -667,6 +671,7 @@ mod tests {
                     window: 1_000_000,
                     pins: &pins,
                     catalog: "CATALOG",
+                    rules: "",
                     role: None,
                     goldfish: None,
                     last_input_tokens: 200_000,

@@ -37,8 +37,8 @@ impl WireKind {
     }
 }
 
-/// The system text of one request: the pinned skill texts, then the Session's frozen catalog.
-pub fn prompt_text(pins: &PinnedPrompts, catalog: &str) -> String {
+/// The system text of one request: pinned skill texts, the frozen catalog, then the Rules.
+pub fn prompt_text(pins: &PinnedPrompts, catalog: &str, rules: &str) -> String {
     let ids = [
         prompts::POLICY,
         prompts::PONYTAIL,
@@ -55,13 +55,19 @@ pub fn prompt_text(pins: &PinnedPrompts, catalog: &str) -> String {
         }
         text.push_str(part);
     }
-    if !catalog.trim().is_empty() {
-        if !text.is_empty() {
-            text.push_str("\n\n");
-        }
-        text.push_str(catalog.trim_end());
-    }
+    append_prompt(&mut text, catalog.trim_end());
+    append_prompt(&mut text, rules.trim());
     text
+}
+
+fn append_prompt(text: &mut String, part: &str) {
+    if part.is_empty() {
+        return;
+    }
+    if !text.is_empty() {
+        text.push_str("\n\n");
+    }
+    text.push_str(part);
 }
 
 pub fn inject_prompts_for_wire(
@@ -69,16 +75,21 @@ pub fn inject_prompts_for_wire(
     request: &mut Value,
     pins: &PinnedPrompts,
     catalog: &str,
+    rules: &str,
 ) {
-    let text = prompt_text(pins, catalog);
+    inject_text_for_wire(wire, request, &prompt_text(pins, catalog, rules));
+}
+
+pub fn inject_text_for_wire(wire: WireKind, request: &mut Value, text: &str) {
+    let text = text.trim();
     if text.is_empty() {
         return;
     }
     match wire {
-        WireKind::Google => inject_google_prompt(request, &text),
-        WireKind::OpenAiChat => inject_chat_prompt(request, &text),
-        WireKind::Anthropic => inject_anthropic_prompt(request, &text),
-        WireKind::OpenAiResponses => inject_responses_prompt(request, &text),
+        WireKind::Google => inject_google_prompt(request, text),
+        WireKind::OpenAiChat => inject_chat_prompt(request, text),
+        WireKind::Anthropic => inject_anthropic_prompt(request, text),
+        WireKind::OpenAiResponses => inject_responses_prompt(request, text),
     }
 }
 
@@ -1448,9 +1459,26 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let pins =
             PinnedPrompts::pin(&PromptStore::new(dir.path()), &PromptVars::default()).unwrap();
-        let text = prompt_text(&pins, "");
+        let text = prompt_text(&pins, "", "");
         assert!(!text.contains("Codebase memory"));
-        assert!(prompt_text(&pins, "- a: b").ends_with("\n\n- a: b"));
+        assert!(prompt_text(&pins, "- a: b", "").ends_with("\n\n- a: b"));
+    }
+
+    #[test]
+    fn the_rules_come_last_after_the_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        let pins =
+            PinnedPrompts::pin(&PromptStore::new(dir.path()), &PromptVars::default()).unwrap();
+        let text = prompt_text(&pins, "- a: b", "# Rules\n\nBe brief.");
+        assert!(text.ends_with("- a: b\n\n# Rules\n\nBe brief."), "{text}");
+        assert_eq!(prompt_text(&pins, "", "  "), prompt_text(&pins, "", ""));
+    }
+
+    #[test]
+    fn whitespace_only_text_adds_no_system_part() {
+        let mut request = json!({});
+        inject_text_for_wire(WireKind::Google, &mut request, " \n ");
+        assert_eq!(request, json!({}));
     }
 
     // The hand-written table as it stood before the catalogue owned it:

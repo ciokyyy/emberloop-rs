@@ -13,6 +13,7 @@ pub mod project_clone;
 pub mod providers;
 pub mod push;
 pub mod routes;
+pub mod rules;
 mod session_setup;
 pub mod skills;
 pub mod sse;

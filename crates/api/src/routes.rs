@@ -24,6 +24,8 @@ use crate::state::{AppState, Settings};
         update_project,
         delete_project,
         get_project_design,
+        get_project_rules,
+        update_project_rules,
         list_sessions,
         create_session,
         update_session,
@@ -85,6 +87,7 @@ use crate::state::{AppState, Settings};
             ProjectDto,
             ProjectToolDto,
             ProjectDesignDto,
+            RulesDto,
             CreateProjectRequest,
             CloneProjectRequest,
             UpdateProjectRequest,
@@ -221,6 +224,11 @@ pub struct ProjectDesignDto {
     pub exists: bool,
     #[serde(rename = "joinLink")]
     pub join_link: String,
+}
+
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct RulesDto {
+    pub text: String,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -506,6 +514,65 @@ pub async fn get_project_design(
         exists: true,
         join_link: link,
     }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/projects/{id}/rules",
+    responses(
+        (status = 200, description = "Project Rules, capped at 8 KiB", body = RulesDto),
+        (status = 404, description = "Project not found"),
+        (status = 500, description = "Rules file unreadable")
+    )
+)]
+pub async fn get_project_rules(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<RulesDto>, (StatusCode, String)> {
+    let project = state
+        .projects
+        .get(&id)
+        .await
+        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("Project {id} not found")))?;
+    let text = crate::rules::read(&project.root).map_err(|error| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Cannot read Rules: {error}"),
+        )
+    })?;
+    Ok(Json(RulesDto { text }))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/projects/{id}/rules",
+    request_body = RulesDto,
+    responses(
+        (status = 200, description = "Rules saved", body = RulesDto),
+        (status = 404, description = "Project not found"),
+        (status = 413, description = "Rules over 8192 bytes"),
+        (status = 500, description = "Rules file unwritable")
+    )
+)]
+pub async fn update_project_rules(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(payload): Json<RulesDto>,
+) -> Result<Json<RulesDto>, (StatusCode, String)> {
+    let project = state
+        .projects
+        .get(&id)
+        .await
+        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("Project {id} not found")))?;
+    if payload.text.len() > crate::rules::MAX_RULES {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("Rules are limited to {} bytes", crate::rules::MAX_RULES),
+        ));
+    }
+    std::fs::write(project.root.join(crate::rules::RULES_FILE), &payload.text)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    Ok(Json(payload))
 }
 
 #[utoipa::path(
@@ -1091,6 +1158,10 @@ pub fn build_router(state: AppState) -> Router {
             patch(update_project).delete(delete_project),
         )
         .route("/api/projects/{id}/design", get(get_project_design))
+        .route(
+            "/api/projects/{id}/rules",
+            get(get_project_rules).put(update_project_rules),
+        )
         .route("/api/figcraft/live/", get(crate::design::live))
         .route("/api/sessions", get(list_sessions).post(create_session))
         .route(
@@ -1875,7 +1946,7 @@ mod openapi_tests {
         let paths = doc.paths.paths;
         assert_eq!(
             paths.len(),
-            49,
+            50,
             "paths: {:?}",
             paths.keys().collect::<Vec<_>>()
         );
@@ -1888,7 +1959,7 @@ mod openapi_tests {
                     .count()
             })
             .sum::<usize>();
-        assert_eq!(operations, 61);
+        assert_eq!(operations, 63);
 
         for path in [
             "/api/skills",

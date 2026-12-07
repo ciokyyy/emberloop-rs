@@ -21,6 +21,10 @@ export const api = {
   deleteProject: (id: string) => call('delete', '/api/projects/{id}', { path: { id } }),
   getProjectDesign: (projectId: string) =>
     call('get', '/api/projects/{id}/design', { path: { id: projectId } }),
+  getProjectRules: (projectId: string) =>
+    call('get', '/api/projects/{id}/rules', { path: { id: projectId } }),
+  putProjectRules: (projectId: string, text: string) =>
+    call('put', '/api/projects/{id}/rules', { path: { id: projectId }, json: { text } }),
   listFolders: (path?: string, hidden?: boolean) =>
     call('get', '/api/fs', { query: { path, hidden: hidden ? 1 : undefined } }),
   makeFolder: (parent: string, name: string) =>

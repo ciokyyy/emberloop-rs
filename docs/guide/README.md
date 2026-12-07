@@ -6,3 +6,4 @@ One page per feature, for agents and users in other projects. A page says what t
 - [Build status](build-status.md): link a Session to a ticket spec, read the sidebar sub-line and the spec page, write ticket frontmatter the daemon understands.
 - [Refreshing the model list](model-refresh.md): press Refresh models to pull pi.dev's newest official model catalogue into pi.
 - [Project page](project-page.md): open a Project's settings page, switch its tabs, find a Project's skills, and read the sidebar's Settings row.
+- [Rules](rules.md): write standing instructions for a Project, watch the 8 KiB cap and byte counter, and know when they reach a turn.

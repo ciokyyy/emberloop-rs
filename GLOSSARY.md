@@ -12,6 +12,10 @@ _Avoid_: workspace, repo
 The page at `/p/<id>/project/<tab>` that holds a Project's General, Rules, MCP tools, Env and Skills settings.
 _Avoid_: workspace settings, project preferences
 
+**Rules**:
+Standing instructions kept in `RULES.md` and sent with every turn after the system prompt, capped at 8 KiB with a truncation marker. Global Rules load first, Project Rules last.
+_Avoid_: custom instructions, system prompt
+
 **Subagent**:
 A persistent child Session spawned by a parent Session to perform a specialized role and report back through parent steers.
 _Avoid_: Child bot, helper agent

@@ -3,6 +3,7 @@
   import { PROJECT_TABS, projectPath, type ProjectTab } from '$lib/route';
   import { cn } from '$lib/utils';
   import ProjectGeneral from './ProjectGeneral.svelte';
+  import ProjectRules from './ProjectRules.svelte';
   import Skills from './Skills.svelte';
 
   let { project, tab, onskillopen = () => {}, onupdate = () => {}, ondelete = async () => {}, sessionCount = 0 }: {
@@ -47,6 +48,10 @@
   {:else if tab === 'general'}
     {#key project.id}
       <ProjectGeneral {project} {onupdate} {ondelete} {sessionCount} />
+    {/key}
+  {:else if tab === 'rules'}
+    {#key project.id}
+      <ProjectRules {project} />
     {/key}
   {:else}
     <p class="p-6 text-[13px] text-fg-3">Nothing here yet.</p>

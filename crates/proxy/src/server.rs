@@ -186,6 +186,7 @@ struct SessionRuntime {
     catalog: String,
     subagent_role: Option<String>,
     goldfish: Option<GoldfishPersona>,
+    project_root: Option<std::path::PathBuf>,
     /// Every history guard, behind the one lock so a request, a fold and a steer cannot interleave.
     history: Mutex<History>,
     /// Set by an emergency nudge; while set, every outgoing request truncates its older large
@@ -209,6 +210,7 @@ impl SessionRuntime {
             catalog,
             subagent_role: None,
             goldfish: None,
+            project_root: None,
             history: Mutex::new(History::open(&spill_dir, &splices_file)?),
             emergency_truncated: AtomicBool::new(false),
             last_input_tokens: AtomicU64::new(0),
@@ -321,6 +323,7 @@ impl ProxyState {
         let spill = self.inner.data_root.session_spill_dir(session_id);
         let splices = self.inner.data_root.session_splices_file(session_id);
         let mut runtime = SessionRuntime::new(pins, spill, splices)?;
+        runtime.project_root = project.as_ref().map(|p| p.root.clone());
         if let Some(reviewer) = &meta.reviewer {
             runtime.subagent_role = Some(reviewer.role.clone());
             if let (true, Some(persona)) = (reviewer.role == "goldfish", &reviewer.persona) {
@@ -525,12 +528,20 @@ async fn handle_generation(
     let injected = inject_steer(&runtime, wire, &mut request, &queue).await;
     let window = context_window(state, session_id).await;
     let settings = state.inner.settings.read().await.clone();
+    let rules = match runtime.project_root.as_deref() {
+        Some(root) => api::rules::read(root).unwrap_or_else(|error| {
+            tracing::warn!(%error, "cannot read Rules; sending none");
+            String::new()
+        }),
+        None => String::new(),
+    };
     let step = Prepare {
         wire,
         settings: &settings,
         window,
         pins: &runtime.pins,
         catalog: &runtime.catalog,
+        rules: &rules,
         role: runtime.subagent_role.as_deref(),
         goldfish: runtime.goldfish.as_ref(),
         last_input_tokens: runtime.last_input_tokens.load(Ordering::Relaxed),
@@ -809,6 +820,7 @@ pub async fn prepare_for_test(
                     window,
                     pins: &runtime.pins,
                     catalog: &runtime.catalog,
+                    rules: "",
                     role: runtime.subagent_role.as_deref(),
                     goldfish: runtime.goldfish.as_ref(),
                     last_input_tokens: runtime.last_input_tokens.load(Ordering::Relaxed),
