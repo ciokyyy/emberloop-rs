@@ -35,14 +35,16 @@
   import WorkingIndicator from '$lib/components/WorkingIndicator.svelte';
   import FigcraftView from '$lib/components/FigcraftView.svelte';
   import ProjectDrawer from '$lib/components/ProjectDrawer.svelte';
+  import ProjectHeaderActions from '$lib/components/ProjectHeaderActions.svelte';
+  import ProjectPage from '$lib/components/ProjectPage.svelte';
   import SessionMenu from '$lib/components/SessionMenu.svelte';
-  import { Menu, PanelsTopLeft, RotateCw } from '@lucide/svelte';
+  import { Menu, RotateCw } from '@lucide/svelte';
   import { applyEvent, applySnapshot, emptyFeedState, statusOf, type FeedState } from '$lib/feed';
   import { firstThinkingSentence } from '$lib/compactFeed';
   import { chosenWindow } from '$lib/contextMeter';
   import { splitAttachments, toPromptFile, toPromptImage } from '$lib/images';
   import { modelIconId } from '$lib/brands';
-  import { cachePath, designPath, newPath, newSessionProjects, sessionPath, skillPath, viewOf, viewPath, type Page, type View } from '$lib/route';
+  import { cachePath, designPath, newPath, newSessionProjects, projectPath, projectTabOf, projectTabRedirect, sessionPath, skillPath, viewOf, viewPath, type Page, type View } from '$lib/route';
 
   let { children } = $props();
   /** The Skill page's SKILL.md path, which its component loads and the header shows. */
@@ -116,6 +118,13 @@
   const current = $derived(sessions.find((session) => session.id === selected) ?? null);
   const scope = $derived(page.params.project ?? null);
   const listed = $derived(newSessionProjects(scope, projects));
+  const projectTab = $derived(projectTabOf(page.params.tab));
+
+  $effect(() => {
+    if (!scope) return;
+    const target = projectTabRedirect(scope, view);
+    if (target) void goto(target, { replaceState: true });
+  });
 
   beforeNavigate((navigation) => {
     if (view === 'design' && navigation.to && !navigation.willUnload && navigation.to.url.pathname !== page.url.pathname) {
@@ -417,6 +426,7 @@
     const latest = sessions
       .filter((session) => session.projectId === id)
       .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (view === 'project') return void goto(projectPath(id, projectTab));
     const page = view === 'session' || view === 'new' || view === 'cache' || view === 'spec' ? 'settings' : view === 'skill' ? 'skills' : view;
     void goto(latest ? sessionPath(id, latest.id) : viewPath(id, page));
   }
@@ -553,7 +563,6 @@
       statusActive={view === 'status'}
       providersActive={view === 'providers'}
       usageActive={view === 'usage'}
-      skillsActive={view === 'skills' || view === 'skill'}
       onselect={select}
       onselectproject={selectProject}
       onnew={startSession}
@@ -567,7 +576,6 @@
       onstatus={() => openView('status')}
       onproviders={() => openView('providers')}
       onusage={() => openView('usage')}
-      onskills={() => openView('skills')}
     />
     </aside>
   {/if}
@@ -589,6 +597,8 @@
                 ? decodeURIComponent(page.params.name ?? 'Skills')
               : view === 'skills'
                 ? 'Skills'
+              : view === 'project'
+                ? activeProject?.name ?? 'Project'
               : view === 'usage'
                 ? 'Usage'
               : view === 'design'
@@ -600,6 +610,8 @@
             ? scopeProject ? `${scopeProject.name} · ${scopeProject.root}` : ''
             : view === 'skill'
               ? skillPathText
+            : view === 'project'
+              ? '/ Project settings'
             : view === 'design' && activeProject
               ? `${activeProject.name} · ${activeProject.root}`
               : view === 'session' && projectOf ? `${projectOf.name} · ${projectOf.root}` : ''}
@@ -616,14 +628,10 @@
         <RotateCw class="size-4" />
       </button>
       {#if activeProject}
-        <button
-          class="grid size-8 shrink-0 place-items-center rounded-xl border border-border bg-surface-1 text-fg-2 hover:bg-surface-3 hover:text-fg-1"
-          aria-label="Project tools"
-          title="Project tools"
-          onclick={() => (projectDrawerOpen = true)}
-        >
-          <PanelsTopLeft class="size-4" />
-        </button>
+        <ProjectHeaderActions
+          ontools={() => (projectDrawerOpen = true)}
+          onopenproject={() => void goto(projectPath(activeProject.id, 'general'))}
+        />
       {/if}
 
     </header>
@@ -681,6 +689,8 @@
         currentSessionId={designSession}
         onbacktofeed={(sid) => window.location.assign(sessionPath(activeProject.id, sid))}
       />
+    {:else if view === 'project' && activeProject}
+      <ProjectPage project={activeProject} tab={projectTab} onskillopen={(name) => void goto(skillPath(activeProject.id, name))} />
     {:else if loading}
       <div class="grid flex-1 place-items-center text-[13px] text-fg-3">Loading…</div>
     {:else if view === 'cache' && current}

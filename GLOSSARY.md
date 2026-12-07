@@ -4,6 +4,14 @@ Emberloop orchestrates AI coding Sessions across harnesses, proxies, and tools i
 
 ## Language
 
+**Project**:
+A folder Emberloop runs Sessions in, with a name, a root path and the MCP tools it enables. Re-adding a folder makes a new Project with a new id.
+_Avoid_: workspace, repo
+
+**Project page**:
+The page at `/p/<id>/project/<tab>` that holds a Project's General, Rules, MCP tools, Env and Skills settings.
+_Avoid_: workspace settings, project preferences
+
 **Subagent**:
 A persistent child Session spawned by a parent Session to perform a specialized role and report back through parent steers.
 _Avoid_: Child bot, helper agent

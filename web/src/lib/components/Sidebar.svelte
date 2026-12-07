@@ -25,7 +25,6 @@
     statusActive = false,
     providersActive = false,
     usageActive = false,
-    skillsActive = false,
     onselect,
     ondraft = () => {},
     onselectproject,
@@ -37,7 +36,6 @@
     onstatus = () => {},
     onproviders,
     onusage,
-    onskills = () => {}
   }: {
     projects: Project[];
     /** The URL's Project: its Sessions are the list, and the select shows its name. */
@@ -53,7 +51,6 @@
     statusActive?: boolean;
     providersActive?: boolean;
     usageActive?: boolean;
-    skillsActive?: boolean;
     onselect: (id: string) => void;
     ondraft?: () => void;
     onselectproject: (id: string) => void;
@@ -65,7 +62,6 @@
     onstatus?: () => void;
     onproviders: () => void;
     onusage: () => void;
-    onskills?: () => void;
   } = $props();
 
   const statusWord: Record<SessionStatus, string> = {
@@ -79,7 +75,8 @@
     statusOf(session.id) === 'working' ||
     sessions.some((child) => child.parentId === session.id && statusOf(child.id) === 'working');
   const ADD = '__new__';
-  const rootOf = (id: string | null) => projects.find((project) => project.id === id)?.root ?? '';
+  const projectOf = (id: string | null) => projects.find((project) => project.id === id);
+  const rootOf = (id: string | null) => projectOf(id)?.root ?? '';
   const harnessOf = (model: string) =>
     models.find((entry) => entry.id === model)?.source ?? (model.includes('/') ? 'pi' : 'agy');
   const harnessName = (harness: string) =>
@@ -314,11 +311,11 @@
     <Select label="Project" placeholder="Select a Project"
       class="h-[45px] min-w-0 flex-1 rounded-lg border-transparent bg-transparent px-2 py-1 hover:bg-surface-2"
       value={projectId ?? ''} onchange={pick}
-      options={[{ value: ADD, label: '+ Add project' }, ...projects.map((project) => ({ value: project.id, label: project.name }))]}>
+      options={[{ value: ADD, label: '+ Add project' }, ...projects.map((project) => ({ value: project.id, label: `${project.name} — ${project.root}` }))]}>
       {#snippet trigger(name: string)}
         <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.75] text-fg-2" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
         <span class="grid min-w-0 flex-1">
-          <span class="truncate text-[13px] text-fg-1">{name}</span>
+          <span class="truncate text-[13px] text-fg-1">{projectOf(projectId)?.name ?? name}</span>
           <span class="truncate text-[11px] text-fg-3">{rootOf(projectId)}</span>
         </span>
         <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.75] text-fg-3" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
@@ -472,85 +469,78 @@
     {/if}
   </nav>
 
-  <div class="grid grid-cols-4 gap-1 border-t border-border p-2">
-    <button class={cn('row flex flex-col items-center gap-1 py-1.5 text-[11px]', usageActive ? 'sel text-fg-1' : 'text-fg-3 hover:text-fg-1')} aria-label="Usage" onclick={onusage}>
-      <svg viewBox="0 0 24 24" class="h-4 w-4 fill-none stroke-current stroke-[1.75]" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" /></svg>
-      Usage
-    </button>
-    <button class={cn('row flex flex-col items-center gap-1 py-1.5 text-[11px]', skillsActive ? 'sel text-fg-1' : 'text-fg-3 hover:text-fg-1')} aria-label="Skills" onclick={onskills}>
-      <svg viewBox="0 0 24 24" class="h-4 w-4 fill-none stroke-current stroke-[1.75]" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2Z" /><path d="M8 7h6" /><path d="M8 11h4" /></svg>
-      Skills
-    </button>
-    <button class={cn('row flex flex-col items-center gap-1 py-1.5 text-[11px]', providersActive ? 'sel text-fg-1' : 'text-fg-3 hover:text-fg-1')} aria-label="Providers" onclick={onproviders}>
-      <svg viewBox="0 0 24 24" class="h-4 w-4 fill-none stroke-current stroke-[1.75]" aria-hidden="true"><path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z" /><path d="m2 22 3-3" /><path d="M7.5 13.5 10 11" /><path d="M10.5 16.5 13 14" /><path d="m18 3-4 4h6l-4 4" /></svg>
-      Providers
-    </button>
-    <div class="relative" bind:this={moreBox}>
-      {#if moreOpen}
-        <div
-          role="menu"
-          aria-label="More navigation"
-          class="absolute right-0 bottom-full z-30 mb-2 flex w-40 flex-col gap-0.5 rounded-xl border border-border bg-surface-2 p-1 shadow-lg"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            class={cn(
-              'row flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px]',
-              statusActive ? 'sel text-fg-1' : 'text-fg-2 hover:text-fg-1'
-            )}
-            onclick={() => {
-              moreOpen = false;
-              onstatus();
-            }}
-          >
-            <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.75]" aria-hidden="true">
-              <path d="M22 12h-4l-3 7-4-14-3 7H2" />
-            </svg>
-            Status
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            class={cn(
-              'row flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px]',
-              settingsActive ? 'sel text-fg-1' : 'text-fg-2 hover:text-fg-1'
-            )}
-            onclick={() => {
-              moreOpen = false;
-              onsettings();
-            }}
-          >
-            <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.75]" aria-hidden="true">
-              <line x1="21" x2="14" y1="4" y2="4" /><line x1="10" x2="3" y1="4" y2="4" />
-              <line x1="21" x2="12" y1="12" y2="12" /><line x1="8" x2="3" y1="12" y2="12" />
-              <line x1="21" x2="16" y1="20" y2="20" /><line x1="12" x2="3" y1="20" y2="20" />
-              <line x1="14" x2="14" y1="2" y2="6" /><line x1="8" x2="8" y1="10" y2="14" />
-              <line x1="16" x2="16" y1="18" y2="22" />
-            </svg>
-            Settings
-          </button>
-        </div>
-      {/if}
-      <button
-        type="button"
-        class={cn(
-          'row flex w-full flex-col items-center gap-1 py-1.5 text-[11px]',
-          statusActive || settingsActive || moreOpen ? 'sel text-fg-1' : 'text-fg-3 hover:text-fg-1'
-        )}
-        aria-label="More"
-        aria-haspopup="menu"
-        aria-expanded={moreOpen}
-        onclick={() => (moreOpen = !moreOpen)}
+  <div class="relative border-t border-border p-2" bind:this={moreBox}>
+    {#if moreOpen}
+      <div
+        role="menu"
+        aria-label="Settings navigation"
+        class="absolute right-2 bottom-full left-2 z-30 mb-2 flex flex-col gap-0.5 rounded-xl border border-border bg-surface-2 p-1 shadow-lg"
       >
-        <svg viewBox="0 0 24 24" class="h-4 w-4 fill-current" aria-hidden="true">
-          <circle cx="5" cy="12" r="1.75" />
-          <circle cx="12" cy="12" r="1.75" />
-          <circle cx="19" cy="12" r="1.75" />
-        </svg>
-        More
-      </button>
-    </div>
+        <button
+          type="button"
+          role="menuitem"
+          class={cn('row flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px]', usageActive ? 'sel text-fg-1' : 'text-fg-2 hover:text-fg-1')}
+          onclick={() => {
+            moreOpen = false;
+            onusage();
+          }}
+        >
+          <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.75]" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" /></svg>
+          Usage
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          class={cn('row flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px]', providersActive ? 'sel text-fg-1' : 'text-fg-2 hover:text-fg-1')}
+          onclick={() => {
+            moreOpen = false;
+            onproviders();
+          }}
+        >
+          <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.75]" aria-hidden="true"><path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z" /><path d="m2 22 3-3" /><path d="M7.5 13.5 10 11" /><path d="M10.5 16.5 13 14" /><path d="m18 3-4 4h6l-4 4" /></svg>
+          Providers
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          class={cn('row flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px]', statusActive ? 'sel text-fg-1' : 'text-fg-2 hover:text-fg-1')}
+          onclick={() => {
+            moreOpen = false;
+            onstatus();
+          }}
+        >
+          <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.75]" aria-hidden="true"><path d="M22 12h-4l-3 7-4-14-3 7H2" /></svg>
+          Status
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          class={cn('row flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px]', settingsActive ? 'sel text-fg-1' : 'text-fg-2 hover:text-fg-1')}
+          onclick={() => {
+            moreOpen = false;
+            onsettings();
+          }}
+        >
+          <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.75]" aria-hidden="true"><path d="M21 4h-7" /><path d="M10 4H3" /><path d="M21 12h-9" /><path d="M8 12H3" /><path d="M21 20h-5" /><path d="M12 20H3" /><path d="M14 2v4" /><path d="M8 10v4" /><path d="M16 18v4" /></svg>
+          Settings
+        </button>
+      </div>
+    {/if}
+    <button
+      type="button"
+      class={cn(
+        'row flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px]',
+        statusActive || settingsActive || providersActive || usageActive || moreOpen ? 'sel text-fg-1' : 'text-fg-3 hover:text-fg-1'
+      )}
+      aria-label="Settings"
+      aria-haspopup="menu"
+      aria-expanded={moreOpen}
+      onclick={() => (moreOpen = !moreOpen)}
+    >
+      <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.75]" aria-hidden="true"><path d="M21 4h-7" /><path d="M10 4H3" /><path d="M21 12h-9" /><path d="M8 12H3" /><path d="M21 20h-5" /><path d="M12 20H3" /><path d="M14 2v4" /><path d="M8 10v4" /><path d="M16 18v4" /></svg>
+      <span class="flex-1">Settings</span>
+      <svg viewBox="0 0 24 24" class={cn('h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.75] transition-transform', !moreOpen && 'rotate-180')} aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg>
+    </button>
   </div>
 </div>
 

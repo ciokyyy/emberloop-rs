@@ -184,11 +184,15 @@ it("keeps reviewer children after their parent and opens their own Session", asy
   expect(onselect).toHaveBeenCalledWith("s1");
 });
 
-it('opens the More menu with Status and Settings, and closes on Escape', async () => {
+it('opens the footer Settings popover with Usage, Providers, Status and Settings', async () => {
+  const onusage = vi.fn();
+  const onproviders = vi.fn();
   const onstatus = vi.fn();
   const onsettings = vi.fn();
   render(Sidebar, {
     ...base,
+    onusage,
+    onproviders,
     onstatus,
     onsettings,
     projects: [{ id: 'p', name: 'P', root: '/p', tools: [] }],
@@ -196,21 +200,44 @@ it('opens the More menu with Status and Settings, and closes on Escape', async (
     sessions: [],
     selectedId: null
   });
-  const moreBtn = screen.getByRole('button', { name: 'More' });
-  await fireEvent.click(moreBtn);
-  expect(screen.getByRole('menuitem', { name: 'Status' })).toBeTruthy();
-  expect(screen.getByRole('menuitem', { name: 'Settings' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Usage' })).toBeNull();
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  await open();
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
+    'Usage',
+    'Providers',
+    'Status',
+    'Settings'
+  ]);
   await fireEvent.keyDown(window, { key: 'Escape' });
   expect(screen.queryByRole('menu')).toBeNull();
+  for (const [name, call] of [
+    ['Usage', onusage],
+    ['Providers', onproviders],
+    ['Status', onstatus],
+    ['Settings', onsettings]
+  ] as const) {
+    if (!screen.queryByRole('menu')) await open();
+    await fireEvent.click(screen.getByRole('menuitem', { name }));
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+  }
+});
 
-  await fireEvent.click(moreBtn);
-  await fireEvent.click(screen.getByRole('menuitem', { name: 'Status' }));
-  expect(onstatus).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('menu')).toBeNull();
-
-  await fireEvent.click(moreBtn);
-  await fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
-  expect(onsettings).toHaveBeenCalledTimes(1);
+it('tells Projects with the same name apart by root in the switcher', async () => {
+  render(Sidebar, {
+    ...base,
+    projects: [
+      { id: 'a', name: 'edge-sync', root: '/one/edge-sync', tools: [] },
+      { id: 'b', name: 'edge-sync', root: '/two/edge-sync', tools: [] }
+    ],
+    projectId: 'a',
+    sessions: [],
+    selectedId: null
+  });
+  await fireEvent.click(screen.getByRole('combobox'));
+  expect(screen.getByRole('option', { name: 'edge-sync — /one/edge-sync' })).toBeTruthy();
+  expect(screen.getByRole('option', { name: 'edge-sync — /two/edge-sync' })).toBeTruthy();
 });
 
 it('keeps a working subagent with its parent and siblings, foldable and remembered', async () => {

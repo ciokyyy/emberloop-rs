@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cachePath, newPath, newSessionProjects, sessionPath, skillPath, specPath, viewOf, viewPath } from './route';
+import { cachePath, newPath, newSessionProjects, projectPath, projectTabOf, projectTabRedirect, sessionPath, skillPath, specPath, viewOf, viewPath } from './route';
 
 describe('route', () => {
   it('builds the paths the Go app uses', () => {
@@ -12,6 +12,23 @@ describe('route', () => {
     expect(cachePath('p1', 's1')).toBe('/p/p1/s/s1/cache');
     expect(specPath('p1', 's1')).toBe('/p/p1/s/s1/spec');
     expect(skillPath('p1', 'research')).toBe('/p/p1/skills/research');
+  });
+
+  it('builds and parses the Project page tabs', () => {
+    expect(projectPath('p1', 'general')).toBe('/p/p1/project/general');
+    expect(projectPath('p1', 'rules')).toBe('/p/p1/project/rules');
+    expect(projectPath('p1', 'mcp')).toBe('/p/p1/project/mcp');
+    expect(projectPath('p1', 'env')).toBe('/p/p1/project/env');
+    expect(projectPath('p1', 'skills')).toBe('/p/p1/project/skills');
+    expect(viewOf('/p/[project]/project/[tab]')).toBe('project');
+    expect(projectTabOf('rules')).toBe('rules');
+    expect(projectTabOf(undefined)).toBe('general');
+    expect(projectTabOf('bogus')).toBe('general');
+  });
+
+  it('redirects a view that moved into the Project page', () => {
+    expect(projectTabRedirect('p1', 'skills')).toBe('/p/p1/project/skills');
+    expect(projectTabRedirect('p1', 'usage')).toBeNull();
   });
 
   it('names the view from the route the router matched', () => {

@@ -1,8 +1,13 @@
 
-export type View = 'session' | 'new' | 'settings' | 'providers' | 'usage' | 'status' | 'skills' | 'skill' | 'cache' | 'design' | 'spec';
+export type View = 'session' | 'new' | 'settings' | 'providers' | 'usage' | 'status' | 'skills' | 'skill' | 'cache' | 'design' | 'spec' | 'project';
+
+/** A tab of the Project page; the URL owns which one shows. */
+export type ProjectTab = 'general' | 'rules' | 'mcp' | 'env' | 'skills';
+
+export const PROJECT_TABS: ProjectTab[] = ['general', 'rules', 'mcp', 'env', 'skills'];
 
 /** A page hung on a Project, as opposed to a Session, its cache page or the new-Session draft. */
-export type Page = Exclude<View, 'session' | 'new' | 'cache' | 'skill' | 'spec'>;
+export type Page = Exclude<View, 'session' | 'new' | 'cache' | 'skill' | 'spec' | 'project'>;
 
 export const sessionPath = (projectId: string, sessionId: string) => `/p/${projectId}/s/${sessionId}`;
 
@@ -20,14 +25,26 @@ export const skillPath = (projectId: string, name: string) => `/p/${projectId}/s
 /** Path to the project's FigCraft design system view; the Session it was opened from stays the agent. */
 export const designPath = (projectId: string, sessionId?: string | null) =>
   sessionId ? `/p/${projectId}/design?session=${sessionId}` : `/p/${projectId}/design`;
-
 export const viewPath = (projectId: string | null, view: Page) =>
   projectId ? `/p/${projectId}/${view}` : `/${view}`;
+
+export const projectPath = (projectId: string, tab: ProjectTab) => `/p/${projectId}/project/${tab}`;
+
+export function projectTabOf(tab: string | null | undefined): ProjectTab {
+  return PROJECT_TABS.includes(tab as ProjectTab) ? (tab as ProjectTab) : 'general';
+}
+
+/** projectTabRedirect sends a Project view that moved into the Project page to its tab. */
+export function projectTabRedirect(projectId: string, view: View): string | null {
+  if (view === 'skills') return projectPath(projectId, 'skills');
+  return null;
+}
 
 /** viewOf names the view the router matched; anything else is a Session. */
 export function viewOf(routeId: string | null | undefined): View {
   if (routeId?.endsWith('/new')) return 'new';
   if (routeId?.endsWith('/cache')) return 'cache';
+  if (routeId?.endsWith('/project/[tab]')) return 'project';
   if (routeId?.endsWith('/spec')) return 'spec';
   if (routeId?.endsWith('/settings')) return 'settings';
   if (routeId?.endsWith('/providers')) return 'providers';

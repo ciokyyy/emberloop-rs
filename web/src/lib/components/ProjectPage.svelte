@@ -1,0 +1,44 @@
+<script lang="ts">
+  import type { Project } from '$lib/api/types';
+  import { PROJECT_TABS, projectPath, type ProjectTab } from '$lib/route';
+  import { cn } from '$lib/utils';
+  import Skills from './Skills.svelte';
+
+  let { project, tab, onskillopen = () => {} }: {
+    project: Project;
+    tab: ProjectTab;
+    /** One Skill's page is a route, so the shell owns the navigation. */
+    onskillopen?: (name: string) => void;
+  } = $props();
+
+  const LABELS: Record<ProjectTab, string> = {
+    general: 'General',
+    rules: 'Rules',
+    mcp: 'MCP tools',
+    env: 'Env',
+    skills: 'Skills'
+  };
+</script>
+
+<div class="flex min-h-0 flex-1 flex-col">
+  <div class="flex shrink-0 gap-1 border-b border-border px-4" role="tablist" aria-label="Project settings">
+    {#each PROJECT_TABS as item (item)}
+      <a
+        href={projectPath(project.id, item)}
+        role="tab"
+        aria-selected={tab === item}
+        class={cn(
+          '-mb-px border-b-2 border-transparent pt-2.5 pb-2 text-[13px] text-fg-3 hover:text-fg-1',
+          tab === item && 'border-fg-1 font-semibold text-fg-1'
+        )}
+      >
+        {LABELS[item]}
+      </a>
+    {/each}
+  </div>
+  {#if tab === 'skills'}
+    <Skills projectId={project.id} onopen={onskillopen} />
+  {:else}
+    <p class="p-6 text-[13px] text-fg-3">Nothing here yet.</p>
+  {/if}
+</div>

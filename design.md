@@ -56,15 +56,21 @@ not a drawer: full width, top corners rounded, rises with the same
 
 `design.figcraft` (repo root) holds the 1:1 FigCraft mocks: the chat composer,
 `Project tools · right rail` (280 px, `#171717`) and `Agent · phone drawer`.
+The `Sidebar nav & Project page · proposals` page holds the sidebar redesign (one
+Settings row with its popover, and the Project switcher reading `name — root`)
+and the Project page at `/p/<id>/project/<tab>` with underline tabs (General,
+Rules, MCP tools, Env, Skills), plus the folder picker, delete Project,
+add-project and add-MCP-server dialogs. The ticket plan is
+`.scratch/sidebar-project-page/`.
 Every screen's sidebar is an instance of the `Sidebar` component set on the
-Components page: four variants (`Active=Usage|Skills|Providers|Settings`) that
-differ only in the active bottom-nav tab, so a master edit reaches every board.
+Components page; its footer is one Settings row whose popover holds Usage,
+Providers, Status and Settings.
 The Skills screens (`Skills · desktop`, `Skill · desktop`) sit on the same shell:
-the chrome sidebar with its Skills tab active, the session header as the top bar,
-and a 720 px body — the list groups skills by scope, a row opens the detail.
-The `Usage, Providers & Settings · Astryx dark` page reworks the three bottom-nav
-views on that same shell: `Usage · desktop`, `Providers · desktop` and
-`Settings · desktop`, each with its own tab active and a 720 px body.
+the chrome sidebar, the session header as the top bar, and a 720 px body — the
+list groups skills by scope, a row opens the detail.
+The `Usage, Providers & Settings · Astryx dark` page reworks the three views the
+footer's Settings popover opens on that same shell: `Usage · desktop`,
+`Providers · desktop` and `Settings · desktop`, each with a 720 px body.
 `Usage · desktop` leads with a toolbar (refresh caption plus a secondary Refresh
 button), then one card per surface: a subscription card with a head row per
 provider and a meter (label, 6 px track, reset caption) per window, and a balance
