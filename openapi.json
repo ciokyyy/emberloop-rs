@@ -176,6 +176,9 @@
               }
             }
           },
+          "400": {
+            "description": "Folder not found"
+          },
           "500": {
             "description": "Storage error"
           }
@@ -281,7 +284,7 @@
             }
           },
           "400": {
-            "description": "Invalid project tools"
+            "description": "Invalid project tools or folder not found"
           },
           "404": {
             "description": "Project not found"

@@ -15,8 +15,9 @@ Status and Settings.
 
 The last URL segment is the tab: `general`, `rules`, `mcp`, `env` or `skills`.
 
+- General edits the Project's name and root folder. The name shows in the switcher and the Session list and does not rename the folder. A root must be an existing folder (`~` expands to your home folder first); a missing one is refused with `400 Folder not found` under the field. Sessions keep their history, and the Project's rules and design file are read from the new root.
 - Skills lists the Project's skills and the global ones; a row opens the skill's page.
-- General, Rules, MCP tools and Env are empty placeholders for now.
+- Rules, MCP tools and Env are empty placeholders for now.
 
 The Project switcher lists each Project as `name — root`, so two Projects with
 the same name are told apart.

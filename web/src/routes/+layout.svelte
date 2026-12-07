@@ -690,7 +690,14 @@
         onbacktofeed={(sid) => window.location.assign(sessionPath(activeProject.id, sid))}
       />
     {:else if view === 'project' && activeProject}
-      <ProjectPage project={activeProject} tab={projectTab} onskillopen={(name) => void goto(skillPath(activeProject.id, name))} />
+      <ProjectPage
+        project={activeProject}
+        tab={projectTab}
+        onupdate={(project) => {
+          projects = projects.map((existing) => (existing.id === project.id ? project : existing));
+        }}
+        onskillopen={(name) => void goto(skillPath(activeProject.id, name))}
+      />
     {:else if loading}
       <div class="grid flex-1 place-items-center text-[13px] text-fg-3">Loading…</div>
     {:else if view === 'cache' && current}

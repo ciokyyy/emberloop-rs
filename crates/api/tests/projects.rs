@@ -6,7 +6,7 @@ use emberloop_core::events::EventBus;
 use std::path::Path;
 use std::sync::Arc;
 use store::{DataRoot, ProjectsStore, SessionsStore};
-use tempfile::tempdir;
+use tempfile::{tempdir, tempdir_in};
 use tower::ServiceExt;
 
 async fn state(dir: &Path) -> AppState {
@@ -31,6 +31,21 @@ async fn patch(router: &axum::Router, id: &str, body: &str) -> axum::response::R
         .unwrap()
 }
 
+async fn post(router: &axum::Router, body: &str) -> axum::response::Response {
+    router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/projects")
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
 async fn body(response: axum::response::Response) -> String {
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
@@ -47,18 +62,12 @@ async fn project_tools_patch_validates_keeps_on_omit_and_clears_on_empty() {
     let dir = tempdir().unwrap();
     let router = build_router(state(dir.path()).await);
 
-    let created = router
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/projects")
-                .header("content-type", "application/json")
-                .body(Body::from(r#"{"name":"P","root":"/tmp/p"}"#))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let root = tempdir().unwrap();
+    let created = post(
+        &router,
+        &format!(r#"{{"name":"P","root":"{}"}}"#, root.path().display()),
+    )
+    .await;
     assert_eq!(created.status(), StatusCode::CREATED);
     let created = json(created).await;
     let id = created["id"].as_str().unwrap().to_string();
@@ -99,4 +108,68 @@ async fn project_tools_patch_validates_keeps_on_omit_and_clears_on_empty() {
         .await
         .unwrap();
     assert!(reloaded.get(&id).await.unwrap().tools.is_empty());
+}
+
+#[tokio::test]
+async fn projects_root_check_refuses_missing_and_expands_tilde() {
+    let dir = tempdir().unwrap();
+    let router = build_router(state(dir.path()).await);
+
+    let missing = dir.path().join("gone");
+    let refused = post(
+        &router,
+        &format!(r#"{{"name":"P","root":"{}"}}"#, missing.display()),
+    )
+    .await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body(refused).await, "Folder not found");
+
+    let home = tempdir_in(std::env::var("HOME").unwrap()).unwrap();
+    let folder = home.path().file_name().unwrap().to_str().unwrap();
+    let created = post(
+        &router,
+        &format!(r#"{{"name":"Home","root":"~/{folder}"}}"#),
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    assert_eq!(
+        json(created).await["root"],
+        home.path().display().to_string()
+    );
+}
+
+#[tokio::test]
+async fn projects_root_check_only_on_a_changed_root() {
+    let dir = tempdir().unwrap();
+    let router = build_router(state(dir.path()).await);
+    let root = tempdir().unwrap();
+    let root_text = root.path().display().to_string();
+
+    let created = post(&router, &format!(r#"{{"name":"P","root":"{root_text}"}}"#)).await;
+    let id = json(created).await["id"].as_str().unwrap().to_string();
+
+    root.close().unwrap();
+    let renamed = patch(
+        &router,
+        &id,
+        &format!(r#"{{"name":"Renamed","root":"{root_text}"}}"#),
+    )
+    .await;
+    assert_eq!(renamed.status(), StatusCode::OK);
+    assert_eq!(json(renamed).await["name"], "Renamed");
+
+    let moved = tempdir().unwrap();
+    let moved_text = moved.path().display().to_string();
+    let changed = patch(&router, &id, &format!(r#"{{"root":"{moved_text}"}}"#)).await;
+    assert_eq!(changed.status(), StatusCode::OK);
+    assert_eq!(json(changed).await["root"], moved_text);
+
+    let refused = patch(
+        &router,
+        &id,
+        &format!(r#"{{"root":"{}"}}"#, dir.path().join("gone").display()),
+    )
+    .await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body(refused).await, "Folder not found");
 }

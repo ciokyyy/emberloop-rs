@@ -225,6 +225,15 @@ pub struct CreateProjectRequest {
     pub root: String,
 }
 
+fn project_root(root: &str) -> Result<PathBuf, (StatusCode, String)> {
+    let path = crate::project_clone::expand_home(root);
+    if path.is_dir() {
+        Ok(path)
+    } else {
+        Err((StatusCode::BAD_REQUEST, "Folder not found".into()))
+    }
+}
+
 /// Add project, "Clone from GitHub": `repo` into `location/<repo name>`.
 #[derive(Deserialize, ToSchema)]
 pub struct CloneProjectRequest {
@@ -311,6 +320,7 @@ pub async fn list_projects(State(state): State<AppState>) -> Json<Vec<ProjectDto
     request_body = CreateProjectRequest,
     responses(
         (status = 201, description = "Project created", body = ProjectDto),
+        (status = 400, description = "Folder not found"),
         (status = 500, description = "Storage error")
     )
 )]
@@ -321,7 +331,7 @@ pub async fn create_project(
     let project = Project {
         id: generate_id("proj"),
         name: payload.name,
-        root: PathBuf::from(payload.root),
+        root: project_root(&payload.root)?,
         tools: Vec::new(),
     };
     let saved = state
@@ -351,7 +361,7 @@ pub async fn clone_project(
         StatusCode::BAD_REQUEST,
         format!("Not a repository URL: {}", payload.repo.trim()),
     ))?;
-    let location = crate::project_clone::expand_location(&payload.location);
+    let location = crate::project_clone::expand_home(&payload.location);
     if location.as_os_str().is_empty() {
         return Err((StatusCode::BAD_REQUEST, "Enter a location.".into()));
     }
@@ -380,7 +390,7 @@ pub async fn clone_project(
     request_body = UpdateProjectRequest,
     responses(
         (status = 200, description = "Project updated", body = ProjectDto),
-        (status = 400, description = "Invalid project tools"),
+        (status = 400, description = "Invalid project tools or folder not found"),
         (status = 404, description = "Project not found")
     )
 )]
@@ -390,9 +400,22 @@ pub async fn update_project(
     Json(payload): Json<UpdateProjectRequest>,
 ) -> Result<Json<ProjectDto>, (StatusCode, String)> {
     let UpdateProjectRequest { name, root, tools } = payload;
-    let root = root.map(PathBuf::from);
     let tools = tools.map(|tools| tools.into_iter().map(ProjectTool::from).collect());
     let previous = state.projects.get(&id).await;
+    let root = match root {
+        Some(root) => {
+            let path = crate::project_clone::expand_home(&root);
+            if previous
+                .as_ref()
+                .is_some_and(|project| project.root != path)
+                && !path.is_dir()
+            {
+                return Err((StatusCode::BAD_REQUEST, "Folder not found".into()));
+            }
+            Some(path)
+        }
+        None => None,
+    };
     let updated = state
         .projects
         .update(&id, name, root, tools)

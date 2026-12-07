@@ -211,4 +211,18 @@ mod tests {
         local.insert("origin", "http://127.0.0.1:3000".parse().unwrap());
         assert!(same_origin(&local, Some("https://box.ts.net")));
     }
+
+    #[tokio::test]
+    async fn removing_a_root_forgets_its_client() {
+        let designs = Designs::default();
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        designs
+            .clients
+            .lock()
+            .await
+            .insert(root.clone(), Arc::new(McpRegistry::load(&root, None, None)));
+        designs.remove(&root).await;
+        assert!(designs.clients.lock().await.is_empty());
+    }
 }

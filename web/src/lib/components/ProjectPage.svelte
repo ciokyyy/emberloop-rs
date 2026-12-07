@@ -2,13 +2,16 @@
   import type { Project } from '$lib/api/types';
   import { PROJECT_TABS, projectPath, type ProjectTab } from '$lib/route';
   import { cn } from '$lib/utils';
+  import ProjectGeneral from './ProjectGeneral.svelte';
   import Skills from './Skills.svelte';
 
-  let { project, tab, onskillopen = () => {} }: {
+  let { project, tab, onskillopen = () => {}, onupdate = () => {} }: {
     project: Project;
     tab: ProjectTab;
     /** One Skill's page is a route, so the shell owns the navigation. */
     onskillopen?: (name: string) => void;
+    /** The layout owns the Project list, so a saved rename reaches the sidebar. */
+    onupdate?: (project: Project) => void;
   } = $props();
 
   const LABELS: Record<ProjectTab, string> = {
@@ -38,6 +41,10 @@
   </div>
   {#if tab === 'skills'}
     <Skills projectId={project.id} onopen={onskillopen} />
+  {:else if tab === 'general'}
+    {#key project.id}
+      <ProjectGeneral {project} {onupdate} />
+    {/key}
   {:else}
     <p class="p-6 text-[13px] text-fg-3">Nothing here yet.</p>
   {/if}

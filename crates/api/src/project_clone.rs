@@ -28,8 +28,8 @@ pub fn repo_name(repo: &str) -> Option<String> {
     Some(name.to_string())
 }
 
-/// `~` and `~/...` are the daemon user's home, as the dialog's default shows.
-pub fn expand_location(location: &str) -> PathBuf {
+/// `~` and `~/...` are the daemon user's home.
+pub fn expand_home(location: &str) -> PathBuf {
     let location = location.trim();
     let home = std::env::var_os("HOME").map(PathBuf::from);
     if location == "~" {

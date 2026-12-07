@@ -1575,6 +1575,13 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectDto"];
                 };
             };
+            /** @description Folder not found */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Storage error */
             500: {
                 headers: {
@@ -1675,7 +1682,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectDto"];
                 };
             };
-            /** @description Invalid project tools */
+            /** @description Invalid project tools or folder not found */
             400: {
                 headers: {
                     [name: string]: unknown;
