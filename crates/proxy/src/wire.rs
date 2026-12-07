@@ -37,8 +37,13 @@ impl WireKind {
     }
 }
 
-/// The system text of one request: pinned skill texts, the frozen catalog, then the Rules.
-pub fn prompt_text(pins: &PinnedPrompts, catalog: &str, rules: &str) -> String {
+/// The system text of one request: pinned skill texts, the frozen catalog, then Global Rules, then Project Rules.
+pub fn prompt_text(
+    pins: &PinnedPrompts,
+    catalog: &str,
+    global_rules: &str,
+    project_rules: &str,
+) -> String {
     let ids = [
         prompts::POLICY,
         prompts::PONYTAIL,
@@ -56,7 +61,8 @@ pub fn prompt_text(pins: &PinnedPrompts, catalog: &str, rules: &str) -> String {
         text.push_str(part);
     }
     append_prompt(&mut text, catalog.trim_end());
-    append_prompt(&mut text, rules.trim());
+    append_prompt(&mut text, global_rules.trim());
+    append_prompt(&mut text, project_rules.trim());
     text
 }
 
@@ -75,9 +81,14 @@ pub fn inject_prompts_for_wire(
     request: &mut Value,
     pins: &PinnedPrompts,
     catalog: &str,
-    rules: &str,
+    global_rules: &str,
+    project_rules: &str,
 ) {
-    inject_text_for_wire(wire, request, &prompt_text(pins, catalog, rules));
+    inject_text_for_wire(
+        wire,
+        request,
+        &prompt_text(pins, catalog, global_rules, project_rules),
+    );
 }
 
 pub fn inject_text_for_wire(wire: WireKind, request: &mut Value, text: &str) {
@@ -1459,19 +1470,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let pins =
             PinnedPrompts::pin(&PromptStore::new(dir.path()), &PromptVars::default()).unwrap();
-        let text = prompt_text(&pins, "", "");
+        let text = prompt_text(&pins, "", "", "");
         assert!(!text.contains("Codebase memory"));
-        assert!(prompt_text(&pins, "- a: b", "").ends_with("\n\n- a: b"));
+        assert!(prompt_text(&pins, "- a: b", "", "").ends_with("\n\n- a: b"));
     }
 
     #[test]
-    fn the_rules_come_last_after_the_catalog() {
+    fn rules_order() {
         let dir = tempfile::tempdir().unwrap();
         let pins =
             PinnedPrompts::pin(&PromptStore::new(dir.path()), &PromptVars::default()).unwrap();
-        let text = prompt_text(&pins, "- a: b", "# Rules\n\nBe brief.");
-        assert!(text.ends_with("- a: b\n\n# Rules\n\nBe brief."), "{text}");
-        assert_eq!(prompt_text(&pins, "", "  "), prompt_text(&pins, "", ""));
+        let text = prompt_text(&pins, "- a: b", "GLOBAL RULES", "PROJECT RULES");
+        assert!(
+            text.ends_with("- a: b\n\nGLOBAL RULES\n\nPROJECT RULES"),
+            "{text}"
+        );
+        assert_eq!(
+            prompt_text(&pins, "", "  ", " "),
+            prompt_text(&pins, "", "", "")
+        );
     }
 
     #[test]

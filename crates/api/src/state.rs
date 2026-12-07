@@ -256,6 +256,7 @@ pub struct AppState {
     pub provider_login: Option<Arc<dyn ProviderLogin>>,
     /// The file Settings writes tool keys into; `None` disables that screen.
     pub tool_keys_file: Option<PathBuf>,
+    pub config_root: Option<PathBuf>,
     /// The global skills root the skill pages read; `None` lists no global skills.
     pub global_skills: Option<PathBuf>,
     /// The daemon's external binary checker; `None` answers 503 on `/api/status/binaries`.
@@ -311,6 +312,7 @@ impl AppState {
             driver: Arc::new(NoopDriver),
             provider_login: None,
             tool_keys_file: None,
+            config_root: None,
             global_skills: None,
             binaries: None,
             groq: None,
@@ -338,6 +340,11 @@ impl AppState {
 
     pub fn with_tool_keys_file(mut self, tool_keys_file: impl Into<PathBuf>) -> Self {
         self.tool_keys_file = Some(tool_keys_file.into());
+        self
+    }
+
+    pub fn with_config_root(mut self, config_root: impl Into<PathBuf>) -> Self {
+        self.config_root = Some(config_root.into());
         self
     }
 

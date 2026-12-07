@@ -65,6 +65,8 @@ pub struct ProxyConfig {
     pub provider_origin: Option<String>,
     /// The global skills root: with the Project root it locates a goldfish's persona.
     pub global_skills: Option<std::path::PathBuf>,
+    /// The daemon's config root: Global Rules are read from its `RULES.md` every turn.
+    pub config_root: Option<std::path::PathBuf>,
     /// How long one upstream round may take to answer or to produce its next chunk.
     pub round_timeout: Duration,
     /// The wait before the first retry of a failed send; the next waits twice as long.
@@ -80,6 +82,7 @@ impl ProxyConfig {
             claude_upstream: DEFAULT_CLAUDE_UPSTREAM.to_string(),
             provider_origin: None,
             global_skills: None,
+            config_root: None,
             round_timeout: DEFAULT_ROUND_TIMEOUT,
             retry_backoff: DEFAULT_RETRY_BACKOFF,
         }
@@ -110,6 +113,11 @@ impl ProxyConfig {
     }
     pub fn with_global_skills(mut self, global_skills: Option<std::path::PathBuf>) -> Self {
         self.global_skills = global_skills;
+        self
+    }
+
+    pub fn with_config_root(mut self, config_root: Option<std::path::PathBuf>) -> Self {
+        self.config_root = config_root;
         self
     }
 
@@ -187,6 +195,7 @@ struct SessionRuntime {
     subagent_role: Option<String>,
     goldfish: Option<GoldfishPersona>,
     project_root: Option<std::path::PathBuf>,
+    config_root: Option<std::path::PathBuf>,
     /// Every history guard, behind the one lock so a request, a fold and a steer cannot interleave.
     history: Mutex<History>,
     /// Set by an emergency nudge; while set, every outgoing request truncates its older large
@@ -211,6 +220,7 @@ impl SessionRuntime {
             subagent_role: None,
             goldfish: None,
             project_root: None,
+            config_root: None,
             history: Mutex::new(History::open(&spill_dir, &splices_file)?),
             emergency_truncated: AtomicBool::new(false),
             last_input_tokens: AtomicU64::new(0),
@@ -324,6 +334,7 @@ impl ProxyState {
         let splices = self.inner.data_root.session_splices_file(session_id);
         let mut runtime = SessionRuntime::new(pins, spill, splices)?;
         runtime.project_root = project.as_ref().map(|p| p.root.clone());
+        runtime.config_root = self.inner.config.config_root.clone();
         if let Some(reviewer) = &meta.reviewer {
             runtime.subagent_role = Some(reviewer.role.clone());
             if let (true, Some(persona)) = (reviewer.role == "goldfish", &reviewer.persona) {
@@ -528,13 +539,8 @@ async fn handle_generation(
     let injected = inject_steer(&runtime, wire, &mut request, &queue).await;
     let window = context_window(state, session_id).await;
     let settings = state.inner.settings.read().await.clone();
-    let rules = match runtime.project_root.as_deref() {
-        Some(root) => api::rules::read(root).unwrap_or_else(|error| {
-            tracing::warn!(%error, "cannot read Rules; sending none");
-            String::new()
-        }),
-        None => String::new(),
-    };
+    let global_rules = read_rules(runtime.config_root.as_deref());
+    let rules = read_rules(runtime.project_root.as_deref());
     let step = Prepare {
         wire,
         settings: &settings,
@@ -542,6 +548,7 @@ async fn handle_generation(
         pins: &runtime.pins,
         catalog: &runtime.catalog,
         rules: &rules,
+        global_rules: &global_rules,
         role: runtime.subagent_role.as_deref(),
         goldfish: runtime.goldfish.as_ref(),
         last_input_tokens: runtime.last_input_tokens.load(Ordering::Relaxed),
@@ -821,6 +828,7 @@ pub async fn prepare_for_test(
                     pins: &runtime.pins,
                     catalog: &runtime.catalog,
                     rules: "",
+                    global_rules: "",
                     role: runtime.subagent_role.as_deref(),
                     goldfish: runtime.goldfish.as_ref(),
                     last_input_tokens: runtime.last_input_tokens.load(Ordering::Relaxed),
@@ -964,6 +972,16 @@ async fn context_window(state: &ProxyState, session_id: &str) -> usize {
     match state.inner.sessions.get(session_id).await {
         Some(meta) => state.inner.models.window(&meta.model).await.unwrap_or(0),
         None => 0,
+    }
+}
+
+fn read_rules(root: Option<&std::path::Path>) -> String {
+    match root {
+        Some(root) => api::rules::read(root).unwrap_or_else(|error| {
+            tracing::warn!(%error, "cannot read Rules; sending none");
+            String::new()
+        }),
+        None => String::new(),
     }
 }
 

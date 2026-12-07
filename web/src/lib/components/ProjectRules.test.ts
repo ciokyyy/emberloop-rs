@@ -3,7 +3,14 @@ import { expect, it, vi } from 'vitest';
 import { api } from '$lib/api';
 import ProjectRules from './ProjectRules.svelte';
 
-vi.mock('$lib/api', () => ({ api: { getProjectRules: vi.fn(), putProjectRules: vi.fn() } }));
+vi.mock('$lib/api', () => ({
+  api: {
+    getProjectRules: vi.fn(),
+    putProjectRules: vi.fn(),
+    getRules: vi.fn(),
+    putRules: vi.fn()
+  }
+}));
 
 const project = { id: 'p', name: 'Pi', root: '/p', tools: [] };
 
@@ -53,4 +60,55 @@ it('keeps Save disabled when the rules cannot be loaded', async () => {
   render(ProjectRules, { project });
   expect(await screen.findByText('500 Cannot read Rules: stream did not contain valid UTF-8')).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Save rules' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('switches to the global scope and saves through the global endpoint', async () => {
+  vi.mocked(api.putProjectRules).mockClear();
+  vi.mocked(api.getProjectRules).mockResolvedValue({ text: 'mine' });
+  vi.mocked(api.getRules).mockResolvedValue({ text: 'everyone' });
+  vi.mocked(api.putRules).mockResolvedValue({ text: 'edited' });
+  render(ProjectRules, { project });
+  await screen.findByDisplayValue('mine');
+  await fireEvent.click(screen.getByRole('button', { name: 'Global' }));
+  const area = (await screen.findByLabelText('Global rules')) as HTMLTextAreaElement;
+  await vi.waitFor(() => expect(area.value).toBe('everyone'));
+  await fireEvent.input(area, { target: { value: 'edited' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Save rules' }));
+  expect(api.putRules).toHaveBeenCalledWith('edited');
+  expect(api.putProjectRules).not.toHaveBeenCalled();
+});
+
+it('clears the draft when the global rules fail to load and reloads on switch back', async () => {
+  vi.mocked(api.getProjectRules).mockResolvedValue({ text: 'mine' });
+  vi.mocked(api.getRules).mockRejectedValue(new Error('409 This daemon has no config root'));
+  render(ProjectRules, { project });
+  await screen.findByDisplayValue('mine');
+  await fireEvent.click(screen.getByRole('button', { name: 'Global' }));
+  expect(await screen.findByText('409 This daemon has no config root')).toBeTruthy();
+  const global = screen.getByLabelText('Global rules') as HTMLTextAreaElement;
+  expect(global.value).toBe('');
+  expect((screen.getByRole('button', { name: 'Save rules' }) as HTMLButtonElement).disabled).toBe(true);
+  await fireEvent.click(screen.getByRole('button', { name: 'This project' }));
+  const area = screen.getByLabelText('Project rules') as HTMLTextAreaElement;
+  await vi.waitFor(() => expect(area.value).toBe('mine'));
+});
+
+it('ignores a slow response from a scope that is no longer shown', async () => {
+  let release: (value: { text: string }) => void = () => {};
+  vi.mocked(api.getProjectRules).mockResolvedValue({ text: 'mine' });
+  vi.mocked(api.getRules).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      })
+  );
+  render(ProjectRules, { project });
+  await screen.findByDisplayValue('mine');
+  await fireEvent.click(screen.getByRole('button', { name: 'Global' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'This project' }));
+  const area = screen.getByLabelText('Project rules') as HTMLTextAreaElement;
+  await vi.waitFor(() => expect(area.value).toBe('mine'));
+  release({ text: 'late global text' });
+  await new Promise((done) => setTimeout(done, 0));
+  expect(area.value).toBe('mine');
 });

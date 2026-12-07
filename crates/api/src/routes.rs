@@ -26,6 +26,8 @@ use crate::state::{AppState, Settings};
         get_project_design,
         get_project_rules,
         update_project_rules,
+        get_global_rules,
+        update_global_rules,
         list_sessions,
         create_session,
         update_session,
@@ -516,6 +518,42 @@ pub async fn get_project_design(
     }))
 }
 
+fn read_rules(root: &std::path::Path) -> Result<Json<RulesDto>, (StatusCode, String)> {
+    let text = crate::rules::read(root).map_err(|error| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Cannot read Rules: {error}"),
+        )
+    })?;
+    Ok(Json(RulesDto { text }))
+}
+
+fn write_rules(
+    root: &std::path::Path,
+    payload: RulesDto,
+) -> Result<Json<RulesDto>, (StatusCode, String)> {
+    if payload.text.len() > crate::rules::MAX_RULES {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("Rules are limited to {} bytes", crate::rules::MAX_RULES),
+        ));
+    }
+    std::fs::write(root.join(crate::rules::RULES_FILE), &payload.text).map_err(|error| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Cannot write Rules: {error}"),
+        )
+    })?;
+    Ok(Json(payload))
+}
+
+fn global_rules_root(state: &AppState) -> Result<&std::path::Path, (StatusCode, String)> {
+    state.config_root.as_deref().ok_or((
+        StatusCode::CONFLICT,
+        "This daemon has no config root, so Rules cannot be saved.".to_string(),
+    ))
+}
+
 #[utoipa::path(
     get,
     path = "/api/projects/{id}/rules",
@@ -534,13 +572,7 @@ pub async fn get_project_rules(
         .get(&id)
         .await
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("Project {id} not found")))?;
-    let text = crate::rules::read(&project.root).map_err(|error| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Cannot read Rules: {error}"),
-        )
-    })?;
-    Ok(Json(RulesDto { text }))
+    read_rules(&project.root)
 }
 
 #[utoipa::path(
@@ -564,15 +596,40 @@ pub async fn update_project_rules(
         .get(&id)
         .await
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("Project {id} not found")))?;
-    if payload.text.len() > crate::rules::MAX_RULES {
-        return Err((
-            StatusCode::PAYLOAD_TOO_LARGE,
-            format!("Rules are limited to {} bytes", crate::rules::MAX_RULES),
-        ));
-    }
-    std::fs::write(project.root.join(crate::rules::RULES_FILE), &payload.text)
-        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
-    Ok(Json(payload))
+    write_rules(&project.root, payload)
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/rules",
+    responses(
+        (status = 200, description = "Global Rules, capped at 8 KiB", body = RulesDto),
+        (status = 409, description = "No config root"),
+        (status = 500, description = "Rules file unreadable")
+    )
+)]
+pub async fn get_global_rules(
+    State(state): State<AppState>,
+) -> Result<Json<RulesDto>, (StatusCode, String)> {
+    read_rules(global_rules_root(&state)?)
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/rules",
+    request_body = RulesDto,
+    responses(
+        (status = 200, description = "Rules saved", body = RulesDto),
+        (status = 409, description = "No config root"),
+        (status = 413, description = "Rules over 8192 bytes"),
+        (status = 500, description = "Rules file unwritable")
+    )
+)]
+pub async fn update_global_rules(
+    State(state): State<AppState>,
+    Json(payload): Json<RulesDto>,
+) -> Result<Json<RulesDto>, (StatusCode, String)> {
+    write_rules(global_rules_root(&state)?, payload)
 }
 
 #[utoipa::path(
@@ -1162,6 +1219,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/projects/{id}/rules",
             get(get_project_rules).put(update_project_rules),
         )
+        .route("/api/rules", get(get_global_rules).put(update_global_rules))
         .route("/api/figcraft/live/", get(crate::design::live))
         .route("/api/sessions", get(list_sessions).post(create_session))
         .route(
@@ -1946,7 +2004,7 @@ mod openapi_tests {
         let paths = doc.paths.paths;
         assert_eq!(
             paths.len(),
-            50,
+            51,
             "paths: {:?}",
             paths.keys().collect::<Vec<_>>()
         );
@@ -1959,7 +2017,7 @@ mod openapi_tests {
                     .count()
             })
             .sum::<usize>();
-        assert_eq!(operations, 63);
+        assert_eq!(operations, 65);
 
         for path in [
             "/api/skills",

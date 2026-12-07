@@ -6,13 +6,15 @@ calling work done, files never to touch.
 
 ## Edit them
 
-Open a Project's page, choose the Rules tab, and edit the text. Line numbers and
-a byte counter sit beside the editor; Revert restores the saved text and Save
-rules writes it. Edits apply on the next turn, not to a turn already running.
+Open a Project's page, choose the Rules tab, and edit the text. The scope switch
+picks where the text goes: **This project** or **Global**. Line numbers and a
+byte counter sit beside the editor; Revert restores the saved text and Save rules
+writes it. Edits apply on the next turn, not to a turn already running.
 
-Rules live in `RULES.md` at the Project root, so a hand edit of that file shows
-up on the Rules tab after a reload. Rules are read fresh every turn, so a
-Session does not need a restart.
+Project Rules live in `RULES.md` at the Project root, so a hand edit of that file
+shows up on the Rules tab after a reload. Global Rules live in `RULES.md` at the
+daemon's config root and apply to every Project. Both are read fresh every turn,
+so a Session does not need a restart.
 
 ## Limits
 
@@ -21,8 +23,8 @@ a character boundary and marked with `[Rules truncated at 8 KiB]`; Save rules is
 refused above the cap (`413`), so shortening the text is the only way to save.
 
 Every Session of the Project gets the Rules, including read-only Goldfish
-reviewers. Global Rules (ticket 07) load first and Project Rules last, so the
-Project has the final word.
+reviewers. Global Rules load first and Project Rules last, so the Project has the
+final word.
 
 ## Example
 

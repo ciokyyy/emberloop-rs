@@ -151,3 +151,63 @@ async fn project_rules_need_a_project() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn global_rules_round_trip_through_the_config_root() {
+    let dir = tempdir().unwrap();
+    let config_root = dir.path().join("config");
+    std::fs::create_dir_all(&config_root).unwrap();
+    let router = build_router(
+        state(dir.path())
+            .await
+            .with_config_root(config_root.clone()),
+    );
+
+    assert_eq!(json(get(&router, "/api/rules").await).await["text"], "");
+
+    let body = serde_json::json!({ "text": "# Global\n\nBe kind." }).to_string();
+    assert_eq!(
+        put(&router, "/api/rules", &body).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        std::fs::read_to_string(config_root.join("RULES.md")).unwrap(),
+        "# Global\n\nBe kind."
+    );
+    assert_eq!(
+        json(get(&router, "/api/rules").await).await["text"],
+        "# Global\n\nBe kind."
+    );
+
+    let at_cap = serde_json::json!({ "text": "a".repeat(8192) }).to_string();
+    assert_eq!(
+        put(&router, "/api/rules", &at_cap).await.status(),
+        StatusCode::OK
+    );
+    let too_long = serde_json::json!({ "text": "a".repeat(8193) }).to_string();
+    assert_eq!(
+        put(&router, "/api/rules", &too_long).await.status(),
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+
+    std::fs::write(config_root.join("RULES.md"), "b".repeat(9000)).unwrap();
+    let text = json(get(&router, "/api/rules").await).await["text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(text.ends_with("[Rules truncated at 8 KiB]"), "{text}");
+}
+
+#[tokio::test]
+async fn global_rules_need_a_config_root() {
+    let dir = tempdir().unwrap();
+    let router = build_router(state(dir.path()).await);
+    assert_eq!(
+        get(&router, "/api/rules").await.status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        put(&router, "/api/rules", r#"{"text":"x"}"#).await.status(),
+        StatusCode::CONFLICT
+    );
+}

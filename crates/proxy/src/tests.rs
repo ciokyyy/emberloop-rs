@@ -36,7 +36,7 @@ fn the_skill_catalog_is_read_once_so_a_later_skill_never_changes_the_prompt() {
         dir.path().join("splices.json"),
     )
     .unwrap();
-    let before = crate::wire::prompt_text(&runtime.pins, &runtime.catalog, "");
+    let before = crate::wire::prompt_text(&runtime.pins, &runtime.catalog, "", "");
     std::fs::write(
         dir.path().join("skill-catalog.md"),
         "- first: one\n- second: two\n",
@@ -44,7 +44,7 @@ fn the_skill_catalog_is_read_once_so_a_later_skill_never_changes_the_prompt() {
     .unwrap();
     assert!(before.contains("- first: one"), "{before}");
     assert_eq!(
-        crate::wire::prompt_text(&runtime.pins, &runtime.catalog, ""),
+        crate::wire::prompt_text(&runtime.pins, &runtime.catalog, "", ""),
         before
     );
 }
@@ -4205,6 +4205,7 @@ fn prepare(
         pins: &runtime.pins,
         catalog: &runtime.catalog,
         rules: "",
+        global_rules: "",
         role: runtime.subagent_role.as_deref(),
         goldfish: runtime.goldfish.as_ref(),
         last_input_tokens: runtime.last_input_tokens.load(Ordering::Relaxed),
@@ -4953,8 +4954,18 @@ async fn a_plain_session_keeps_the_round_after_an_accepted_submit_result() {
 }
 
 #[tokio::test]
-async fn project_rules_ride_the_system_prompt_and_are_reread_every_turn() {
-    let fixture = fixture().await;
+async fn rules_are_reread_every_turn_global_before_project() {
+    let config_dir = tempdir().unwrap();
+    std::fs::write(
+        config_dir.path().join("RULES.md"),
+        "# Global rules\n\nBe kind.",
+    )
+    .unwrap();
+    let config_root = config_dir.path().to_path_buf();
+    let fixture = fixture_config(FakeUpstream::new(), |config| {
+        config.with_config_root(Some(config_root))
+    })
+    .await;
     let root = fixture.projects.get("proj_1").await.unwrap().root;
     let rules = root.join("RULES.md");
     let last_system = |fixture: &Fixture| {
@@ -4978,7 +4989,10 @@ async fn project_rules_ride_the_system_prompt_and_are_reread_every_turn() {
         .await;
         assert_eq!(status, StatusCode::OK);
         let system = last_system(&fixture);
-        assert!(system.ends_with(text), "{system}");
+        assert!(
+            system.ends_with(&format!("# Global rules\n\nBe kind.\n\n{text}")),
+            "{system}"
+        );
     }
 }
 

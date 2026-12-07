@@ -799,3 +799,28 @@ async fn the_base_url_flag_seeds_a_setting_once_and_a_stored_value_wins() {
         "https://box.ts.net"
     );
 }
+
+#[tokio::test]
+async fn global_rules_are_served_from_the_config_root() {
+    let env = harness(None).await;
+    let app = env.daemon.router();
+
+    let (status, body) = request(&app, Method::GET, "/api/rules", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["text"], "");
+
+    let (status, _) = request(
+        &app,
+        Method::PUT,
+        "/api/rules",
+        Some(json!({ "text": "Be kind." })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        std::fs::read_to_string(env._dir.path().join("config/RULES.md")).unwrap(),
+        "Be kind."
+    );
+    let (_, body) = request(&app, Method::GET, "/api/rules", None).await;
+    assert_eq!(body["text"], "Be kind.");
+}

@@ -1265,6 +1265,65 @@
         }
       }
     },
+    "/api/rules": {
+      "get": {
+        "tags": [],
+        "operationId": "get_global_rules",
+        "responses": {
+          "200": {
+            "description": "Global Rules, capped at 8 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No config root"
+          },
+          "500": {
+            "description": "Rules file unreadable"
+          }
+        }
+      },
+      "put": {
+        "tags": [],
+        "operationId": "update_global_rules",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RulesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Rules saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No config root"
+          },
+          "413": {
+            "description": "Rules over 8192 bytes"
+          },
+          "500": {
+            "description": "Rules file unwritable"
+          }
+        }
+      }
+    },
     "/api/sessions": {
       "get": {
         "tags": [],

@@ -36,6 +36,7 @@ pub mod figcraft;
 pub mod idle;
 pub mod launch;
 pub mod login;
+mod pidev;
 pub mod runner;
 mod titles;
 pub mod todo_reminder;
@@ -226,6 +227,7 @@ impl api::models::Source for AgySource {
 
 struct PiSource {
     harness: Arc<PiHarness>,
+    pi_models_cache: PathBuf,
 }
 
 #[async_trait::async_trait]
@@ -235,6 +237,11 @@ impl api::models::Source for PiSource {
     }
 
     async fn fetch(&self) -> Result<Vec<api::models::ModelEntry>, api::models::CatalogueError> {
+        if let Err(error) =
+            pidev::refresh(&self.pi_models_cache, &self.harness.provider_ids()).await
+        {
+            tracing::warn!(%error, "pi.dev model list refresh failed; keeping the cached list");
+        }
         let models = self
             .harness
             .catalogue()
@@ -514,13 +521,15 @@ impl Daemon {
         ));
         let keys_file = config.config_root.join("keys.json");
         let pi_auth = config.config_root.join("pi/agent/auth.json");
+        let pi_models_cache = data_root.root().join("models/pi-dev.json");
         let pi_harness = Arc::new(
             PiHarness::new(
                 bins.pi,
                 data_root.root().join("pi-homes"),
                 keys_file.clone(),
             )
-            .with_auth(pi_auth.clone()),
+            .with_auth(pi_auth.clone())
+            .with_extra_models(pi_models_cache.clone()),
         );
         let claude_homes = data_root.root().join("claude-homes");
         let claude_harness = Arc::new(ClaudeHarness::new(
@@ -535,6 +544,7 @@ impl Daemon {
                 }),
                 Arc::new(PiSource {
                     harness: Arc::clone(&pi_harness),
+                    pi_models_cache,
                 }),
                 Arc::new(ClaudeSource),
             ],
@@ -554,6 +564,7 @@ impl Daemon {
         )
         .with_models(models)
         .with_tool_keys_file(config.config_root.join("tool-keys.json"))
+        .with_config_root(config.config_root.clone())
         .with_figcraft(config.config_root.join("mcp.json"))
         .with_mcp_host(Arc::clone(&mcp_host))
         .with_global_skills(config.global_skills.clone())
@@ -564,7 +575,8 @@ impl Daemon {
         let updated = announce_update(&app_state, &events, &data_root).await;
         let _ = figcraft::ensure(&config.config_root);
         let mut proxy_config = ProxyConfig::new(random_secret())
-            .with_global_skills(Some(config.global_skills.clone()));
+            .with_global_skills(Some(config.global_skills.clone()))
+            .with_config_root(Some(config.config_root.clone()));
         if let Some(upstream) = &config.upstream {
             proxy_config = proxy_config.with_upstream(upstream.clone());
         }
