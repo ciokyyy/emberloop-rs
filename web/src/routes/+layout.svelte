@@ -82,7 +82,8 @@
     tier2_trigger: 1000,
     tier3_trigger: 2000,
     base_url: '',
-    ctx_spill_enabled: false
+    ctx_spill_enabled: false,
+    allowed_roots: []
   });
   let log = $state<SessionEvent[]>([]);
   let feed = $state<FeedState>(emptyFeedState());

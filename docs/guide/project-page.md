@@ -11,6 +11,15 @@ to Project tools. The page opens on General.
 The sidebar footer is one Settings row. It opens a popover with Usage, Providers,
 Status and Settings.
 
+## Add a Project
+
+The Add project dialog has two tabs. Open folder takes the path of an existing
+folder; Browse… opens the same folder picker as General. Clone from GitHub
+clones a repository into Clone into (Browse… there too): the location defaults
+to the one you used last, else the first allowed root. A clone stops after
+120 s; a failed or stopped clone removes the folder it created and says so, so
+a retry does not fail with `already exists`.
+
 ## Tabs
 
 The last URL segment is the tab: `general`, `rules`, `mcp`, `env` or `skills`.

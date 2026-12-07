@@ -1,8 +1,11 @@
 <script lang="ts">
   import { Dialog } from 'bits-ui';
+  import { untrack } from 'svelte';
+  import { api } from '$lib/api';
   import { fadeAt, rise } from '$lib/motion';
   import type { Model, Project } from '$lib/api/types';
   import Button from './ui/button.svelte';
+  import FolderPicker from './FolderPicker.svelte';
   import Icon from './Icon.svelte';
   import ModelPicker from './ModelPicker.svelte';
   import Select from './Select.svelte';
@@ -34,16 +37,18 @@
   let root = $state('');
   let mode = $state<'new' | 'clone'>('new');
   let repo = $state('');
-  let location = $state('~/projects');
+  let location = $state('');
   let model = $state('');
   let effort = $state('');
   const efforts = $derived(models.find((entry) => entry.id === model)?.efforts ?? []);
   $effect(() => { if (!efforts.includes(effort)) effort = efforts[0] ?? ''; });
   let error = $state('');
   let busy = $state(false);
+  let pickRoot = $state(false);
+  let pickLocation = $state(false);
 
   const cloneName = $derived(repoName(repo));
-  const cloneInto = $derived(`${location.trim().replace(/\/+$/, '')}/${cloneName}`);
+  const cloneInto = $derived(location.trim() ? `${location.trim().replace(/\/+$/, '')}/${cloneName}` : '');
 
   function repoName(value: string) {
     const last = value
@@ -55,13 +60,26 @@
     return last.replace(/\.git$/, '');
   }
 
+  const CLONE_LOCATION = 'emberloop.cloneLocation';
+
+  async function defaultLocation() {
+    const stored = localStorage.getItem(CLONE_LOCATION);
+    if (stored) {
+      location = stored;
+      return;
+    }
+    const roots = await api.listFolders().catch(() => null);
+    if (!location) location = roots?.[0]?.path ?? '~/projects';
+  }
+
   $effect(() => {
     if (open) {
       projectId = projects[0]?.id ?? '';
       root = '';
       mode = 'new';
       repo = '';
-      location = '~/projects';
+      location = '';
+      if (newProject) untrack(() => void defaultLocation());
       model = models.some((entry) => entry.id === defaultModel) ? defaultModel : models[0]?.id ?? '';
       error = '';
     }
@@ -78,6 +96,7 @@
       error = '';
       try {
         await onclone(repo.trim(), location.trim());
+        localStorage.setItem(CLONE_LOCATION, location.trim());
         open = false;
       } catch (cause) {
         error = cause instanceof Error ? cause.message : String(cause);
@@ -137,8 +156,8 @@
       <form class="flex flex-col gap-4" onsubmit={submit}>
         {#if newProject}
           <div class="flex border-b border-border" role="tablist" aria-label="Add project">
-            <button class="flex-1 -mb-px border-b-2 border-transparent pt-1 pb-2 text-center text-[13px] text-fg-3 aria-selected:border-fg-1 aria-selected:font-semibold aria-selected:text-fg-1" role="tab" aria-selected={mode === 'new'} aria-controls="add-project-new" id="add-project-new-tab" onclick={() => (mode = 'new')}>New project</button>
-            <button class="flex-1 -mb-px border-b-2 border-transparent pt-1 pb-2 text-center text-[13px] text-fg-3 aria-selected:border-fg-1 aria-selected:font-semibold aria-selected:text-fg-1" role="tab" aria-selected={mode === 'clone'} aria-controls="add-project-clone" id="add-project-clone-tab" onclick={() => (mode = 'clone')}>Clone from GitHub</button>
+            <button class="flex-1 -mb-px border-b-2 border-transparent pt-1 pb-2 text-center text-[13px] text-fg-3 aria-selected:border-fg-1 aria-selected:font-semibold aria-selected:text-fg-1" type="button" role="tab" aria-selected={mode === 'new'} aria-controls="add-project-new" id="add-project-new-tab" onclick={() => (mode = 'new')}>Open folder</button>
+            <button class="flex-1 -mb-px border-b-2 border-transparent pt-1 pb-2 text-center text-[13px] text-fg-3 aria-selected:border-fg-1 aria-selected:font-semibold aria-selected:text-fg-1" type="button" role="tab" aria-selected={mode === 'clone'} aria-controls="add-project-clone" id="add-project-clone-tab" onclick={() => (mode = 'clone')}>Clone from GitHub</button>
           </div>
         {/if}
 
@@ -157,11 +176,16 @@
             <input class="field font-mono" bind:value={repo} placeholder="https://github.com/you/name" />
             <span class="text-[12px] text-fg-4">Private repos use your local git credentials.</span>
           </label>
-          <label class="flex flex-col gap-1.5 text-[13px] text-fg-3">
-            Location
-            <input class="field font-mono" bind:value={location} placeholder="~/projects" />
+          <div class="flex flex-col gap-1.5 text-[13px] text-fg-3">
+            <div class="flex items-end gap-2">
+              <label class="flex min-w-0 flex-1 flex-col gap-1.5">
+                Clone into
+                <input class="field font-mono" bind:value={location} placeholder="~/projects" />
+              </label>
+              <Button class="shrink-0" onclick={() => (pickLocation = true)}>Browse…</Button>
+            </div>
             <span class="text-[12px] text-fg-4">Folder name is taken from the repository.</span>
-          </label>
+          </div>
           {#if cloneName}
             <div class="flex items-center gap-2 text-[13px] text-fg-3">
               <Icon name="git-branch" />
@@ -169,10 +193,15 @@
             </div>
           {/if}
         {:else}
-          <label class="flex flex-col gap-1.5 text-[13px] text-fg-3">
-            {newProject ? 'Project path' : 'Or add a Project by path'}
-            <input class="field font-mono" bind:value={root} placeholder="/home/you/Projects/name" />
-          </label>
+          <div class="flex items-end gap-2">
+            <label class="flex min-w-0 flex-1 flex-col gap-1.5 text-[13px] text-fg-3">
+              {newProject ? 'Folder' : 'Or add a Project by path'}
+              <input class="field font-mono" bind:value={root} placeholder="/home/you/Projects/name" />
+            </label>
+            {#if newProject}
+              <Button class="shrink-0" onclick={() => (pickRoot = true)}>Browse…</Button>
+            {/if}
+          </div>
         {/if}
 
         {#if !newProject}
@@ -200,3 +229,6 @@
     </Dialog.Content>
   </Dialog.Portal>
 </Dialog.Root>
+
+<FolderPicker bind:open={pickRoot} start={root} onchoose={(path) => (root = path)} />
+<FolderPicker bind:open={pickLocation} start={location} onchoose={(path) => (location = path)} />

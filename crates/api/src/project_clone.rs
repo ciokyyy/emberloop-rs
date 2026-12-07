@@ -43,10 +43,14 @@ pub fn expand_home(location: &str) -> PathBuf {
 
 /// Clone into `target`, which must not exist yet, and answer its path.
 pub async fn clone_into(repo: &str, target: &Path) -> Result<PathBuf, String> {
+    clone_within(repo, target, CLONE_TIMEOUT).await
+}
+
+async fn clone_within(repo: &str, target: &Path, timeout: Duration) -> Result<PathBuf, String> {
     if repo_name(repo).is_none() {
         return Err(format!("Not a repository: {repo}"));
     }
-    if target.exists() {
+    if target.symlink_metadata().is_ok() {
         return Err(format!("{} already exists", target.display()));
     }
     if let Some(parent) = target.parent() {
@@ -54,29 +58,62 @@ pub async fn clone_into(repo: &str, target: &Path) -> Result<PathBuf, String> {
             .await
             .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
     }
-    let clone = tokio::process::Command::new("git")
+    let mut child = tokio::process::Command::new("git")
         .arg("clone")
         .arg("--")
         .arg(repo)
         .arg(target)
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    let output = tokio::time::timeout(CLONE_TIMEOUT, clone)
-        .await
-        .map_err(|_| format!("git clone timed out after {}s", CLONE_TIMEOUT.as_secs()))?
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|error| format!("cannot run git: {error}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let line = stderr
-            .lines()
-            .rev()
-            .find(|line| !line.trim().is_empty())
-            .unwrap_or("git clone failed");
-        return Err(format!("git clone failed: {}", line.trim()));
+    let (Some(mut stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        let _ = child.kill().await;
+        return Err("cannot read git output".to_string());
+    };
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let collect = async {
+        let (status, _, _) = tokio::join!(
+            child.wait(),
+            tokio::io::AsyncReadExt::read_to_end(&mut stdout, &mut out),
+            tokio::io::AsyncReadExt::read_to_end(&mut stderr, &mut err),
+        );
+        status
+    };
+    let mut kept = match tokio::time::timeout(timeout, collect).await {
+        Err(_) => {
+            let _ = child.kill().await;
+            Err(format!(
+                "stopped after {} s, nothing kept",
+                timeout.as_secs()
+            ))
+        }
+        Ok(Err(error)) => Err(format!("cannot run git: {error}")),
+        Ok(Ok(status)) if !status.success() => Err(git_failure(&err)),
+        Ok(Ok(_)) => Ok(target.to_owned()),
+    };
+    if let Err(reason) = kept {
+        kept = Err(match tokio::fs::remove_dir_all(target).await {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                format!("{reason}; could not remove {}: {error}", target.display())
+            }
+            _ => reason,
+        });
     }
-    Ok(target.to_owned())
+    kept
+}
+
+fn git_failure(stderr: &[u8]) -> String {
+    let stderr = String::from_utf8_lossy(stderr);
+    let line = stderr
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("git clone failed");
+    format!("git clone failed: {}", line.trim())
 }
 
 #[cfg(test)]
@@ -125,5 +162,77 @@ mod tests {
 
         let again = clone_into(repo.to_str().unwrap(), &target).await;
         assert!(again.unwrap_err().contains("already exists"));
+    }
+
+    #[tokio::test]
+    async fn clone_cleanup_keeps_nothing_after_a_failure() {
+        let dir = tempdir().unwrap();
+        let missing = dir.path().join("missing.git");
+        let target = dir.path().join("projects").join("missing");
+
+        let error = clone_into(missing.to_str().unwrap(), &target)
+            .await
+            .unwrap_err();
+        assert!(error.contains("git clone failed"), "{error}");
+        assert!(!target.exists(), "failed clone left {}", target.display());
+
+        let retry = clone_into(missing.to_str().unwrap(), &target)
+            .await
+            .unwrap_err();
+        assert!(!retry.contains("already exists"), "{retry}");
+        assert!(!target.exists());
+    }
+
+    #[tokio::test]
+    async fn clone_cleanup_never_removes_an_existing_folder() {
+        let dir = tempdir().unwrap();
+        let repo = bare_repo(dir.path());
+        let target = dir.path().join("projects").join("origin");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("keep.txt"), "keep").unwrap();
+
+        let error = clone_into(repo.to_str().unwrap(), &target)
+            .await
+            .unwrap_err();
+        assert!(error.contains("already exists"), "{error}");
+        assert_eq!(
+            std::fs::read_to_string(target.join("keep.txt")).unwrap(),
+            "keep"
+        );
+    }
+
+    #[tokio::test]
+    async fn clone_cleanup_counts_a_broken_symlink_as_existing() {
+        let dir = tempdir().unwrap();
+        let target = dir.path().join("projects").join("gone");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("missing"), &target).unwrap();
+
+        let error = clone_within(
+            "https://github.com/example/x",
+            &target,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("already exists"), "{error}");
+        assert!(target.symlink_metadata().is_ok(), "the symlink was removed");
+    }
+
+    #[tokio::test]
+    async fn clone_cleanup_reports_a_timeout() {
+        let dir = tempdir().unwrap();
+        let repo = bare_repo(dir.path());
+        let target = dir.path().join("projects").join("origin");
+
+        let error = clone_within(repo.to_str().unwrap(), &target, Duration::from_millis(1))
+            .await
+            .unwrap_err();
+        assert_eq!(error, "stopped after 0 s, nothing kept");
+        assert!(
+            !target.exists(),
+            "timed out clone left {}",
+            target.display()
+        );
     }
 }
