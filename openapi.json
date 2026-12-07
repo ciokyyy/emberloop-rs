@@ -146,6 +146,43 @@
         }
       }
     },
+    "/api/mcp/servers": {
+      "get": {
+        "tags": [],
+        "operationId": "list_mcp_servers",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every configured MCP server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/McpServerDto"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found"
+          },
+          "500": {
+            "description": "mcp.json unreadable"
+          }
+        }
+      }
+    },
     "/api/models": {
       "get": {
         "tags": [],
@@ -2643,6 +2680,37 @@
             "type": "string"
           },
           "verificationUri": {
+            "type": "string"
+          }
+        }
+      },
+      "McpServerDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "summary",
+          "scope",
+          "gated",
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "gated": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "summary": {
             "type": "string"
           }
         }

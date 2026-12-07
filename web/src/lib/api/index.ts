@@ -31,6 +31,8 @@ export const api = {
     call('get', '/api/fs', { query: { path, hidden: hidden ? 1 : undefined } }),
   makeFolder: (parent: string, name: string) =>
     call('post', '/api/fs/mkdir', { json: { parent, name } }),
+  listMcpServers: (projectId: string) =>
+    call('get', '/api/mcp/servers', { query: { project: projectId } }),
 
   listSessions: (projectId?: string) => call('get', '/api/sessions', { query: { projectId } }),
   createSession: (

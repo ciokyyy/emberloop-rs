@@ -70,9 +70,6 @@
 
   const builtin = $derived(craft.filter((app) => app.name === 'figcraft'));
   const apps = $derived(craft.filter((app) => app.name !== 'figcraft'));
-  const customTools = $derived(
-    project.tools.filter((tool) => !craft.some((app) => app.name === tool.name))
-  );
   const entry = (name: string) => project.tools.find((tool) => tool.name === name);
   const enabledApps = $derived(apps.filter((app) => entry(app.name)?.enabled).length);
 
@@ -93,21 +90,15 @@
     }
   }
 
-  function toggle(tool: Project['tools'][number]) {
-    void save(
-      project.tools.map((other) =>
-        other.name === tool.name ? { ...other, enabled: !other.enabled } : other
-      )
-    );
-  }
-
   function toggleCraft(name: string) {
     const tool = entry(name);
-    if (tool) {
-      toggle(tool);
-      return;
-    }
-    void save([...project.tools, { name, url: '', enabled: true }]);
+    void save(
+      tool
+        ? project.tools.map((other) =>
+            other.name === name ? { ...other, enabled: !other.enabled } : other
+          )
+        : [...project.tools, { name, url: '', enabled: true }]
+    );
   }
 </script>
 
@@ -218,39 +209,6 @@
           </span>
           <ChevronRight class="size-4 shrink-0 text-fg-3" />
         </button>
-      {/if}
-      {#if customTools.length}
-        <p class="px-3 pt-4 pb-1 text-[10px] font-semibold tracking-[0.08em] text-fg-3 uppercase">MCP tools</p>
-        {#each customTools as tool (tool.name)}
-          <div class="group flex w-full min-w-0 items-center gap-2 rounded-[10px] px-2 py-1.5 hover:bg-surface-3">
-            <span
-              class="grid size-7 shrink-0 place-items-center rounded-lg border border-border bg-surface-1 text-fg-2 group-hover:text-fg-1"
-            >
-              <Plug class="size-4" />
-            </span>
-            <span class="min-w-0 flex-1">
-              <span class="block truncate text-[13px] text-fg-1">{tool.name}</span>
-              <span class="block truncate text-[10px] text-fg-3">{tool.url || 'no page'}</span>
-            </span>
-            {#if tool.url}
-              <a
-                class="icon-btn shrink-0 text-fg-2 hover:text-fg-1"
-                href={tool.url}
-                target="_blank"
-                rel="noopener"
-                aria-label={`Open ${tool.name}`}
-              >
-                <ArrowUpRight class="size-4" />
-              </a>
-            {/if}
-            <Switch
-              label={`${tool.name} enabled`}
-              checked={tool.enabled}
-              disabled={busy}
-              onchange={() => toggle(tool)}
-            />
-          </div>
-        {/each}
       {/if}
     {/if}
     <p class="px-3 pt-3 text-[11px] text-fg-3">Tool changes apply to new Sessions.</p>

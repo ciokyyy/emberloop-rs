@@ -75,40 +75,21 @@ it('keeps the rail mounted but hidden while closed', () => {
   expect(container.querySelector('.drawer-scrim')).toBeNull();
 });
 
-it('lists Project tools, toggles them through PATCH and opens a link only when set', async () => {
-  const onupdate = vi.fn();
-  vi.mocked(api.updateProject).mockResolvedValue({
-    ...toolProject,
-    tools: [
-      { name: 'photocraft', url: 'https://box.ts.net/mcp', enabled: false },
-      { name: 'docs', url: '', enabled: false }
-    ]
-  });
+it('keeps the Craft rows and the design action without MCP toggles', async () => {
   render(ProjectDrawer, {
     project: toolProject,
     open: true,
     onclose: vi.fn(),
-    onupdate,
+    onupdate: vi.fn(),
     onopendesign: vi.fn()
   });
 
-  expect(screen.getByText('photocraft')).toBeTruthy();
-  expect(screen.getByText('docs')).toBeTruthy();
+  expect(await screen.findByRole('switch', { name: 'FigCraft enabled' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Open FigCraft' })).toBeTruthy();
+  expect(screen.queryByText('MCP tools')).toBeNull();
+  expect(screen.queryByText('docs')).toBeNull();
+  expect(screen.queryByRole('switch', { name: 'photocraft enabled' })).toBeNull();
   expect(screen.getByText('Tool changes apply to new Sessions.')).toBeTruthy();
-  const link = screen.getByRole('link', { name: 'Open photocraft' }) as HTMLAnchorElement;
-  expect(link.href).toBe('https://box.ts.net/mcp');
-  expect(link.target).toBe('_blank');
-  expect(screen.queryByRole('link', { name: 'Open docs' })).toBeNull();
-
-  await fireEvent.click(screen.getByRole('switch', { name: 'photocraft enabled' }));
-  const toggled = [
-    { name: 'photocraft', url: 'https://box.ts.net/mcp', enabled: false },
-    { name: 'docs', url: '', enabled: false }
-  ];
-  await vi.waitFor(() =>
-    expect(api.updateProject).toHaveBeenCalledWith('p1', { tools: toggled })
-  );
-  await vi.waitFor(() => expect(onupdate).toHaveBeenCalledWith(expect.objectContaining({ tools: toggled })));
 });
 
 it('turns the built-in FigCraft server on for a Project and off again', async () => {

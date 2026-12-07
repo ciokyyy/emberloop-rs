@@ -28,6 +28,7 @@ use crate::state::{AppState, Settings};
         update_project_rules,
         get_global_rules,
         update_global_rules,
+        list_mcp_servers,
         list_sessions,
         create_session,
         update_session,
@@ -90,6 +91,7 @@ use crate::state::{AppState, Settings};
             ProjectToolDto,
             ProjectDesignDto,
             RulesDto,
+            McpServerDto,
             CreateProjectRequest,
             CloneProjectRequest,
             UpdateProjectRequest,
@@ -630,6 +632,72 @@ pub async fn update_global_rules(
     Json(payload): Json<RulesDto>,
 ) -> Result<Json<RulesDto>, (StatusCode, String)> {
     write_rules(global_rules_root(&state)?, payload)
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct McpServersQuery {
+    pub project: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct McpServerDto {
+    pub name: String,
+    pub kind: String,
+    pub summary: String,
+    pub scope: String,
+    pub gated: bool,
+    pub enabled: bool,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/mcp/servers",
+    params(McpServersQuery),
+    responses(
+        (status = 200, description = "Every configured MCP server", body = Vec<McpServerDto>),
+        (status = 404, description = "Project not found"),
+        (status = 500, description = "mcp.json unreadable")
+    )
+)]
+pub async fn list_mcp_servers(
+    State(state): State<AppState>,
+    Query(query): Query<McpServersQuery>,
+) -> Result<Json<Vec<McpServerDto>>, (StatusCode, String)> {
+    let project = state.projects.get(&query.project).await.ok_or_else(|| {
+        (
+            StatusCode::NOT_FOUND,
+            format!("Project {} not found", query.project),
+        )
+    })?;
+    let Some(config_root) = state.config_root.as_deref() else {
+        return Ok(Json(Vec::new()));
+    };
+    let servers = tools::mcpclient::servers(&config_root.join("mcp.json")).map_err(|error| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Cannot read MCP servers: {error}"),
+        )
+    })?;
+    let dtos = servers
+        .into_iter()
+        .map(|server| {
+            let listed = project.tools.iter().find(|tool| tool.name == server.name);
+            McpServerDto {
+                name: server.name,
+                kind: server.kind.to_string(),
+                summary: server.summary,
+                scope: if server.gated { "project" } else { "global" }.to_string(),
+                gated: server.gated,
+                enabled: if server.gated {
+                    listed.is_some_and(|tool| tool.enabled)
+                } else {
+                    true
+                },
+            }
+        })
+        .collect();
+    Ok(Json(dtos))
 }
 
 #[utoipa::path(
@@ -1220,6 +1288,7 @@ pub fn build_router(state: AppState) -> Router {
             get(get_project_rules).put(update_project_rules),
         )
         .route("/api/rules", get(get_global_rules).put(update_global_rules))
+        .route("/api/mcp/servers", get(list_mcp_servers))
         .route("/api/figcraft/live/", get(crate::design::live))
         .route("/api/sessions", get(list_sessions).post(create_session))
         .route(
@@ -2004,7 +2073,7 @@ mod openapi_tests {
         let paths = doc.paths.paths;
         assert_eq!(
             paths.len(),
-            51,
+            52,
             "paths: {:?}",
             paths.keys().collect::<Vec<_>>()
         );
@@ -2017,7 +2086,7 @@ mod openapi_tests {
                     .count()
             })
             .sum::<usize>();
-        assert_eq!(operations, 65);
+        assert_eq!(operations, 66);
 
         for path in [
             "/api/skills",

@@ -68,6 +68,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mcp/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_mcp_servers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -984,6 +1000,14 @@ export interface components {
             userCode?: string;
             verificationUri?: string;
         };
+        McpServerDto: {
+            enabled: boolean;
+            gated: boolean;
+            kind: string;
+            name: string;
+            scope: string;
+            summary: string;
+        };
         MemoryStatsDto: {
             /** Format: int64 */
             availableBytes: number;
@@ -1626,6 +1650,42 @@ export interface operations {
             };
             /** @description Folder exists */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_mcp_servers: {
+        parameters: {
+            query: {
+                project: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every configured MCP server */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpServerDto"][];
+                };
+            };
+            /** @description Project not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description mcp.json unreadable */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

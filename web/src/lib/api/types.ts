@@ -10,6 +10,7 @@ export type ProjectTool = S['ProjectToolDto'];
 export type CraftApp = S['CraftAppDto'];
 export type Project = S['ProjectDto'];
 export type Folder = S['FolderDto'];
+export type McpServer = S['McpServerDto'];
 export type Rules = S['RulesDto'];
 export type Session = S['SessionDto'];
 export type BuildSummary = S['BuildSummary'];

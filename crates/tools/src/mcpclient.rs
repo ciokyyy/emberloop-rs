@@ -185,6 +185,56 @@ pub struct McpListing {
     pub unlisted: Vec<Unlisted>,
 }
 
+/// One server as `mcp.json` declares it, before any Project gating.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerInfo {
+    pub name: String,
+    /// `stdio` for a command entry, `http` for a url entry.
+    pub kind: &'static str,
+    pub summary: String,
+    pub scope: Scope,
+    pub gated: bool,
+}
+
+/// Every server in `mcp.json`, disabled ones included; a missing file has none.
+pub fn servers(file: &Path) -> Result<Vec<ServerInfo>, String> {
+    let raw = match std::fs::read_to_string(file) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("{}: {error}", file.display())),
+    };
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|error| format!("{}: {error}", file.display()))?;
+    let servers = parsed
+        .get("mcpServers")
+        .and_then(Value::as_object)
+        .ok_or_else(|| format!("{}: no mcpServers object", file.display()))?;
+    let mut listed = Vec::new();
+    for (name, value) in servers {
+        let mut entry: Entry = serde_json::from_value(value.clone())
+            .map_err(|error| format!("{}: server {name:?}: {error}", file.display()))?;
+        if !entry.enabled {
+            continue;
+        }
+        if name == figcraft::SERVER {
+            force_session(&mut entry);
+        }
+        listed.push(ServerInfo {
+            name: name.clone(),
+            kind: if entry.command.is_some() {
+                "stdio"
+            } else {
+                "http"
+            },
+            summary: entry.summary,
+            scope: entry.scope,
+            gated: entry.gated,
+        });
+    }
+    listed.sort_by(|left, right| left.name.cmp(&right.name));
+    Ok(listed)
+}
+
 /// Why `call_within` gave up; `find` maps these onto fallback telemetry.
 #[derive(Debug)]
 pub enum WithinError {
@@ -1222,6 +1272,42 @@ mod tests {
         assert_eq!(registry.scope_of("everywhere"), Some(Scope::Global));
         assert_eq!(registry.scope_of("here"), Some(Scope::Session));
         assert_eq!(registry.scope_of("nosuch"), None);
+    }
+
+    #[test]
+    fn servers_lists_every_entry_with_its_kind_and_scope() {
+        let fixture = fixture(json!({
+            "shell": {"command": "node", "summary": "runs things"},
+            "box": {"url": "https://box/mcp", "scope": "global"},
+            "figcraft": {"command": "figcraft-mcp", "scope": "global"}
+        }));
+        let listed = servers(&fixture.file).expect("servers");
+        let rows: Vec<_> = listed
+            .iter()
+            .map(|server| {
+                (
+                    server.name.as_str(),
+                    server.kind,
+                    server.scope,
+                    server.gated,
+                    server.summary.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("box", "http", Scope::Global, false, ""),
+                ("figcraft", "stdio", Scope::Session, false, ""),
+                ("shell", "stdio", Scope::Root, false, "runs things"),
+            ]
+        );
+    }
+
+    #[test]
+    fn servers_of_a_missing_file_are_none() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert_eq!(servers(&dir.path().join("mcp.json")), Ok(Vec::new()));
     }
 
     #[test]

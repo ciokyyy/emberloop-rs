@@ -32,7 +32,7 @@ A `root` or `global` server runs inside the daemon's MCP host, so two Sessions o
 
 ## Switch a gated server on for a Project
 
-Open the Project's tools drawer (the tools icon in the Project header) and flip the app's `Switch`. The same thing over HTTP, with the daemon at its default port:
+Open the Project's MCP tools tab (`/p/<id>/project/mcp`) and flip the server's `Switch`. `GET /api/mcp/servers?project=<id>` is the same list the tab shows: every `mcp.json` entry as `{name, kind, summary, scope, gated, enabled}`, where `enabled` is that Project's setting. The same thing over HTTP, with the daemon at its default port:
 
 ```sh
 curl -X PATCH http://127.0.0.1:3000/api/projects/<id> \

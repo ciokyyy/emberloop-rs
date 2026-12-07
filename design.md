@@ -23,7 +23,8 @@ the call site.
   below 768 px (Tailwind's `md`), hamburger visible on the same breakpoint.
 - Right rail: `web/src/lib/components/ProjectDrawer.svelte`, `aside.drawer-rail`,
   slides in from the right at every width and stays mounted with `inert` while
-  closed.
+  closed. It holds the Craft app rows and the design action; MCP server
+  switches live on the Project page's MCP tools tab.
 
 Rules:
 
