@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { api } from '$lib/api';
   import * as AlertDialog from './ui/alert-dialog';
+  import FolderPicker from './FolderPicker.svelte';
   import type { Project } from '$lib/api/types';
 
   let { project, onupdate = () => {}, ondelete = async () => {}, sessionCount = 0 }: {
@@ -19,6 +20,7 @@
   let rootError = $state('');
   let confirmOpen = $state(false);
   let typed = $state('');
+  let pickerOpen = $state(false);
   let deleting = $state(false);
   let deleteError = $state('');
 
@@ -70,10 +72,13 @@
       <span class="text-[12px] text-fg-4">Shown in the switcher and Session list. Does not rename the folder.</span>
     </div>
     <div class="grid gap-1.5">
-      <label class="flex flex-col gap-1.5 text-[13px] text-fg-3">
-        Root folder
-        <input class="field font-mono" bind:value={root} />
-      </label>
+      <div class="flex items-end gap-2">
+        <label class="flex min-w-0 flex-1 flex-col gap-1.5 text-[13px] text-fg-3">
+          Root folder
+          <input class="field font-mono" bind:value={root} />
+        </label>
+        <button class="btn shrink-0" type="button" onclick={() => (pickerOpen = true)}>Browse…</button>
+      </div>
       {#if rootError}
         <span class="text-[12px] text-status-failed">{rootError}</span>
       {:else}
@@ -122,3 +127,5 @@
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
+
+<FolderPicker bind:open={pickerOpen} start={root} onchoose={(path) => (root = path)} />

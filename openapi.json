@@ -53,6 +53,99 @@
         }
       }
     },
+    "/api/fs": {
+      "get": {
+        "tags": [
+          "crate::fs"
+        ],
+        "operationId": "list_folders",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Folder to list; absent lists the allowed roots",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hidden",
+            "in": "query",
+            "description": "1 includes dot folders",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Subfolders, or the allowed roots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FolderDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the allowed roots"
+          },
+          "404": {
+            "description": "Folder not found"
+          }
+        }
+      }
+    },
+    "/api/fs/mkdir": {
+      "post": {
+        "tags": [
+          "crate::fs"
+        ],
+        "operationId": "make_folder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MkdirRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Folder created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid folder name, or the parent is not a folder"
+          },
+          "403": {
+            "description": "Outside the allowed roots"
+          },
+          "404": {
+            "description": "Parent folder not found"
+          },
+          "409": {
+            "description": "Folder exists"
+          }
+        }
+      }
+    },
     "/api/models": {
       "get": {
         "tags": [],
@@ -2313,6 +2406,29 @@
           "$ref": "#/components/schemas/ModelRung"
         }
       },
+      "FolderDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "path",
+          "isGit",
+          "isProject"
+        ],
+        "properties": {
+          "isGit": {
+            "type": "boolean"
+          },
+          "isProject": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
       "HostInfoDto": {
         "type": "object",
         "required": [
@@ -2438,6 +2554,21 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "MkdirRequest": {
+        "type": "object",
+        "required": [
+          "parent",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
           }
         }
       },
@@ -2941,9 +3072,16 @@
           "tier2_trigger",
           "tier3_trigger",
           "ctx_spill_enabled",
-          "base_url"
+          "base_url",
+          "allowed_roots"
         ],
         "properties": {
+          "allowed_roots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "base_url": {
             "type": "string",
             "description": "Origin a browser reaches the daemon at; empty means unset."

@@ -412,3 +412,33 @@ async fn a_stored_ctx_spill_enabled_survives_a_restart() {
     let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
     assert!(written.contains("\"ctx_spill_enabled\": true"), "{written}");
 }
+
+#[tokio::test]
+async fn a_settings_put_cannot_widen_allowed_roots() {
+    let dir = tempdir().unwrap();
+    let root = DataRoot::new(dir.path());
+    let state = state(&root).await;
+    let allowed = state.settings.read().await.allowed_roots.clone();
+    let app = build_router(state.clone());
+
+    let settings = Settings {
+        allowed_roots: vec!["/".into()],
+        ..Default::default()
+    };
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/api/settings")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::to_vec(&settings).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(state.settings.read().await.allowed_roots, allowed);
+    let saved: Settings =
+        serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).unwrap()).unwrap();
+    assert_eq!(saved.allowed_roots, allowed);
+}

@@ -36,6 +36,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/fs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_folders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fs/mkdir": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["make_folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -891,6 +923,12 @@ export interface components {
          */
         ExternalBinaryState: "upToDate" | "outdated" | "missing" | "error";
         FallbackLadder: components["schemas"]["ModelRung"][];
+        FolderDto: {
+            isGit: boolean;
+            isProject: boolean;
+            name: string;
+            path: string;
+        };
         HostInfoDto: {
             hostname: string;
             os: string;
@@ -929,6 +967,10 @@ export interface components {
             totalBytes: number;
             /** Format: int64 */
             usedBytes: number;
+        };
+        MkdirRequest: {
+            name: string;
+            parent: string;
         };
         ModelEntry: {
             context_window: number;
@@ -1059,6 +1101,7 @@ export interface components {
             key: string;
         };
         Settings: {
+            allowed_roots: string[];
             /** @description Origin a browser reaches the daemon at; empty means unset. */
             base_url: string;
             /** @description Whether oversized tool output spills to `ctx:` handles and CCR replacement runs. */
@@ -1461,6 +1504,97 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CraftAppDto"][];
                 };
+            };
+        };
+    };
+    list_folders: {
+        parameters: {
+            query?: {
+                /** @description Folder to list; absent lists the allowed roots */
+                path?: string;
+                /** @description 1 includes dot folders */
+                hidden?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Subfolders, or the allowed roots */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderDto"][];
+                };
+            };
+            /** @description Outside the allowed roots */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Folder not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    make_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MkdirRequest"];
+            };
+        };
+        responses: {
+            /** @description Folder created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderDto"];
+                };
+            };
+            /** @description Invalid folder name, or the parent is not a folder */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Outside the allowed roots */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Parent folder not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Folder exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

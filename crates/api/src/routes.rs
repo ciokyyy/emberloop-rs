@@ -76,6 +76,8 @@ use crate::state::{AppState, Settings};
         crate::push::test,
         crate::transcribe::transcribe,
         crate::personas::list_personas,
+        crate::fs::list_folders,
+        crate::fs::make_folder,
         version,
     ),
     components(
@@ -100,6 +102,8 @@ use crate::state::{AppState, Settings};
             crate::build::BuildRequest,
             crate::build::BuildSummary,
             crate::build::BuildDetail,
+            crate::fs::FolderDto,
+            crate::fs::MkdirRequest,
             crate::build::Ticket,
             crate::supervision::SubagentRequest,
             ToolKeyDto,
@@ -742,6 +746,7 @@ pub async fn update_settings(
     Json(payload): Json<Settings>,
 ) -> Result<Json<Settings>, (StatusCode, String)> {
     let mut payload = payload;
+    payload.allowed_roots = state.settings.read().await.allowed_roots.clone();
     if !payload.base_url.is_empty() {
         payload.base_url = crate::state::normalize_base_url(&payload.base_url)
             .map_err(|error| (StatusCode::BAD_REQUEST, error))?;
@@ -1118,6 +1123,8 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::supervision::action),
         )
         .route("/api/sessions/{id}/file", get(crate::files::session_file))
+        .route("/api/fs", get(crate::fs::list_folders))
+        .route("/api/fs/mkdir", post(crate::fs::make_folder))
         .route(
             "/api/sessions/{id}/events",
             get(
@@ -1868,7 +1875,7 @@ mod openapi_tests {
         let paths = doc.paths.paths;
         assert_eq!(
             paths.len(),
-            47,
+            49,
             "paths: {:?}",
             paths.keys().collect::<Vec<_>>()
         );
@@ -1881,7 +1888,7 @@ mod openapi_tests {
                     .count()
             })
             .sum::<usize>();
-        assert_eq!(operations, 59);
+        assert_eq!(operations, 61);
 
         for path in [
             "/api/skills",

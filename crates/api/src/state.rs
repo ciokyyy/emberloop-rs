@@ -51,6 +51,7 @@ pub struct Settings {
     pub ctx_spill_enabled: bool,
     /// Origin a browser reaches the daemon at; empty means unset.
     pub base_url: String,
+    pub allowed_roots: Vec<String>,
 }
 
 impl Default for Settings {
@@ -80,6 +81,7 @@ impl Default for Settings {
             tier3_trigger: 2000,
             ctx_spill_enabled: false,
             base_url: String::new(),
+            allowed_roots: vec!["~/projects".into(), "/srv".into()],
         }
     }
 }

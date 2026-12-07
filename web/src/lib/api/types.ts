@@ -9,6 +9,7 @@ export type SkillHistory = S['SkillHistory'];
 export type ProjectTool = S['ProjectToolDto'];
 export type CraftApp = S['CraftAppDto'];
 export type Project = S['ProjectDto'];
+export type Folder = S['FolderDto'];
 export type Session = S['SessionDto'];
 export type BuildSummary = S['BuildSummary'];
 export type Model = S['ModelEntry'];

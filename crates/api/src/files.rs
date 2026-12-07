@@ -44,7 +44,7 @@ fn content_type(path: &FsPath) -> &'static str {
 
 /// `path` resolved to a real file inside one of `roots`, or `None`. `canonicalize` follows
 /// symlinks and `..`, so a link that points out of a root is refused by the prefix check.
-fn resolve(path: &str, roots: &[PathBuf]) -> Option<PathBuf> {
+pub(crate) fn resolve(path: &str, roots: &[PathBuf]) -> Option<PathBuf> {
     let base = roots.first()?;
     let given = PathBuf::from(path.strip_prefix("file://").unwrap_or(path));
     let full = if given.is_absolute() {

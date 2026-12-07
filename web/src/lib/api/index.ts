@@ -21,6 +21,10 @@ export const api = {
   deleteProject: (id: string) => call('delete', '/api/projects/{id}', { path: { id } }),
   getProjectDesign: (projectId: string) =>
     call('get', '/api/projects/{id}/design', { path: { id: projectId } }),
+  listFolders: (path?: string, hidden?: boolean) =>
+    call('get', '/api/fs', { query: { path, hidden: hidden ? 1 : undefined } }),
+  makeFolder: (parent: string, name: string) =>
+    call('post', '/api/fs/mkdir', { json: { parent, name } }),
 
   listSessions: (projectId?: string) => call('get', '/api/sessions', { query: { projectId } }),
   createSession: (
