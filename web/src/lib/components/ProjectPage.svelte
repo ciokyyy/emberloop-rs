@@ -5,13 +5,16 @@
   import ProjectGeneral from './ProjectGeneral.svelte';
   import Skills from './Skills.svelte';
 
-  let { project, tab, onskillopen = () => {}, onupdate = () => {} }: {
+  let { project, tab, onskillopen = () => {}, onupdate = () => {}, ondelete = async () => {}, sessionCount = 0 }: {
     project: Project;
     tab: ProjectTab;
     /** One Skill's page is a route, so the shell owns the navigation. */
     onskillopen?: (name: string) => void;
     /** The layout owns the Project list, so a saved rename reaches the sidebar. */
     onupdate?: (project: Project) => void;
+    /** The layout owns the Project list and the routing after a delete. */
+    ondelete?: (project: Project) => Promise<void>;
+    sessionCount?: number;
   } = $props();
 
   const LABELS: Record<ProjectTab, string> = {
@@ -43,7 +46,7 @@
     <Skills projectId={project.id} onopen={onskillopen} />
   {:else if tab === 'general'}
     {#key project.id}
-      <ProjectGeneral {project} {onupdate} />
+      <ProjectGeneral {project} {onupdate} {ondelete} {sessionCount} />
     {/key}
   {:else}
     <p class="p-6 text-[13px] text-fg-3">Nothing here yet.</p>

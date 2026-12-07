@@ -453,6 +453,13 @@
     }
   }
 
+  async function deleteProject(project: Project) {
+    await api.deleteProject(project.id);
+    projects = projects.filter((existing) => existing.id !== project.id);
+    const next = projects[0];
+    await goto(next ? viewPath(next.id, 'settings') : '/');
+  }
+
   async function sendPrompt(text: string, files: File[]) {
     const targetSession = selected;
     if (!targetSession) throw new Error('Select a Session first.');
@@ -693,9 +700,11 @@
       <ProjectPage
         project={activeProject}
         tab={projectTab}
+        sessionCount={sessions.filter((session) => session.projectId === activeProject.id).length}
         onupdate={(project) => {
           projects = projects.map((existing) => (existing.id === project.id ? project : existing));
         }}
+        ondelete={deleteProject}
         onskillopen={(name) => void goto(skillPath(activeProject.id, name))}
       />
     {:else if loading}

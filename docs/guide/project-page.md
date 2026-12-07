@@ -15,7 +15,7 @@ Status and Settings.
 
 The last URL segment is the tab: `general`, `rules`, `mcp`, `env` or `skills`.
 
-- General edits the Project's name and root folder. The name shows in the switcher and the Session list and does not rename the folder. A root must be an existing folder (`~` expands to your home folder first); a missing one is refused with `400 Folder not found` under the field. Sessions keep their history, and the Project's rules and design file are read from the new root.
+- General edits the Project's name and root folder. The name shows in the switcher and the Session list and does not rename the folder. A root must be an existing folder (`~` expands to your home folder first); a missing one is refused with `400 Folder not found` under the field. Sessions keep their history, and the Project's rules and design file are read from the new root. Its Danger zone deletes the Project: the Sessions stay stored on disk but are no longer listed, files in the folder are never touched, and a Project with a running Session is refused with `409 Stop its running Sessions first`.
 - Skills lists the Project's skills and the global ones; a row opens the skill's page.
 - Rules, MCP tools and Env are empty placeholders for now.
 

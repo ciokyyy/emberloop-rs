@@ -46,6 +46,20 @@ async fn post(router: &axum::Router, body: &str) -> axum::response::Response {
         .unwrap()
 }
 
+async fn delete(router: &axum::Router, id: &str) -> axum::response::Response {
+    router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/projects/{id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
 async fn body(response: axum::response::Response) -> String {
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
@@ -172,4 +186,40 @@ async fn projects_root_check_only_on_a_changed_root() {
     .await;
     assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
     assert_eq!(body(refused).await, "Folder not found");
+}
+
+#[tokio::test]
+async fn delete_project_keeps_its_sessions_and_refuses_a_running_one() {
+    let dir = tempdir().unwrap();
+    let state = state(dir.path()).await;
+    let router = build_router(state.clone());
+    let root = tempdir().unwrap();
+    let created = post(
+        &router,
+        &format!(r#"{{"name":"P","root":"{}"}}"#, root.path().display()),
+    )
+    .await;
+    let id = json(created).await["id"].as_str().unwrap().to_string();
+    std::fs::write(root.path().join("keep.txt"), "keep").unwrap();
+    state
+        .sessions
+        .insert(store::SessionMeta {
+            id: "s1".into(),
+            project_id: id.clone(),
+            title: "S".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    state.steers.queue("s1").set_turn_active(true).await;
+    let refused = delete(&router, &id).await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    assert_eq!(body(refused).await, "Stop its running Sessions first");
+
+    state.steers.queue("s1").set_turn_active(false).await;
+    let deleted = delete(&router, &id).await;
+    assert_eq!(deleted.status(), StatusCode::OK);
+    assert!(state.sessions.get("s1").await.is_some());
+    assert!(root.path().join("keep.txt").exists());
 }

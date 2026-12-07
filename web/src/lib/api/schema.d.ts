@@ -1656,6 +1656,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description A Session of the Project is running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     update_project: {

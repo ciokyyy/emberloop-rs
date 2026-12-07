@@ -437,13 +437,26 @@ pub async fn update_project(
     path = "/api/projects/{id}",
     responses(
         (status = 200, description = "Project deleted", body = ProjectDto),
-        (status = 404, description = "Project not found")
+        (status = 404, description = "Project not found"),
+        (status = 409, description = "A Session of the Project is running")
     )
 )]
 pub async fn delete_project(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<ProjectDto>, (StatusCode, String)> {
+    let running = state
+        .sessions
+        .list(Some(&id))
+        .await
+        .into_iter()
+        .any(|session| state.steers.queue(&session.id).is_turn_active());
+    if running {
+        return Err((
+            StatusCode::CONFLICT,
+            "Stop its running Sessions first".into(),
+        ));
+    }
     let deleted = state
         .projects
         .delete(&id)

@@ -246,6 +246,9 @@
           },
           "404": {
             "description": "Project not found"
+          },
+          "409": {
+            "description": "A Session of the Project is running"
           }
         }
       },
