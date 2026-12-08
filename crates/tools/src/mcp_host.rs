@@ -1,7 +1,7 @@
 //! The shared MCP host: one registry per Project root (canonical) plus one for `global`
 //! servers, and the loopback link a Session's tool process calls it with.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -23,6 +23,7 @@ struct Pooled {
     registry: Arc<McpRegistry>,
     /// `mcp.json`'s mtime when this registry was loaded; a change swaps it.
     mtime: Option<SystemTime>,
+    env: BTreeMap<String, String>,
     /// When a request last used this root, for LRU eviction.
     used: Instant,
 }
@@ -76,8 +77,9 @@ impl McpHost {
         gate: &[String],
         server: &str,
         connect_budget: Duration,
+        env: &BTreeMap<String, String>,
     ) -> Result<Vec<Tool>, HostError> {
-        let registry = self.registry_for(root, gate, server).await?;
+        let registry = self.registry_for(root, gate, server, env).await?;
         registry
             .list_one(server, connect_budget)
             .await
@@ -91,9 +93,10 @@ impl McpHost {
         name: &str,
         args: &Value,
         budgets: Option<(Duration, Duration)>,
+        env: &BTreeMap<String, String>,
     ) -> Result<String, HostError> {
         let server = name.split_once('.').map_or(name, |(server, _)| server);
-        let registry = self.registry_for(root, gate, server).await?;
+        let registry = self.registry_for(root, gate, server, env).await?;
         let (connect_budget, call_budget) = budgets.unwrap_or((CONNECT_TIMEOUT, CALL_TIMEOUT));
         registry
             .call_within(name, args, connect_budget, call_budget)
@@ -150,46 +153,53 @@ impl McpHost {
         root: &Path,
         gate: &[String],
         server: &str,
+        env: &BTreeMap<String, String>,
     ) -> Result<Arc<McpRegistry>, HostError> {
-        let config = self.registry(&self.config_root).await?;
+        let config = self.registry(&self.config_root, &BTreeMap::new()).await?;
         let Some(scope) = config.scope_of(server) else {
             return Err(unknown_tool(server));
         };
         if scope == Scope::Session {
             return Err(unknown_tool(server));
         }
-        let dir = match scope {
-            Scope::Global => self.config_root.clone(),
-            _ => root.to_path_buf(),
+        let (dir, env) = match scope {
+            Scope::Global => (self.config_root.clone(), &BTreeMap::new()),
+            _ => (root.to_path_buf(), env),
         };
-        let registry = self.registry(&dir).await?;
+        let registry = self.registry(&dir, env).await?;
         if registry.gated(server) == Some(true) && !gate.iter().any(|name| name == server) {
             return Err(unknown_tool(server));
         }
         Ok(registry)
     }
 
-    async fn registry(&self, dir: &Path) -> Result<Arc<McpRegistry>, HostError> {
+    async fn registry(
+        &self,
+        dir: &Path,
+        env: &BTreeMap<String, String>,
+    ) -> Result<Arc<McpRegistry>, HostError> {
         let key = std::fs::canonicalize(dir).map_err(|error| bad_root(dir, &error))?;
         let mtime = self.mcp_mtime();
         {
             let mut pool = self.pool.lock().await;
             if let Some(entry) = pool.get_mut(&key) {
                 entry.used = Instant::now();
-                if entry.mtime == mtime {
+                if entry.mtime == mtime && entry.env == *env {
                     return Ok(Arc::clone(&entry.registry));
                 }
                 entry.mtime = mtime;
-                entry.registry = Arc::new(self.load(&key));
+                entry.env = env.clone();
+                entry.registry = Arc::new(self.load(&key, env));
                 return Ok(Arc::clone(&entry.registry));
             }
         }
         self.evict_idle_root().await?;
-        let registry = Arc::new(self.load(&key));
+        let registry = Arc::new(self.load(&key, env));
         let mut pool = self.pool.lock().await;
         let entry = pool.entry(key).or_insert_with(|| Pooled {
             registry: Arc::clone(&registry),
             mtime,
+            env: env.clone(),
             used: Instant::now(),
         });
         Ok(Arc::clone(&entry.registry))
@@ -238,9 +248,10 @@ impl McpHost {
         })
     }
 
-    fn load(&self, root: &Path) -> McpRegistry {
+    fn load(&self, root: &Path, env: &BTreeMap<String, String>) -> McpRegistry {
         McpRegistry::load_with(root, self.mcp_file.as_deref(), None)
             .with_records(self.records.clone())
+            .with_project_env(env.clone())
     }
 
     fn mcp_mtime(&self) -> Option<SystemTime> {

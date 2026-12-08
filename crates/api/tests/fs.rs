@@ -71,6 +71,7 @@ async fn fs_guard_lists_inside_and_refuses_outside() {
             name: "Repo".into(),
             root: allowed.path().join("repo"),
             tools: vec![],
+            env: Default::default(),
         })
         .await
         .unwrap();

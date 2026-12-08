@@ -190,6 +190,7 @@ async fn runner_with_stream(
             name: "demo".into(),
             root: dir.path().to_path_buf(),
             tools: Vec::new(),
+            env: Default::default(),
         })
         .await
         .unwrap();

@@ -257,6 +257,9 @@ pub enum WithinError {
 pub struct McpRegistry {
     root: PathBuf,
     servers: Vec<Arc<Server>>,
+    /// Exported to every stdio server this registry starts; a server's own
+    /// `env` entry wins over it.
+    project_env: BTreeMap<String, String>,
     /// A config that would not load; it costs the MCP tools and nothing else.
     error: Option<String>,
     cache_dir: Option<PathBuf>,
@@ -286,6 +289,7 @@ impl McpRegistry {
             connected: Arc::new(RwLock::new(BTreeMap::new())),
             locks: BTreeMap::new(),
             pending: std::sync::Mutex::new(Vec::new()),
+            project_env: BTreeMap::new(),
         };
         if let Some(file) = file {
             if let Err(error) = registry.read(file, project_tools) {
@@ -376,7 +380,7 @@ impl McpRegistry {
         cache::load(
             self.cache_dir.as_deref()?,
             &server.name,
-            &cache::key(&server.entry),
+            &cache::key(&server.entry, &self.project_env),
         )
     }
 
@@ -418,6 +422,7 @@ impl McpRegistry {
                 let cache_dir = self.cache_dir.clone();
                 let name = server.name.clone();
                 let entry = server.entry.clone();
+                let project_env = self.project_env.clone();
                 let server = Arc::clone(server);
                 let tx = tx.clone();
                 let task = tokio::spawn(async move {
@@ -426,7 +431,12 @@ impl McpRegistry {
                         .await
                         .inspect(|tools| {
                             if let Some(dir) = cache_dir.as_deref() {
-                                cache::remember(dir, &name, &cache::key(&entry), tools);
+                                cache::remember(
+                                    dir,
+                                    &name,
+                                    &cache::key(&entry, &project_env),
+                                    tools,
+                                );
                             }
                         })
                         .inspect_err(|error| {
@@ -446,6 +456,7 @@ impl McpRegistry {
             let connected = Arc::clone(&self.connected);
             let cache_dir = self.cache_dir.clone();
             let records = self.records.clone();
+            let project_env = self.project_env.clone();
             let tx = tx.clone();
             let task = tokio::spawn(async move {
                 let result = connect_server(
@@ -455,6 +466,7 @@ impl McpRegistry {
                     lock,
                     cache_dir.as_deref(),
                     records.as_deref(),
+                    project_env,
                 )
                 .await
                 .map(|ready| ready.tools.clone());
@@ -584,6 +596,7 @@ impl McpRegistry {
             locks: BTreeMap::new(),
             pending: std::sync::Mutex::new(Vec::new()),
             host: None,
+            project_env: BTreeMap::new(),
         };
         registry
             .locks
@@ -615,6 +628,11 @@ impl McpRegistry {
 
     pub fn with_records(mut self, dir: PathBuf) -> Self {
         self.records = Some(dir);
+        self
+    }
+
+    pub fn with_project_env(mut self, env: BTreeMap<String, String>) -> Self {
+        self.project_env = env;
         self
     }
 
@@ -718,6 +736,7 @@ impl McpRegistry {
         let connected = Arc::clone(&self.connected);
         let cache_dir = self.cache_dir.clone();
         let records = self.records.clone();
+        let project_env = self.project_env.clone();
         let lock = self.locks.get(&server.name).cloned();
         let task = tokio::spawn(async move {
             let result = match lock {
@@ -728,6 +747,7 @@ impl McpRegistry {
                     lock,
                     cache_dir.as_deref(),
                     records.as_deref(),
+                    project_env,
                 )
                 .await
                 .map(|_| ()),
@@ -817,6 +837,7 @@ impl McpRegistry {
             lock,
             self.cache_dir.as_deref(),
             self.records.as_deref(),
+            self.project_env.clone(),
         )
         .await
     }
@@ -840,6 +861,7 @@ async fn connect_server(
     lock: Arc<Mutex<()>>,
     cache_dir: Option<&Path>,
     records: Option<&Path>,
+    project_env: BTreeMap<String, String>,
 ) -> ToolResult<Arc<Connected>> {
     if let Some(ready) = ready(&connected, &server.name).await {
         return Ok(ready);
@@ -851,7 +873,7 @@ async fn connect_server(
     if let Some(error) = server.recent_failure() {
         return Err(ToolError::msg(error));
     }
-    let ready = match connect(&root, &server).await {
+    let ready = match connect(&root, &server, &project_env).await {
         Ok(mut ready) => {
             server.clear_failure();
             if let (Some(dir), Some(group)) = (records, ready.group) {
@@ -868,7 +890,12 @@ async fn connect_server(
         design::connect_design(&root, &server, &ready).await?;
     }
     if let Some(dir) = cache_dir {
-        cache::remember(dir, &server.name, &cache::key(&server.entry), &ready.tools);
+        cache::remember(
+            dir,
+            &server.name,
+            &cache::key(&server.entry, &project_env),
+            &ready.tools,
+        );
     }
     let ready = Arc::new(ready);
     connected
@@ -909,11 +936,15 @@ fn exposes(entry: &Entry, tool: &str) -> bool {
         && !entry.exclude.iter().any(|it| it == tool)
 }
 
-async fn connect(root: &Path, server: &Server) -> ToolResult<Connected> {
+async fn connect(
+    root: &Path,
+    server: &Server,
+    project_env: &BTreeMap<String, String>,
+) -> ToolResult<Connected> {
     match (&server.entry.url, server.entry.transport) {
         (Some(url), Transport::Http) => connect_http(server, url).await,
         (Some(url), Transport::Sse) => connect_sse(server, url).await,
-        (None, _) => connect_stdio(root, server).await,
+        (None, _) => connect_stdio(root, server, project_env).await,
     }
 }
 
@@ -945,11 +976,16 @@ fn entry_error(name: &str, entry: &Entry) -> Option<String> {
     }
 }
 
-async fn connect_stdio(root: &Path, server: &Server) -> ToolResult<Connected> {
+async fn connect_stdio(
+    root: &Path,
+    server: &Server,
+    project_env: &BTreeMap<String, String>,
+) -> ToolResult<Connected> {
     let mut command =
         tokio::process::Command::new(server.entry.command.clone().unwrap_or_default());
     command
         .args(&server.entry.args)
+        .envs(project_env)
         .envs(&server.entry.env)
         .current_dir(root);
     #[cfg(unix)]

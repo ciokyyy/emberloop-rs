@@ -47,6 +47,7 @@ async fn system_status_returns_host_memory_disk_and_runtime_rows() {
             name: "demo".into(),
             root: dir.path().to_path_buf(),
             tools: Vec::new(),
+            env: Default::default(),
         })
         .await
         .unwrap();
@@ -97,6 +98,7 @@ async fn token_status_aggregates_active_archived_latency_and_tool_sinks() {
             name: "ember".into(),
             root: dir.path().to_path_buf(),
             tools: Vec::new(),
+            env: Default::default(),
         })
         .await
         .unwrap();

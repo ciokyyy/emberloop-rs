@@ -5,7 +5,7 @@ use axum::{Json, Router};
 use emberloop_core::id::generate_id;
 use prompts::PromptInfo;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use store::{Project, ProjectTool, SessionMeta};
@@ -28,6 +28,8 @@ use crate::state::{AppState, Settings};
         update_project_rules,
         get_global_rules,
         update_global_rules,
+        get_project_env,
+        update_project_env,
         add_mcp_server,
         update_mcp_server,
         remove_mcp_server,
@@ -95,6 +97,8 @@ use crate::state::{AppState, Settings};
             ProjectToolDto,
             ProjectDesignDto,
             RulesDto,
+            EnvDto,
+            EnvRequest,
             McpServerDto,
             McpServerRequest,
             McpTestDto,
@@ -355,6 +359,7 @@ pub async fn create_project(
         name: payload.name,
         root: project_root(&payload.root)?,
         tools: Vec::new(),
+        env: Default::default(),
     };
     let saved = state
         .projects
@@ -396,6 +401,7 @@ pub async fn clone_project(
         name,
         root: target,
         tools: Vec::new(),
+        env: Default::default(),
     };
     let saved = state
         .projects
@@ -638,6 +644,99 @@ pub async fn update_global_rules(
     Json(payload): Json<RulesDto>,
 ) -> Result<Json<RulesDto>, (StatusCode, String)> {
     write_rules(global_rules_root(&state)?, payload)
+}
+
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct EnvDto {
+    pub names: Vec<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct EnvRequest {
+    pub set: BTreeMap<String, String>,
+    #[serde(default)]
+    pub remove: Vec<String>,
+}
+
+fn env_name(name: &str) -> Result<(), (StatusCode, String)> {
+    let mut chars = name.chars();
+    let valid = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if valid {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::BAD_REQUEST,
+            format!("{name} is not a valid variable name"),
+        ))
+    }
+}
+
+fn env_names(env: &BTreeMap<String, String>) -> Json<EnvDto> {
+    Json(EnvDto {
+        names: env.keys().cloned().collect(),
+    })
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/projects/{id}/env",
+    responses(
+        (status = 200, description = "The names of the Project's environment variables, never their values", body = EnvDto),
+        (status = 404, description = "Project not found")
+    )
+)]
+pub async fn get_project_env(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<EnvDto>, (StatusCode, String)> {
+    let project = state
+        .projects
+        .get(&id)
+        .await
+        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("Project {id} not found")))?;
+    Ok(env_names(&project.env))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/projects/{id}/env",
+    request_body = EnvRequest,
+    responses(
+        (status = 200, description = "Environment saved; only the names come back", body = EnvDto),
+        (status = 400, description = "A variable name is not valid"),
+        (status = 404, description = "Project not found"),
+        (status = 500, description = "projects.json unwritable")
+    )
+)]
+pub async fn update_project_env(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(payload): Json<EnvRequest>,
+) -> Result<Json<EnvDto>, (StatusCode, String)> {
+    for name in payload.set.keys().chain(payload.remove.iter()) {
+        env_name(name)?;
+    }
+    let mut env = state
+        .projects
+        .get(&id)
+        .await
+        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("Project {id} not found")))?
+        .env
+        .clone();
+    for name in &payload.remove {
+        env.remove(name);
+    }
+    env.extend(payload.set);
+    let project = state.projects.set_env(&id, env).await.map_err(|error| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Cannot save environment: {error}"),
+        )
+    })?;
+    Ok(env_names(&project.env))
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]
@@ -1613,6 +1712,10 @@ pub fn build_router(state: AppState) -> Router {
             "/api/projects/{id}/rules",
             get(get_project_rules).put(update_project_rules),
         )
+        .route(
+            "/api/projects/{id}/env",
+            get(get_project_env).put(update_project_env),
+        )
         .route("/api/rules", get(get_global_rules).put(update_global_rules))
         .route(
             "/api/mcp/servers",
@@ -2084,6 +2187,7 @@ mod prompt_routes_tests {
                 name: "demo".into(),
                 root: dir.path().to_path_buf(),
                 tools: Vec::new(),
+                env: Default::default(),
             })
             .await
             .unwrap();
@@ -2407,7 +2511,7 @@ mod openapi_tests {
         let paths = doc.paths.paths;
         assert_eq!(
             paths.len(),
-            54,
+            55,
             "paths: {:?}",
             paths.keys().collect::<Vec<_>>()
         );
@@ -2420,7 +2524,7 @@ mod openapi_tests {
                     .count()
             })
             .sum::<usize>();
-        assert_eq!(operations, 70);
+        assert_eq!(operations, 72);
 
         for path in [
             "/api/skills",

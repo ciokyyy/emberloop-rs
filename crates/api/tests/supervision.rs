@@ -98,6 +98,7 @@ async fn setup_with(path: &std::path::Path, fail_cancel: bool) -> (AppState, Arc
             name: "Project".into(),
             root: path.into(),
             tools: Vec::new(),
+            env: Default::default(),
         })
         .await
         .unwrap();
@@ -182,6 +183,7 @@ async fn setup_with_sources(
             name: "Project".into(),
             root: path.into(),
             tools: Vec::new(),
+            env: Default::default(),
         })
         .await
         .unwrap();

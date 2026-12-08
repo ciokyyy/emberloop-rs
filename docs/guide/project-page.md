@@ -27,7 +27,8 @@ The last URL segment is the tab: `general`, `rules`, `mcp`, `env` or `skills`.
 - General edits the Project's name and root folder. The name shows in the switcher and the Session list and does not rename the folder. A root must be an existing folder (`~` expands to your home folder first); a missing one is refused with `400 Folder not found` under the field. Browse… opens a folder picker served by the daemon: it lists folders under `allowed_roots` in `settings.json` (default `~/projects` and `/srv`), creates a folder, and shows dot folders on request. Sessions keep their history, and the Project's rules and design file are read from the new root. Its Danger zone deletes the Project: the Sessions stay stored on disk but are no longer listed, files in the folder are never touched, and a Project with a running Session is refused with `409 Stop its running Sessions first`.
 - Skills lists the Project's skills and the global ones; a row opens the skill's page.
 - Rules holds the Project's standing instructions, sent with every turn (see [Rules](rules.md)).
-- MCP tools and Env are empty placeholders for now.
+- MCP tools lists the servers in `mcp.json` with a switch per Project (see [MCP servers](mcp-servers.md)).
+- Env holds this Project's environment variables: `GET`/`PUT /api/projects/{id}/env` reads and writes names, and the values are write-only. They reach the Project's Sessions (bash, background and execute) and its Project-scope MCP servers, after the global env file, so a Project value wins. A global-scope MCP server runs one process for every Project, so it never sees them.
 
 The Project switcher lists each Project as `name — root`, so two Projects with
 the same name are told apart.

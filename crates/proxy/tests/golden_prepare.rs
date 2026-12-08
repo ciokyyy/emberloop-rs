@@ -123,6 +123,7 @@ async fn state(dir: &Path) -> ProxyState {
             name: "corpus".into(),
             root: PathBuf::from(PROJECT_ROOT),
             tools: Vec::new(),
+            env: Default::default(),
         })
         .await
         .unwrap();

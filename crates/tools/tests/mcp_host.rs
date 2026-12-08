@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! The shared MCP host: one process per (root, server), served to tool processes over loopback HTTP.
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -79,7 +80,7 @@ async fn list(State(daemon): State<Daemon>, Json(request): Json<ListRequest>) ->
     let budget = Duration::from_millis(request.connect_ms.unwrap_or(30_000));
     let answered = daemon
         .host
-        .list(&daemon.root, &[], &request.server, budget)
+        .list(&daemon.root, &[], &request.server, budget, &BTreeMap::new())
         .await;
     match answered {
         Ok(tools) => Json(ListResponse { tools }).into_response(),
@@ -99,7 +100,14 @@ async fn call(State(daemon): State<Daemon>, Json(request): Json<CallRequest>) ->
     };
     let answered = daemon
         .host
-        .call(&daemon.root, &[], &request.name, &request.args, budgets)
+        .call(
+            &daemon.root,
+            &[],
+            &request.name,
+            &request.args,
+            budgets,
+            &BTreeMap::new(),
+        )
         .await;
     match answered {
         Ok(ok) => Json(CallResponse { ok }).into_response(),
@@ -176,15 +184,29 @@ async fn a_global_server_serves_two_roots_with_one_process() {
     let second = root(dir.path(), "second");
 
     assert_eq!(
-        host.call(&first, &[], "shared.echo", &json!({"root": 1}), None)
-            .await
-            .expect("first"),
+        host.call(
+            &first,
+            &[],
+            "shared.echo",
+            &json!({"root": 1}),
+            None,
+            &BTreeMap::new()
+        )
+        .await
+        .expect("first"),
         "echo:{\"root\":1}"
     );
     assert_eq!(
-        host.call(&second, &[], "shared.echo", &json!({"root": 2}), None)
-            .await
-            .expect("second"),
+        host.call(
+            &second,
+            &[],
+            "shared.echo",
+            &json!({"root": 2}),
+            None,
+            &BTreeMap::new()
+        )
+        .await
+        .expect("second"),
         "echo:{\"root\":2}"
     );
     assert_eq!(starts(&log), 1);
@@ -198,7 +220,7 @@ async fn a_reaped_root_starts_its_server_again() {
     let root = root(dir.path(), "project");
     let host = host(dir.path(), &config);
 
-    host.call(&root, &[], "fake.echo", &json!({}), None)
+    host.call(&root, &[], "fake.echo", &json!({}), None, &BTreeMap::new())
         .await
         .expect("call");
     assert_eq!(starts(&log), 1);
@@ -207,7 +229,7 @@ async fn a_reaped_root_starts_its_server_again() {
         .await;
     assert_eq!(stopped, 1);
 
-    host.call(&root, &[], "fake.echo", &json!({}), None)
+    host.call(&root, &[], "fake.echo", &json!({}), None, &BTreeMap::new())
         .await
         .expect("the next call starts it again");
     assert_eq!(starts(&log), 2);
@@ -284,20 +306,34 @@ async fn a_ninth_root_evicts_the_least_recently_used_idle_root() {
         .collect();
 
     for root in &roots[..8] {
-        host.call(root, &[], "fake.echo", &json!({}), None)
+        host.call(root, &[], "fake.echo", &json!({}), None, &BTreeMap::new())
             .await
             .expect("call");
     }
     assert_eq!(starts(&log), 8);
 
-    host.call(&roots[8], &[], "fake.echo", &json!({}), None)
-        .await
-        .expect("ninth root");
+    host.call(
+        &roots[8],
+        &[],
+        "fake.echo",
+        &json!({}),
+        None,
+        &BTreeMap::new(),
+    )
+    .await
+    .expect("ninth root");
     assert_eq!(starts(&log), 9);
 
-    host.call(&roots[0], &[], "fake.echo", &json!({}), None)
-        .await
-        .expect("the evicted root starts again");
+    host.call(
+        &roots[0],
+        &[],
+        "fake.echo",
+        &json!({}),
+        None,
+        &BTreeMap::new(),
+    )
+    .await
+    .expect("the evicted root starts again");
     assert_eq!(starts(&log), 10);
 }
 
@@ -380,4 +416,80 @@ async fn a_session_scope_server_never_touches_the_link() {
         .expect_err("the fake figcraft server has no live document");
     assert!(!figcraft.to_string().contains("mcp host unreachable"));
     assert!(figcraft.to_string().contains("FigCraft live server"));
+}
+
+fn project_env(tools: &[&str]) -> BTreeMap<String, String> {
+    let tools: Vec<Value> = tools
+        .iter()
+        .map(|name| json!({"name": name, "description": "", "inputSchema": {"type": "object"}}))
+        .collect();
+    BTreeMap::from([("FAKE_MCP_TOOLS".to_string(), json!(tools).to_string())])
+}
+
+#[tokio::test]
+async fn a_project_server_gets_the_project_env() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let log = dir.path().join("starts.log");
+    let config = config(dir.path(), json!({"fake": fake(&log, json!({}))}));
+    let root = root(dir.path(), "project");
+    let host = host(dir.path(), &config);
+
+    let listed = host
+        .list(
+            &root,
+            &[],
+            "fake",
+            Duration::from_secs(5),
+            &project_env(&["from_project"]),
+        )
+        .await
+        .expect("list");
+    let names: Vec<&str> = listed.iter().map(|tool| tool.name.as_ref()).collect();
+    assert_eq!(names, ["from_project"]);
+}
+
+#[tokio::test]
+async fn a_global_server_never_gets_the_project_env() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let log = dir.path().join("starts.log");
+    let config = config(
+        dir.path(),
+        json!({"shared": fake(&log, json!({"scope": "global"}))}),
+    );
+    let root = root(dir.path(), "project");
+    let host = host(dir.path(), &config);
+
+    let listed = host
+        .list(
+            &root,
+            &[],
+            "shared",
+            Duration::from_secs(5),
+            &project_env(&["from_project"]),
+        )
+        .await
+        .expect("list");
+    let names: Vec<&str> = listed.iter().map(|tool| tool.name.as_ref()).collect();
+    assert!(!names.contains(&"from_project"), "{names:?}");
+    assert!(names.contains(&"echo"), "{names:?}");
+}
+
+#[tokio::test]
+async fn a_changed_project_env_restarts_the_server() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let log = dir.path().join("starts.log");
+    let config = config(dir.path(), json!({"fake": fake(&log, json!({}))}));
+    let root = root(dir.path(), "project");
+    let host = host(dir.path(), &config);
+    let budget = Duration::from_secs(5);
+
+    for (tools, expected) in [(&["one"][..], 1), (&["two"][..], 2), (&["two"][..], 2)] {
+        let listed = host
+            .list(&root, &[], "fake", budget, &project_env(tools))
+            .await
+            .expect("list");
+        assert_eq!(starts(&log), expected, "{tools:?}");
+        let names: Vec<&str> = listed.iter().map(|tool| tool.name.as_ref()).collect();
+        assert_eq!(names, tools, "{tools:?}");
+    }
 }

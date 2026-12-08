@@ -1,5 +1,6 @@
-//! `<config root>/mcp-cache/<server>.json`: the tools a server listed last time, so
+//! <config root>/mcp-cache/<server>.json: the tools a server listed last time, so
 //! listing a Session's tools starts no server. Regenerable: delete a file to refresh it.
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -16,14 +17,15 @@ struct Cached {
     tools: Vec<Tool>,
 }
 
-/// The bytes `key` hashes: the entry fields that change a server's list, plus the mtime of
-/// the executable it runs. `setup` is left out; its effect shows at the next connect.
-fn material(entry: &Entry) -> String {
+/// The bytes `key` hashes: the entry fields and Project env that change a server's list,
+/// plus the executable's mtime. `setup` is left out; its effect shows at the next connect.
+fn material(entry: &Entry, project_env: &BTreeMap<String, String>) -> String {
     let command = entry.command.as_deref().unwrap_or_default();
     serde_json::json!({
         "command": entry.command,
         "args": entry.args,
         "env": entry.env,
+        "project_env": project_env,
         "headers": entry.headers,
         "include": entry.include,
         "exclude": entry.exclude,
@@ -34,8 +36,8 @@ fn material(entry: &Entry) -> String {
     .to_string()
 }
 
-pub(super) fn key(entry: &Entry) -> String {
-    hex::encode(Sha256::digest(material(entry)))
+pub(super) fn key(entry: &Entry, project_env: &BTreeMap<String, String>) -> String {
+    hex::encode(Sha256::digest(material(entry, project_env)))
 }
 
 /// The cached list for `server` under `key`; missing, unparsable or stale is `None`.
@@ -169,14 +171,14 @@ mod tests {
             ("url", json!({"url": "https://example.com/mcp"})),
             ("transport", json!({"transport": "sse"})),
         ];
-        let first = key(&entry(base.clone()));
+        let first = key(&entry(base.clone()), &BTreeMap::new());
         for (field, change) in variants {
             let mut changed = base.clone();
             for (key, value) in change.as_object().expect("object") {
                 changed[key] = value.clone();
             }
             assert_ne!(
-                key(&entry(changed)),
+                key(&entry(changed), &BTreeMap::new()),
                 first,
                 "changing {field} must miss the cache"
             );
@@ -189,33 +191,59 @@ mod tests {
         let binary: PathBuf = dir.path().join("probe");
         fs::write(&binary, "#!/bin/sh\n").expect("write");
         let entry = entry(json!({"command": binary.to_string_lossy()}));
-        let before = key(&entry);
+        let before = key(&entry, &BTreeMap::new());
 
         let later = UNIX_EPOCH + Duration::from_secs(2_000_000_000);
         let file = fs::File::options().write(true).open(&binary).expect("open");
         file.set_times(fs::FileTimes::new().set_modified(later))
             .expect("mtime");
-        assert_ne!(key(&entry), before, "a rebuilt binary relists");
+        assert_ne!(
+            key(&entry, &BTreeMap::new()),
+            before,
+            "a rebuilt binary relists"
+        );
 
-        let missing = key(&self::entry(
-            json!({"command": "/nonexistent/emberloop-probe"}),
-        ));
+        let missing = key(
+            &self::entry(json!({"command": "/nonexistent/emberloop-probe"})),
+            &BTreeMap::new(),
+        );
         assert_eq!(
             missing,
-            key(&self::entry(
-                json!({"command": "/nonexistent/emberloop-probe"})
-            )),
+            key(
+                &self::entry(json!({"command": "/nonexistent/emberloop-probe"})),
+                &BTreeMap::new()
+            ),
             "an executable that does not resolve contributes a fixed 0"
         );
     }
 
     #[test]
+    fn the_key_changes_with_the_project_env() {
+        let entry = entry(json!({"command": "probe"}));
+        assert_ne!(
+            key(
+                &entry,
+                &BTreeMap::from([("A".to_string(), "1".to_string())])
+            ),
+            key(
+                &entry,
+                &BTreeMap::from([("A".to_string(), "2".to_string())])
+            ),
+            "a Project env change must miss the cache"
+        );
+    }
+
+    #[test]
     fn the_transport_encoding_is_fixed() {
-        let http = material(&entry(json!({"url": "https://example.com/mcp"})));
+        let http = material(
+            &entry(json!({"url": "https://example.com/mcp"})),
+            &BTreeMap::new(),
+        );
         assert!(http.contains("\"transport\":\"http\""), "{http}");
-        let sse = material(&entry(
-            json!({"url": "https://example.com/mcp", "transport": "sse"}),
-        ));
+        let sse = material(
+            &entry(json!({"url": "https://example.com/mcp", "transport": "sse"})),
+            &BTreeMap::new(),
+        );
         assert!(sse.contains("\"transport\":\"sse\""), "{sse}");
     }
 }

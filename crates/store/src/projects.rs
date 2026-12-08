@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -12,6 +12,8 @@ pub struct Project {
     pub root: PathBuf,
     #[serde(default)]
     pub tools: Vec<ProjectTool>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
 }
 
 impl Project {
@@ -134,6 +136,21 @@ impl ProjectsStore {
         Ok(updated)
     }
 
+    pub async fn set_env(
+        &self,
+        id: &str,
+        env: BTreeMap<String, String>,
+    ) -> Result<Project, ProjectStoreError> {
+        let mut map = self.projects.write().await;
+        let p = map
+            .get_mut(id)
+            .ok_or_else(|| ProjectStoreError::NotFound(id.to_string()))?;
+        p.env = env;
+        let updated = p.clone();
+        self.persist(&map).await?;
+        Ok(updated)
+    }
+
     pub async fn delete(&self, id: &str) -> Result<Project, ProjectStoreError> {
         let mut map = self.projects.write().await;
         let removed = map
@@ -203,6 +220,7 @@ mod tests {
             name: "Test Project".into(),
             root: PathBuf::from("/tmp/test"),
             tools: Vec::new(),
+            env: BTreeMap::new(),
         };
 
         store.insert(p1.clone()).await.unwrap();
@@ -263,6 +281,7 @@ mod tests {
                 name: "P".into(),
                 root: PathBuf::from("/tmp/p"),
                 tools: flavors.clone(),
+                env: BTreeMap::new(),
             })
             .await
             .unwrap();
@@ -297,6 +316,7 @@ mod tests {
                 name: "P".into(),
                 root: PathBuf::from("/tmp/p"),
                 tools: Vec::new(),
+                env: BTreeMap::new(),
             })
             .await
             .unwrap();
@@ -337,6 +357,7 @@ mod tests {
                 tool("alpha", "", false),
                 tool("mid", "", true),
             ],
+            env: BTreeMap::new(),
         };
         assert_eq!(
             project.enabled_tools().collect::<Vec<_>>(),

@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1225,6 +1226,41 @@ fn bash_loads_the_runtime_env_file_on_every_command() {
     )
     .expect("bash env");
     assert!(output.contains("abc"), "{output}");
+}
+
+#[test]
+fn project_env_reaches_bash_after_the_global_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().join("project");
+    fs::create_dir(&root).expect("project root");
+    let env_file = dir.path().join("env");
+    fs::write(
+        &env_file,
+        "export EMBERLOOP_TEST_TOKEN=global\nexport EMBERLOOP_ONLY_GLOBAL=g\n",
+    )
+    .expect("env file");
+    let config = ToolConfig {
+        env_file: Some(env_file),
+        project_env: BTreeMap::from([
+            ("EMBERLOOP_TEST_TOKEN".to_string(), "project".to_string()),
+            ("EMBERLOOP_ONLY_PROJECT".to_string(), "p'q".to_string()),
+            ("BAD; echo INJECTED".to_string(), "x".to_string()),
+        ]),
+        ..ToolConfig::new(&root, dir.path().join("spill"))
+    };
+    let fixture = Fixture {
+        toolbox: Arc::new(Toolbox::new(config).expect("toolbox")),
+        root,
+        _dir: dir,
+    };
+    let output = call(
+        &fixture,
+        "bash",
+        json!({"command": "printf %s \"$EMBERLOOP_TEST_TOKEN $EMBERLOOP_ONLY_GLOBAL $EMBERLOOP_ONLY_PROJECT\""}),
+    )
+    .expect("bash env");
+    assert!(output.ends_with("project g p'q"), "{output}");
+    assert!(!output.contains("INJECTED"), "{output}");
 }
 
 #[test]

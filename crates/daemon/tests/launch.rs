@@ -37,6 +37,7 @@ fn fixture() -> Fixture {
             tool("docs", false),
             tool("craft", true),
         ],
+        env: Default::default(),
     };
     let meta = SessionMeta {
         id: "ses_1".into(),
@@ -160,6 +161,7 @@ fn a_launch_without_a_config_root_names_no_config_files() {
         name: "Test Project".into(),
         root: PathBuf::from("/tmp/test"),
         tools: Vec::new(),
+        env: Default::default(),
     };
     let meta = SessionMeta {
         id: "ses_1".into(),

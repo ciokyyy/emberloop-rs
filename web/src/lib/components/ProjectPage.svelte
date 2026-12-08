@@ -2,8 +2,9 @@
   import type { Project } from '$lib/api/types';
   import { PROJECT_TABS, projectPath, type ProjectTab } from '$lib/route';
   import { cn } from '$lib/utils';
-  import ProjectGeneral from './ProjectGeneral.svelte';
   import McpTools from './McpTools.svelte';
+  import ProjectEnv from './ProjectEnv.svelte';
+  import ProjectGeneral from './ProjectGeneral.svelte';
   import ProjectRules from './ProjectRules.svelte';
   import Skills from './Skills.svelte';
 
@@ -57,6 +58,10 @@
   {:else if tab === 'mcp'}
     {#key project.id}
       <McpTools {project} {onupdate} />
+    {/key}
+  {:else if tab === 'env'}
+    {#key project.id}
+      <ProjectEnv {project} />
     {/key}
   {:else}
     <p class="p-6 text-[13px] text-fg-3">Nothing here yet.</p>

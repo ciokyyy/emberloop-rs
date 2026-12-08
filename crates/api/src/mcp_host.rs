@@ -1,5 +1,6 @@
 //! `POST /api/sessions/{id}/mcp/list|call`: the routes a Session's tool process calls the shared
 //! host with. Out of `ApiDoc` on purpose, so the TypeScript client never sees them (ADR 0075).
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -18,13 +19,13 @@ pub async fn list(
     Path(id): Path<String>,
     Json(request): Json<ListRequest>,
 ) -> Result<Json<ListResponse>, (StatusCode, Json<ErrorBody>)> {
-    let (root, gate) = session_target(&state, &id).await?;
+    let (root, gate, env) = session_target(&state, &id).await?;
     let budget = request
         .connect_ms
         .map_or(CONNECT_TIMEOUT, Duration::from_millis);
     let tools = state
         .mcp_host
-        .list(&root, &gate, &request.server, budget)
+        .list(&root, &gate, &request.server, budget, &env)
         .await
         .map_err(|error| answer(&error))?;
     Ok(Json(ListResponse { tools }))
@@ -35,7 +36,7 @@ pub async fn call(
     Path(id): Path<String>,
     Json(request): Json<CallRequest>,
 ) -> Result<Json<CallResponse>, (StatusCode, Json<ErrorBody>)> {
-    let (root, gate) = session_target(&state, &id).await?;
+    let (root, gate, env) = session_target(&state, &id).await?;
     let budgets = Some((
         request
             .connect_ms
@@ -44,7 +45,7 @@ pub async fn call(
     ));
     let ok = state
         .mcp_host
-        .call(&root, &gate, &request.name, &request.args, budgets)
+        .call(&root, &gate, &request.name, &request.args, budgets, &env)
         .await
         .map_err(|error| answer(&error))?;
     Ok(Json(CallResponse { ok }))
@@ -53,7 +54,7 @@ pub async fn call(
 async fn session_target(
     state: &AppState,
     id: &str,
-) -> Result<(PathBuf, Vec<String>), (StatusCode, Json<ErrorBody>)> {
+) -> Result<(PathBuf, Vec<String>, BTreeMap<String, String>), (StatusCode, Json<ErrorBody>)> {
     let Some(session) = state.sessions.get(id).await else {
         return Err(answer(&HostError {
             status: 404,
@@ -76,7 +77,7 @@ async fn session_target(
         })
     })?;
     let gate = project.enabled_tools().map(str::to_string).collect();
-    Ok((root, gate))
+    Ok((root, gate, project.env.clone()))
 }
 
 fn answer(error: &HostError) -> (StatusCode, Json<ErrorBody>) {

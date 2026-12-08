@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! The daemon owns the shared MCP host: `mcp_tool_config` points a Session's tool process at it,
 //! and the idle reaper stops a shared server nobody called for ten minutes.
+use std::collections::BTreeMap;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -88,7 +89,14 @@ async fn the_idle_reaper_stops_a_shared_server() {
 
     let answer = daemon
         .mcp_host
-        .call(&root, &[], "shared.ping", &json!({}), None)
+        .call(
+            &root,
+            &[],
+            "shared.ping",
+            &json!({}),
+            None,
+            &BTreeMap::new(),
+        )
         .await
         .unwrap();
     assert_eq!(answer, "pong");

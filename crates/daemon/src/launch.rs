@@ -1,8 +1,8 @@
 //! One Session's launch, built once so the harness wiring and the toolbox cannot disagree.
 
-use std::path::{Path, PathBuf};
-
 use harness::HarnessWiring;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use store::{DataRoot, Project, SessionMeta};
 use tools::ToolConfig;
 
@@ -35,6 +35,7 @@ pub struct SessionLaunch {
     model: String,
     thought_level: Option<String>,
     resume_token: Option<String>,
+    env: BTreeMap<String, String>,
 }
 
 impl SessionLaunch {
@@ -58,6 +59,7 @@ impl SessionLaunch {
             model: params.meta.model.clone(),
             thought_level: params.meta.thought_level.clone(),
             resume_token: params.meta.resume_token.clone(),
+            env: params.project.env.clone(),
         }
     }
 
@@ -71,6 +73,12 @@ impl SessionLaunch {
             ("EMBERLOOP_CTX_SPILL".into(), flag(self.ctx_spill).into()),
         ];
         self.push_subagent_env(&mut env);
+        if !self.env.is_empty() {
+            env.push((
+                "EMBERLOOP_PROJECT_ENV".into(),
+                serde_json::to_string(&self.env).unwrap_or_default(),
+            ));
+        }
         HarnessWiring {
             proxy_url: self.proxy_url.clone(),
             mcp_url: None,
@@ -97,6 +105,7 @@ impl SessionLaunch {
             subagent_role: self.role.clone(),
             image_input: self.image_input,
             ctx_spill_enabled: self.ctx_spill,
+            project_env: self.env.clone(),
             ..ToolConfig::new(self.project_root.clone(), self.spill.clone())
         }
     }
@@ -163,6 +172,7 @@ mod tests {
                     enabled: false,
                 },
             ],
+            env: Default::default(),
         };
         let meta = SessionMeta {
             id: "ses_1".into(),
@@ -191,6 +201,49 @@ mod tests {
                 "--project-tools",
                 "photocraft",
             ]
+        );
+    }
+
+    #[test]
+    fn the_wiring_carries_the_project_env_to_the_mcp_tool() {
+        let data_root = DataRoot::new(PathBuf::from("/data"));
+        let project = Project {
+            id: "p".into(),
+            name: "P".into(),
+            root: PathBuf::from("/work/p"),
+            tools: Vec::new(),
+            env: BTreeMap::from([("TOKEN".to_string(), "abc".to_string())]),
+        };
+        let meta = SessionMeta {
+            id: "ses_1".into(),
+            ..SessionMeta::default()
+        };
+        let launch = SessionLaunch::build(LaunchParams {
+            data_root: &data_root,
+            project: &project,
+            meta: &meta,
+            image_input: false,
+            ctx_spill_enabled: false,
+            config_root: None,
+            global_skills: None,
+            base_url: "http://127.0.0.1:3000",
+            proxy_token: "tok",
+        });
+
+        let wiring = launch.wiring();
+        let carried = wiring
+            .env
+            .iter()
+            .find(|(name, _)| name == "EMBERLOOP_PROJECT_ENV")
+            .map(|(_, value)| value.as_str());
+        assert_eq!(carried, Some(r#"{"TOKEN":"abc"}"#));
+        assert_eq!(
+            launch
+                .tool_config()
+                .project_env
+                .get("TOKEN")
+                .map(String::as_str),
+            Some("abc")
         );
     }
 }

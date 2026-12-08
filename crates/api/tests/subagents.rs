@@ -94,6 +94,7 @@ async fn setup(path: &std::path::Path) -> (AppState, Arc<Driver>) {
             name: "Project".into(),
             root: path.into(),
             tools: Vec::new(),
+            env: Default::default(),
         })
         .await
         .unwrap();

@@ -595,6 +595,82 @@
         }
       }
     },
+    "/api/projects/{id}/env": {
+      "get": {
+        "tags": [],
+        "operationId": "get_project_env",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The names of the Project's environment variables, never their values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found"
+          }
+        }
+      },
+      "put": {
+        "tags": [],
+        "operationId": "update_project_env",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Environment saved; only the names come back",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A variable name is not valid"
+          },
+          "404": {
+            "description": "Project not found"
+          },
+          "500": {
+            "description": "projects.json unwritable"
+          }
+        }
+      }
+    },
     "/api/projects/{id}/rules": {
       "get": {
         "tags": [],
@@ -2660,6 +2736,43 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "EnvDto": {
+        "type": "object",
+        "required": [
+          "names"
+        ],
+        "properties": {
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "EnvRequest": {
+        "type": "object",
+        "required": [
+          "set"
+        ],
+        "properties": {
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "set": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },

@@ -34,7 +34,7 @@ pub mod tag;
 pub mod todo;
 pub mod websearch;
 pub mod write;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -86,6 +86,7 @@ pub struct ToolConfig {
     /// Sourced by every shell, so a new `PATH` entry applies to the next command without a
     /// rebuild or a daemon restart. Tool keys do not live here.
     pub env_file: Option<PathBuf>,
+    pub project_env: BTreeMap<String, String>,
     /// The JSON file Settings writes tool keys into; the tools read it on every call.
     pub tool_keys_file: Option<PathBuf>,
     /// `<config root>/mcp.json`: the MCP servers `execute` can reach.
@@ -124,6 +125,7 @@ impl ToolConfig {
             max_read_bytes: 2 * 1024 * 1024,
             max_output_bytes: 1024 * 1024,
             env_file: default_env_file(),
+            project_env: BTreeMap::new(),
             tool_keys_file: None,
             mcp_file: None,
             project_tools: None,
@@ -216,6 +218,7 @@ impl Toolbox {
             config.mcp_file.as_deref(),
             config.project_tools.as_deref(),
         );
+        let mcp = mcp.with_project_env(config.project_env.clone());
         let mcp = match &config.mcp_host_url {
             Some(url) => mcp.with_host(mcp_host::HostLink::new(url.clone())),
             None => mcp,
@@ -408,6 +411,18 @@ impl Toolbox {
             prelude.push_str(&format!(
                 "export EMBERLOOP_ENV_FILE='{path}'\n[ -f '{path}' ] && . '{path}'\n"
             ));
+        }
+        for (name, value) in &self.config.project_env {
+            let valid = name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            if !valid {
+                continue;
+            }
+            let value = value.replace('\'', "'\\''");
+            prelude.push_str(&format!("export {name}='{value}'\n"));
         }
         prelude.push_str(&browser::env_prelude());
         prelude

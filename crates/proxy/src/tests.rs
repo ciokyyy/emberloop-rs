@@ -351,6 +351,7 @@ async fn fixture_config(
             name: "demo".into(),
             root: dir.path().to_path_buf(),
             tools: Vec::new(),
+            env: Default::default(),
         })
         .await
         .unwrap();

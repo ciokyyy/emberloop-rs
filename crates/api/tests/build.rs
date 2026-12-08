@@ -22,6 +22,7 @@ async fn setup(path: &Path) -> AppState {
             name: "Project".into(),
             root: path.into(),
             tools: Vec::new(),
+            env: Default::default(),
         })
         .await
         .unwrap();

@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -665,4 +666,43 @@ async fn a_broken_config_costs_the_mcp_tools_and_nothing_else() {
             .is_ok(),
         "builtin tools still work"
     );
+}
+
+#[tokio::test]
+async fn project_env_reaches_a_project_scope_server() {
+    let fixture = setup();
+    let entry = json!({"command": env!("CARGO_BIN_EXE_fake-mcp")});
+    let registry = McpRegistry::one(&fixture.root, "fake", entry)
+        .expect("registry")
+        .with_project_env(BTreeMap::from([(
+            "FAKE_MCP_TOOLS".to_string(),
+            fake_tools(&[("from_project", "From the Project env.")]),
+        )]));
+
+    let tools = registry
+        .test("fake", tools::mcpclient::CONNECT_TIMEOUT)
+        .await
+        .expect("tools");
+    assert_eq!(tools, ["from_project"]);
+}
+
+#[tokio::test]
+async fn a_server_entry_env_wins_over_the_project_env() {
+    let fixture = setup();
+    let entry = json!({
+        "command": env!("CARGO_BIN_EXE_fake-mcp"),
+        "env": {"FAKE_MCP_TOOLS": fake_tools(&[("from_entry", "From mcp.json.")])}
+    });
+    let registry = McpRegistry::one(&fixture.root, "fake", entry)
+        .expect("registry")
+        .with_project_env(BTreeMap::from([(
+            "FAKE_MCP_TOOLS".to_string(),
+            fake_tools(&[("from_project", "From the Project env.")]),
+        )]));
+
+    let tools = registry
+        .test("fake", tools::mcpclient::CONNECT_TIMEOUT)
+        .await
+        .expect("tools");
+    assert_eq!(tools, ["from_entry"]);
 }

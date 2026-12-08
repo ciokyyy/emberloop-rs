@@ -920,6 +920,13 @@ pub fn mcp_tool_config(
             .and_then(|value| value.parse().ok()),
         ctx_spill_enabled: std::env::var("EMBERLOOP_CTX_SPILL").as_deref() == Ok("1"),
         capture_mcp_output: std::env::var("EMBERLOOP_CAPTURE_MCP_OUTPUT").as_deref() == Ok("1"),
+        project_env: match std::env::var("EMBERLOOP_PROJECT_ENV") {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
+                tracing::warn!(%error, "ignoring a malformed EMBERLOOP_PROJECT_ENV");
+                Default::default()
+            }),
+            Err(_) => Default::default(),
+        },
         ..ToolConfig::new(root, spill)
     }
 }

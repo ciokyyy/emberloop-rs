@@ -59,6 +59,7 @@ async fn mcp_servers_list() {
             name: "Repo".into(),
             root: dir.path().to_path_buf(),
             tools: vec![tool("shell", true), tool("box", false)],
+            env: Default::default(),
         })
         .await
         .unwrap();
@@ -116,6 +117,7 @@ async fn add_project(state: &AppState, id: &str, root: &Path) {
             name: "Repo".into(),
             root: root.to_path_buf(),
             tools: Vec::new(),
+            env: Default::default(),
         })
         .await
         .unwrap();

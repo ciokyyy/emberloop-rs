@@ -234,6 +234,7 @@ async fn new_sessions_use_the_default_model_and_reject_unknown_defaults() {
             name: "project".into(),
             root: dir.path().to_path_buf(),
             tools: Vec::new(),
+            env: Default::default(),
         })
         .await
         .unwrap();
@@ -366,6 +367,7 @@ async fn project_state(
             name: "project".into(),
             root: root.clone(),
             tools: Vec::new(),
+            env: Default::default(),
         })
         .await
         .unwrap();
