@@ -49,7 +49,7 @@ A Session the User starts to review many recent Sessions and change skills from 
 _Avoid_: background review, skill review
 
 **Session archive**:
-The compressed copy of a Session's cold parts. A part is **hot** while it sits as a file in the Session dir and **cold** once it is inside an archive. `events.zstd` holds `events/`; `session.zstd` holds `spill/`, `splices.jsonl`, `ctx.jsonl`, `nudge.json`, `steer_queue.json`, `agent-work/` and `digest/`. `seen/` and `exec/` are deleted at archive time and never packed. Restoring unpacks both.
+The cold copy of a Session's files, one SQLite file `archive.db` shared by every Session. A file is **hot** while it sits in the Session dir and **cold** once it is stored in `archive.db` (`events/`, `splices.jsonl`, `spill/`). `seen/` and `exec/` are deleted at archive time and never stored. Restoring writes the cold files back. Event rows (everything but assistant and thinking chunks) are searchable, live and after archiving.
 _Avoid_: backup, snapshot
 
 **MCP host**:

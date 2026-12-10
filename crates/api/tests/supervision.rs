@@ -1965,7 +1965,7 @@ async fn recovery_skips_archived_sessions_and_already_delivered_reports() {
         state.data_root.clone(),
         state.sessions.clone(),
         store::archive::ArchivalConfig {
-            archive_after_days: 0,
+            archive_after_hours: 0,
             ..Default::default()
         },
     )

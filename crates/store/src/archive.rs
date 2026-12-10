@@ -1,26 +1,26 @@
+use crate::archive_db::{ArchiveDb, ArchiveDbError};
 use crate::event_log::EventLogError;
 use crate::sessions::SessionStoreError;
 use crate::{DataRoot, EventLog, SessionMeta, SessionState, SessionsStore};
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAGIC: &[u8] = b"ELOG1";
-const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 const HOUR_MS: u64 = 60 * 60 * 1000;
 
 #[derive(Debug, Clone)]
 pub struct ArchivalConfig {
     pub archive_sweep_hours: u64,
-    pub archive_after_days: u64,
+    pub archive_after_hours: u64,
     pub restore_keep_hours: u64,
 }
 
 impl Default for ArchivalConfig {
     fn default() -> Self {
         Self {
-            archive_sweep_hours: 24,
-            archive_after_days: 3,
+            archive_sweep_hours: 1,
+            archive_after_hours: 12,
             restore_keep_hours: 24,
         }
     }
@@ -44,6 +44,8 @@ pub enum ArchivalError {
     Session(#[from] SessionStoreError),
     #[error("Event log: {0}")]
     EventLog(#[from] EventLogError),
+    #[error("Archive database: {0}")]
+    Db(#[from] ArchiveDbError),
     #[error("archive not found for Session {0}")]
     NotFound(String),
     #[error("corrupt archive: {0}")]
@@ -66,8 +68,6 @@ impl ArchivalSweeper {
         }
     }
 
-    /// Runs the sweep now and then every `archive_sweep_hours`, reporting each
-    /// outcome to `on_sweep`. The task ends when the returned handle is aborted.
     pub fn spawn_scheduler<F>(self, on_sweep: F) -> tokio::task::JoinHandle<()>
     where
         F: Fn(Result<SweepReport, ArchivalError>) + Send + Sync + 'static,
@@ -87,62 +87,61 @@ impl ArchivalSweeper {
     }
 
     pub async fn sweep_at(&self, now: u64) -> Result<SweepReport, ArchivalError> {
+        let db = self.open_db().await?;
         let mut report = SweepReport::default();
         let mut metas = self.sessions.list(None).await;
         metas.sort_by(|left, right| left.id.cmp(&right.id));
         for meta in metas {
-            self.sweep_one(meta, now, &mut report).await?;
+            self.import_legacy(&db, &meta.id).await?;
+            match meta.state {
+                SessionState::Active => self.sweep_active(&db, meta, now, &mut report).await?,
+                SessionState::Restored => self.sweep_restored(&db, meta, now, &mut report).await?,
+                SessionState::Archived => self.sweep_archived(&db, &meta, &mut report).await?,
+            }
         }
         Ok(report)
     }
 
-    async fn sweep_one(
-        &self,
-        meta: SessionMeta,
-        now: u64,
-        report: &mut SweepReport,
-    ) -> Result<(), ArchivalError> {
-        match meta.state {
-            SessionState::Active => self.sweep_active(meta, now, report).await,
-            SessionState::Restored => self.sweep_restored(meta, now, report).await,
-            SessionState::Archived => self.sweep_archived(&meta, report).await,
-        }
+    async fn open_db(&self) -> Result<Arc<ArchiveDb>, ArchivalError> {
+        let path = self.data_root.archive_db_file();
+        blocking(move || Ok(Arc::new(ArchiveDb::open(&path)?))).await
     }
 
     async fn sweep_active(
         &self,
+        db: &Arc<ArchiveDb>,
         mut meta: SessionMeta,
         now: u64,
         report: &mut SweepReport,
     ) -> Result<(), ArchivalError> {
-        let events_dir = self.data_root.session_events_dir(&meta.id);
-        let archive = self.data_root.session_archive_file(&meta.id);
-        if archive.exists() && !events_dir.exists() {
-            remove_dir_if_exists(&self.data_root.session_exec_dir(&meta.id)).await?;
+        let id = meta.id.clone();
+        if has_files(db, &id).await? && !self.data_root.session_events_dir(&id).exists() {
+            self.remove_cold(db, &id).await?;
             meta.state = SessionState::Archived;
             meta.archived_at = Some(now);
             self.sessions.save(&meta).await?;
-            report.archived.push(meta.id.clone());
+            report.archived.push(id);
             return Ok(());
         }
         let idle_since = meta.last_used_at.unwrap_or(meta.updated_at);
-        let idle_limit = self.config.archive_after_days.saturating_mul(DAY_MS);
+        let idle_limit = self.config.archive_after_hours.saturating_mul(HOUR_MS);
         if now.saturating_sub(idle_since) < idle_limit {
             return Ok(());
         }
-        if self.archive(&meta.id).await? {
+        if self.archive(db, &id).await? {
             meta.state = SessionState::Archived;
             meta.archived_at = Some(now);
             meta.restored_at = None;
             meta.restored_seq = None;
             self.sessions.save(&meta).await?;
-            report.archived.push(meta.id.clone());
+            report.archived.push(id);
         }
         Ok(())
     }
 
     async fn sweep_restored(
         &self,
+        db: &Arc<ArchiveDb>,
         mut meta: SessionMeta,
         now: u64,
         report: &mut SweepReport,
@@ -154,7 +153,8 @@ impl ArchivalSweeper {
         }
         let log = EventLog::open(self.data_root.session_events_dir(&meta.id)).await?;
         if log.last_seq().await > meta.restored_seq.unwrap_or(0) {
-            remove_file_if_exists(&self.data_root.session_archive_file(&meta.id)).await?;
+            let (db, id) = (db.clone(), meta.id.clone());
+            blocking(move || Ok(db.forget_files(&id)?)).await?;
             meta.state = SessionState::Active;
             meta.archived_at = None;
             meta.restored_at = None;
@@ -164,7 +164,7 @@ impl ArchivalSweeper {
             self.sessions.save(&meta).await?;
             report.resumed.push(meta.id.clone());
         } else {
-            self.remove_hot_dirs(&meta.id).await?;
+            self.remove_cold(db, &meta.id).await?;
             meta.state = SessionState::Archived;
             self.sessions.save(&meta).await?;
             report.removed_hot.push(meta.id.clone());
@@ -174,48 +174,51 @@ impl ArchivalSweeper {
 
     async fn sweep_archived(
         &self,
+        db: &Arc<ArchiveDb>,
         meta: &SessionMeta,
         report: &mut SweepReport,
     ) -> Result<(), ArchivalError> {
-        let events_dir = self.data_root.session_events_dir(&meta.id);
-        let exec_dir = self.data_root.session_exec_dir(&meta.id);
-        if self.data_root.session_archive_file(&meta.id).exists()
-            && (events_dir.exists() || exec_dir.exists())
-        {
-            self.remove_hot_dirs(&meta.id).await?;
+        let (db, id) = (db.clone(), meta.id.clone());
+        let dir = self.data_root.session_dir(&id);
+        if blocking(move || sweep_cold(&db, &dir, &id)).await? {
             report.removed_hot.push(meta.id.clone());
         }
         Ok(())
     }
 
-    async fn remove_hot_dirs(&self, id: &str) -> Result<(), ArchivalError> {
-        remove_dir_if_exists(&self.data_root.session_events_dir(id)).await?;
-        remove_dir_if_exists(&self.data_root.session_exec_dir(id)).await?;
-        Ok(())
+    async fn remove_cold(&self, db: &Arc<ArchiveDb>, id: &str) -> Result<(), ArchivalError> {
+        let (db, id) = (db.clone(), id.to_string());
+        let dir = self.data_root.session_dir(&id);
+        blocking(move || {
+            let names = db.file_names(&id)?;
+            Ok(remove_hot(&dir, names.iter().map(String::as_str))?)
+        })
+        .await
     }
 
-    async fn archive(&self, id: &str) -> Result<bool, ArchivalError> {
-        let events_dir = self.data_root.session_events_dir(id);
-        let files = read_event_files(&events_dir).await?;
-        if files.is_empty() {
-            return Ok(false);
-        }
-        let payload = pack(&files)?;
-        let compressed = compress(&payload)?;
-        if decompress(&compressed)? != payload {
-            return Err(ArchivalError::Corrupt("archive verification failed".into()));
-        }
+    /// Copies the Session's files into the database, reads each back, indexes its events and only
+    /// then deletes the hot copy, so an interrupted run leaves the originals intact.
+    async fn archive(&self, db: &Arc<ArchiveDb>, id: &str) -> Result<bool, ArchivalError> {
+        let (db, id) = (db.clone(), id.to_string());
+        let dir = self.data_root.session_dir(&id);
+        blocking(move || archive_files(&db, &dir, &id)).await
+    }
 
-        let archive = self.data_root.session_archive_file(id);
-        if let Some(parent) = archive.parent() {
-            tokio::fs::create_dir_all(parent).await?;
+    /// Moves a pre-database `events.zstd` into the database once, then deletes it.
+    async fn import_legacy(&self, db: &Arc<ArchiveDb>, id: &str) -> Result<(), ArchivalError> {
+        let legacy = self.data_root.session_archive_file(id);
+        if !legacy.exists() {
+            return Ok(());
         }
-        let tmp = PathBuf::from(format!("{}.tmp.{}", archive.display(), std::process::id()));
-        tokio::fs::write(&tmp, &compressed).await?;
-        tokio::fs::rename(&tmp, &archive).await?;
-        tokio::fs::remove_dir_all(&events_dir).await?;
-        remove_dir_if_exists(&self.data_root.session_exec_dir(id)).await?;
-        Ok(true)
+        let (db, id) = (db.clone(), id.to_string());
+        blocking(move || {
+            for (name, bytes) in read_archived_events(&legacy)? {
+                db.put_file(&id, &format!("events/{name}"), &bytes)?;
+                db.record_lines(&String::from_utf8_lossy(&bytes))?;
+            }
+            Ok(std::fs::remove_file(&legacy)?)
+        })
+        .await
     }
 
     pub async fn restore_session(&self, id: &str) -> Result<(), ArchivalError> {
@@ -223,29 +226,15 @@ impl ArchivalSweeper {
     }
 
     pub async fn restore_at(&self, id: &str, now: u64) -> Result<(), ArchivalError> {
-        let archive = self.data_root.session_archive_file(id);
-        if !archive.exists() {
-            return Err(ArchivalError::NotFound(id.to_string()));
-        }
-        let compressed = tokio::fs::read(&archive).await?;
-        let payload = decompress(&compressed)?;
-        let files = unpack(&payload)?;
-        let events_dir = self.data_root.session_events_dir(id);
-        remove_dir_if_exists(&events_dir).await?;
-        tokio::fs::create_dir_all(&events_dir).await?;
-        for (name, bytes) in files {
-            let path = events_dir.join(name);
-            let tmp = PathBuf::from(format!("{}.tmp.{}", path.display(), std::process::id()));
-            tokio::fs::write(&tmp, bytes).await?;
-            tokio::fs::rename(&tmp, path).await?;
-        }
-
+        let db = self.open_db().await?;
+        let (owned, dir) = (id.to_string(), self.data_root.session_dir(id));
+        blocking(move || restore_files(&db, &dir, &owned)).await?;
         let mut meta = self
             .sessions
             .get(id)
             .await
             .ok_or_else(|| SessionStoreError::NotFound(id.to_string()))?;
-        let log = EventLog::open(&events_dir).await?;
+        let log = EventLog::open(self.data_root.session_events_dir(id)).await?;
         meta.state = SessionState::Restored;
         meta.restored_at = Some(now);
         meta.restored_seq = Some(log.last_seq().await);
@@ -255,41 +244,159 @@ impl ArchivalSweeper {
     }
 }
 
-/// Reads the `(filename, bytes)` entries inside an archived `events.zstd` without restoring to disk.
+async fn has_files(db: &Arc<ArchiveDb>, id: &str) -> Result<bool, ArchivalError> {
+    let (db, id) = (db.clone(), id.to_string());
+    blocking(move || Ok(db.has_files(&id)?)).await
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, ArchivalError> + Send + 'static,
+) -> Result<T, ArchivalError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| ArchivalError::Io(std::io::Error::other(error)))?
+}
+
 pub fn read_archived_events(archive_path: &Path) -> Result<Vec<(String, Vec<u8>)>, ArchivalError> {
     let compressed = std::fs::read(archive_path)?;
     let payload = decompress(&compressed)?;
     unpack(&payload)
 }
 
-async fn read_event_files(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, ArchivalError> {
+fn hot_files(dir: &Path) -> Vec<(String, PathBuf)> {
     let mut files = Vec::new();
-    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
-        return Ok(files);
-    };
-    while let Some(entry) = entries.next_entry().await? {
+    for entry in std::fs::read_dir(dir.join("events"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let name = entry.file_name().to_string_lossy().to_string();
         if name.ends_with(".jsonl") || name == "index.json" {
-            files.push((name, tokio::fs::read(entry.path()).await?));
+            files.push((format!("events/{name}"), entry.path()));
         }
     }
-    files.sort_by(|left, right| left.0.cmp(&right.0));
-    Ok(files)
+    let splices = dir.join("splices.jsonl");
+    if splices.is_file() {
+        files.push(("splices.jsonl".to_string(), splices));
+    }
+    walk_files(&dir.join("spill"), "spill", &mut files);
+    files.sort();
+    files
 }
 
-fn pack(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, ArchivalError> {
-    let mut out = Vec::new();
-    out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&(files.len() as u32).to_le_bytes());
-    for (name, bytes) in files {
-        let name_len = u32::try_from(name.len())
-            .map_err(|_| ArchivalError::Corrupt("file name is too long".into()))?;
-        out.extend_from_slice(&name_len.to_le_bytes());
-        out.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
-        out.extend_from_slice(bytes);
+fn walk_files(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = format!("{prefix}/{}", entry.file_name().to_string_lossy());
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() => walk_files(&entry.path(), &name, out),
+            Ok(kind) if kind.is_file() => out.push((name, entry.path())),
+            _ => {}
+        }
     }
-    Ok(out)
+}
+
+fn archive_files(db: &ArchiveDb, dir: &Path, id: &str) -> Result<bool, ArchivalError> {
+    let files = hot_files(dir);
+    if !files.iter().any(|(name, _)| name.starts_with("events/")) {
+        return Ok(false);
+    }
+    copy_files(db, id, &files)?;
+    remove_hot(dir, files.iter().map(|(name, _)| name.as_str()))?;
+    Ok(true)
+}
+
+fn sweep_cold(db: &ArchiveDb, dir: &Path, id: &str) -> Result<bool, ArchivalError> {
+    if !db.has_files(id)? {
+        return Ok(false);
+    }
+    let files: Vec<_> = hot_files(dir)
+        .into_iter()
+        .filter(|(name, _)| !name.starts_with("events/"))
+        .collect();
+    let stray = ["events", "exec", "seen"]
+        .iter()
+        .any(|name| dir.join(name).exists());
+    if files.is_empty() && !stray {
+        return Ok(false);
+    }
+    copy_files(db, id, &files)?;
+    remove_hot(dir, files.iter().map(|(name, _)| name.as_str()))?;
+    Ok(true)
+}
+
+fn copy_files(db: &ArchiveDb, id: &str, files: &[(String, PathBuf)]) -> Result<(), ArchivalError> {
+    for (name, path) in files {
+        let bytes = std::fs::read(path)?;
+        db.put_file(id, name, &bytes)?;
+        if db.get_file(id, name)?.as_deref() != Some(&bytes[..]) {
+            return Err(ArchivalError::Corrupt("archive verification failed".into()));
+        }
+        if name.starts_with("events/") && name.ends_with(".jsonl") {
+            db.record_lines(&String::from_utf8_lossy(&bytes))?;
+        }
+    }
+    Ok(())
+}
+
+fn restore_files(db: &ArchiveDb, dir: &Path, id: &str) -> Result<(), ArchivalError> {
+    let names = db.file_names(id)?;
+    if names.is_empty() {
+        return Err(ArchivalError::NotFound(id.to_string()));
+    }
+    match std::fs::remove_dir_all(dir.join("events")) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+        _ => {}
+    }
+    for name in names {
+        if !safe_rel(&name) {
+            return Err(ArchivalError::Corrupt("unsafe archive file name".into()));
+        }
+        let bytes = db
+            .get_file(id, &name)?
+            .ok_or_else(|| ArchivalError::Corrupt(format!("{name} has no content")))?;
+        let path = dir.join(&name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let tmp = PathBuf::from(format!("{}.tmp.{}", path.display(), std::process::id()));
+        std::fs::write(&tmp, bytes)?;
+        std::fs::rename(&tmp, path)?;
+    }
+    Ok(())
+}
+
+fn remove_hot<'a>(dir: &Path, names: impl Iterator<Item = &'a str>) -> std::io::Result<()> {
+    for name in names.filter(|name| safe_rel(name)) {
+        ignore_missing(std::fs::remove_file(dir.join(name)))?;
+    }
+    for name in ["events", "exec", "seen"] {
+        ignore_missing(std::fs::remove_dir_all(dir.join(name)))?;
+    }
+    prune_empty(&dir.join("spill"));
+    Ok(())
+}
+
+fn ignore_missing(result: std::io::Result<()>) -> std::io::Result<()> {
+    match result {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+fn prune_empty(dir: &Path) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            prune_empty(&entry.path());
+            let _ = std::fs::remove_dir(entry.path());
+        }
+    }
+}
+
+fn safe_rel(name: &str) -> bool {
+    (name == "splices.jsonl" || name.starts_with("events/") || name.starts_with("spill/"))
+        && Path::new(name)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
 }
 
 fn unpack(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, ArchivalError> {
@@ -349,31 +456,8 @@ fn take_u64(bytes: &[u8], offset: &mut usize) -> Result<u64, ArchivalError> {
     Ok(u64::from_le_bytes(array))
 }
 
-fn compress(payload: &[u8]) -> Result<Vec<u8>, ArchivalError> {
-    let mut encoder = zstd::stream::Encoder::new(Vec::new(), 19)?;
-    encoder.long_distance_matching(true)?;
-    encoder.write_all(payload)?;
-    Ok(encoder.finish()?)
-}
-
 fn decompress(compressed: &[u8]) -> Result<Vec<u8>, ArchivalError> {
     Ok(zstd::stream::decode_all(compressed)?)
-}
-
-async fn remove_file_if_exists(path: &Path) -> Result<(), ArchivalError> {
-    match tokio::fs::remove_file(path).await {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-async fn remove_dir_if_exists(path: &Path) -> Result<(), ArchivalError> {
-    match tokio::fs::remove_dir_all(path).await {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
-    }
 }
 
 fn now_ms() -> u64 {

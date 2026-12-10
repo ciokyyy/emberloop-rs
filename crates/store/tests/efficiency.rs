@@ -133,7 +133,7 @@ async fn session_listing_reads_metadata_only_even_with_a_broken_event_log() {
 #[test]
 fn archival_defaults_match_the_spec() {
     let config = ArchivalConfig::default();
-    assert_eq!(config.archive_sweep_hours, 24);
-    assert_eq!(config.archive_after_days, 3);
+    assert_eq!(config.archive_sweep_hours, 1);
+    assert_eq!(config.archive_after_hours, 12);
     assert_eq!(config.restore_keep_hours, 24);
 }

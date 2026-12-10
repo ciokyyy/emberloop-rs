@@ -344,7 +344,7 @@ async fn opening_an_archived_session_restores_its_events_and_wipes_stray_hot_fil
         state.data_root.clone(),
         state.sessions.clone(),
         store::archive::ArchivalConfig {
-            archive_after_days: 0,
+            archive_after_hours: 0,
             ..Default::default()
         },
     )
@@ -450,7 +450,7 @@ async fn status_events_handler_skips_archived_sessions_without_restoring_them() 
         state.data_root.clone(),
         state.sessions.clone(),
         store::archive::ArchivalConfig {
-            archive_after_days: 0,
+            archive_after_hours: 0,
             ..Default::default()
         },
     )

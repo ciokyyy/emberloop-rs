@@ -232,7 +232,7 @@ async fn token_status_aggregates_active_archived_latency_and_tool_sinks() {
         state.data_root.clone(),
         state.sessions.clone(),
         ArchivalConfig {
-            archive_after_days: 1,
+            archive_after_hours: 24,
             restore_keep_hours: 1,
             archive_sweep_hours: 24,
         },

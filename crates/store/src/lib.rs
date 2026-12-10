@@ -1,5 +1,6 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 pub mod archive;
+pub mod archive_db;
 mod blocks;
 pub mod coalesce;
 pub mod data_root;

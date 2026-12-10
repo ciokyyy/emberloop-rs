@@ -1,3 +1,4 @@
+use crate::archive_db::ArchiveDb;
 use crate::blocks::BlockWindow;
 use emberloop_core::events::{EventKind, SessionEvent};
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,7 @@ pub struct EventLog {
     segment_bytes: u64,
     state: Arc<Mutex<LogState>>,
     ring: Arc<Mutex<VecDeque<SessionEvent>>>,
+    index: Option<Arc<ArchiveDb>>,
 }
 
 impl EventLog {
@@ -88,7 +90,29 @@ impl EventLog {
                 turns: sidecar.turns,
             })),
             ring: Arc::new(Mutex::new(VecDeque::with_capacity(RING_CAPACITY))),
+            index: None,
         })
+    }
+
+    /// Mirrors every later append into the archive database, so search and retros see live Sessions.
+    pub fn with_index(mut self, index: Arc<ArchiveDb>) -> Self {
+        self.index = Some(index);
+        self
+    }
+
+    async fn capture(&self, event: &SessionEvent) {
+        let Some(index) = self.index.clone() else {
+            return;
+        };
+        if matches!(
+            event.kind,
+            EventKind::AssistantChunk | EventKind::ThinkingChunk
+        ) {
+            return;
+        }
+        let event = event.clone();
+        // shortcut: a failed index write is dropped; the archive sweep re-indexes the whole log.
+        let _ = tokio::task::spawn_blocking(move || index.record_event(&event)).await;
     }
 
     pub async fn append(&self, mut event: SessionEvent) -> Result<SessionEvent, EventLogError> {
@@ -162,6 +186,7 @@ impl EventLog {
         }
         ring.push_back(event.clone());
         drop(ring);
+        self.capture(&event).await;
         Ok(event)
     }
 
@@ -421,8 +446,6 @@ async fn last_segment_state(dir: &Path, segments: &[Segment]) -> Result<(u64, u6
     Ok((max_seq, bytes))
 }
 
-/// Every event line of one Session: the live `events/*.jsonl` files in name order, or the archived
-/// `events.zstd` when the live files hold nothing.
 pub fn session_event_lines(root: &crate::DataRoot, session_id: &str) -> Vec<String> {
     let events_dir = root.session_events_dir(session_id);
     if events_dir.is_dir() {
@@ -439,6 +462,26 @@ pub fn session_event_lines(root: &crate::DataRoot, session_id: &str) -> Vec<Stri
         for path in files {
             if let Ok(text) = std::fs::read_to_string(path) {
                 lines.extend(text.lines().map(str::to_string));
+            }
+        }
+        if !lines.is_empty() {
+            return lines;
+        }
+    }
+    let db_file = root.archive_db_file();
+    if let Some(db) = db_file
+        .exists()
+        .then(|| ArchiveDb::open(&db_file).ok())
+        .flatten()
+    {
+        let names = db.file_names(session_id).unwrap_or_default();
+        let mut lines = Vec::new();
+        for name in names
+            .iter()
+            .filter(|name| name.starts_with("events/") && name.ends_with(".jsonl"))
+        {
+            if let Ok(Some(bytes)) = db.get_file(session_id, name) {
+                lines.extend(String::from_utf8_lossy(&bytes).lines().map(str::to_string));
             }
         }
         if !lines.is_empty() {

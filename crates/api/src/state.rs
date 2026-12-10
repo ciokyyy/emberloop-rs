@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use store::archive_db::ArchiveDb;
 use store::{DataRoot, EventLog, ProjectsStore, SessionsStore};
 use tokio::sync::RwLock;
 use tools::mcp_host::McpHost;
@@ -249,6 +250,7 @@ pub struct AppState {
     pub supervisor: crate::supervision::Supervisor,
     pub push: Arc<crate::push::Push>,
     pub mcp_host: Arc<McpHost>,
+    pub archive_db: Option<Arc<ArchiveDb>>,
 }
 
 impl AppState {
@@ -281,6 +283,10 @@ impl AppState {
             data_root.root().to_path_buf(),
             data_root.root().to_path_buf(),
         ));
+        let archive_db = ArchiveDb::open(&data_root.archive_db_file())
+            .map_err(|error| tracing::warn!(%error, "archive database unavailable"))
+            .ok()
+            .map(Arc::new);
         Self {
             data_root,
             projects,
@@ -302,6 +308,7 @@ impl AppState {
             supervisor: crate::supervision::Supervisor::new(),
             push,
             mcp_host,
+            archive_db,
         }
     }
 
@@ -370,7 +377,10 @@ impl AppState {
             .get(session_id)
             .await
             .is_some_and(|meta| meta.state == store::SessionState::Archived)
-            && self.data_root.session_archive_file(session_id).exists()
+            && self
+                .archive_db
+                .as_ref()
+                .is_some_and(|db| db.has_files(session_id).unwrap_or(false))
     }
 
     async fn restore_archived(&self, session_id: &str) -> Result<(), std::io::Error> {
@@ -405,6 +415,10 @@ impl AppState {
                 std::io::Error::new(std::io::ErrorKind::InvalidData, s)
             }
         })?;
+        let log = match &self.archive_db {
+            Some(db) => log.with_index(db.clone()),
+            None => log,
+        };
         map.insert(session_id.to_string(), log.clone());
         Ok(log)
     }

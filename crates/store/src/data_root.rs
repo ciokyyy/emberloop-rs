@@ -39,6 +39,10 @@ impl DataRoot {
         self.session_dir(session_id).join("events.zstd")
     }
 
+    pub fn archive_db_file(&self) -> PathBuf {
+        self.root.join("archive.db")
+    }
+
     pub fn model_catalogue_file(&self) -> PathBuf {
         self.root.join("models").join("catalogue.json")
     }
