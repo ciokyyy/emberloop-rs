@@ -10,6 +10,7 @@
   let { project, onupdate }: { project: Project; onupdate: (project: Project) => void } = $props();
 
   let servers = $state<McpServer[]>([]);
+  let craftNames = $state<string[]>([]);
   let loading = $state(true);
   let busy = $state('');
   let error = $state('');
@@ -20,13 +21,24 @@
 
   async function reload() {
     try {
-      servers = await api.listMcpServers(project.id);
+      const [list, craft] = await Promise.all([
+        api.listMcpServers(project.id),
+        api.listCraft().catch(() => [])
+      ]);
+      servers = list;
+      craftNames = craft.map((app) => app.name);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
     } finally {
       loading = false;
     }
   }
+
+  const shown = $derived(servers.filter((server) => !craftNames.includes(server.name)));
+  const detail = (server: McpServer) =>
+    [server.kind, server.command ? [server.command, ...server.args].join(' ') : server.url]
+      .filter(Boolean)
+      .join(' · ');
 
   async function saved() {
     await reload();
@@ -99,9 +111,9 @@
     </div>
     {#if loading}
       <p class="text-[12px] text-fg-3">Loading…</p>
-    {:else if servers.length}
+    {:else if shown.length}
       <ul class="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface-1">
-        {#each servers as server (`${server.name}:${revision}`)}
+        {#each shown as server (`${server.name}:${revision}`)}
           <li class="flex w-full min-w-0 items-center gap-2 px-3 py-2">
             <span
               class="grid size-7 shrink-0 place-items-center rounded-lg border border-border bg-surface-2 text-fg-2"
@@ -110,8 +122,8 @@
             </span>
             <span class="min-w-0 flex-1">
               <span class="block truncate text-[13px] text-fg-1">{server.name}</span>
-              <span class="block truncate font-mono text-[10px] text-fg-3">
-                {[server.kind, server.summary].filter(Boolean).join(' · ')}
+              <span class="block truncate font-mono text-[10px] text-fg-3" title={server.summary}>
+                {detail(server)}
               </span>
             </span>
             <span
@@ -121,6 +133,9 @@
             </span>
             <Switch
               label={`${server.name} enabled`}
+              title={server.gated
+                ? undefined
+                : 'On for every Project. Edit it and choose "This project only" to switch it per Project.'}
               checked={server.enabled}
               disabled={busy !== '' || !server.gated}
               onchange={() => toggle(server)}
@@ -133,14 +148,16 @@
             >
               <Pencil class="size-3.5" />
             </button>
-            <button
-              class="shrink-0 text-fg-3 hover:text-status-failed"
-              type="button"
-              aria-label={`Remove ${server.name}`}
-              onclick={() => remove(server)}
-            >
-              <Trash2 class="size-3.5" />
-            </button>
+            {#if server.gated}
+              <button
+                class="shrink-0 text-fg-3 hover:text-status-failed"
+                type="button"
+                aria-label={`Remove ${server.name}`}
+                onclick={() => remove(server)}
+              >
+                <Trash2 class="size-3.5" />
+              </button>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -148,8 +165,8 @@
       <p class="text-[12px] text-fg-3">No MCP servers are configured.</p>
     {/if}
     <p class="text-[11px] text-fg-4">
-      Servers are read from mcp.json at the daemon's config root. The switches are stored with this
-      Project.
+      Global servers are on for every Project and are read from mcp.json at the daemon's config
+      root. Project servers are switched on per Project.
     </p>
     {#if error}
       <p class="text-[12px] text-status-failed">{error}</p>

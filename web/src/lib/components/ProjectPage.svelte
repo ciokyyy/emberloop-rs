@@ -46,7 +46,7 @@
 
 <div class="flex min-h-0 flex-1 flex-col">
   <div class="shrink-0 border-b border-border">
-    <div class="relative mx-auto flex w-full max-w-[720px] gap-10 overflow-x-auto px-6" role="tablist" aria-label="Project settings">
+    <div class="relative mx-auto flex w-full max-w-[720px] gap-4 overflow-x-auto px-4 sm:gap-10 sm:px-6" role="tablist" aria-label="Project settings">
       {#each PROJECT_TABS as item (item)}
         <a bind:this={tabEls[item]} href={projectPath(project.id, item)} role="tab" aria-selected={tab === item} class={activeTabClass(item)}>
           {LABELS[item]}

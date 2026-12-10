@@ -6,6 +6,7 @@ import McpTools from './McpTools.svelte';
 vi.mock('$lib/api', () => ({
   api: {
     listMcpServers: vi.fn(),
+    listCraft: vi.fn(),
     updateProject: vi.fn(),
     listProjects: vi.fn(),
     addMcpServer: vi.fn(),
@@ -16,26 +17,40 @@ vi.mock('$lib/api', () => ({
 const project = { id: 'p1', name: 'emberloop-rs', root: '/project', tools: [] };
 
 beforeEach(() => {
+  vi.mocked(api.listCraft).mockResolvedValue([]);
   vi.mocked(api.listMcpServers).mockResolvedValue([
-    { name: 'box', kind: 'http', summary: 'Tailnet box', scope: 'global', gated: false, enabled: true, args: [], headers: {} },
-    { name: 'shell', kind: 'stdio', summary: '', scope: 'project', gated: true, enabled: false, args: [], headers: {} }
+    { name: 'box', kind: 'http', summary: 'Tailnet box', scope: 'global', gated: false, enabled: true, url: 'https://box.ts.net/mcp', args: [], headers: {} },
+    { name: 'shell', kind: 'stdio', summary: '', scope: 'project', gated: true, enabled: false, command: 'node', args: ['index.js'], headers: {} }
   ]);
 });
 
-it('lists each server with its kind, summary and scope for the Project', async () => {
+it('lists each server with its kind, command or url and scope for the Project', async () => {
   render(McpTools, { project, onupdate: vi.fn() });
 
   expect(await screen.findByText('box')).toBeTruthy();
   expect(api.listMcpServers).toHaveBeenCalledWith('p1');
-  expect(screen.getByText('http · Tailnet box')).toBeTruthy();
-  expect(screen.getByText('stdio')).toBeTruthy();
+  expect(screen.getByText('http · https://box.ts.net/mcp')).toBeTruthy();
+  expect(screen.getByText('stdio · node index.js')).toBeTruthy();
   expect(screen.getByText('global')).toBeTruthy();
   expect(screen.getByText('project')).toBeTruthy();
-  expect(screen.getByRole('switch', { name: 'box enabled' }).getAttribute('disabled')).not.toBeNull();
+  const box = screen.getByRole('switch', { name: 'box enabled' });
+  expect(box.getAttribute('disabled')).not.toBeNull();
+  expect(box.getAttribute('title')).toContain('On for every Project');
   expect(screen.getByRole('button', { name: 'Edit box' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Remove box' })).toBeNull();
   expect(screen.getByRole('switch', { name: 'shell enabled' }).getAttribute('aria-checked')).toBe(
     'false'
   );
+});
+
+it('leaves Craft app servers to the Craft apps card', async () => {
+  vi.mocked(api.listCraft).mockResolvedValue([
+    { name: 'shell', label: 'Shell', summary: '', url: '', web: '', installed: true }
+  ]);
+  render(McpTools, { project, onupdate: vi.fn() });
+
+  expect(await screen.findByText('box')).toBeTruthy();
+  expect(screen.queryByText('shell')).toBeNull();
 });
 
 it('switches an unlisted server on by adding it to the Project tools', async () => {

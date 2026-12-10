@@ -18,3 +18,16 @@ it('shows real windows and balances and refreshes without changing credentials',
   await waitFor(() => expect(usage).toHaveBeenCalledWith('openrouter', true));
   vi.restoreAllMocks();
 });
+
+it('flags a signed-in provider whose usage cannot be read instead of calling it Ready', async () => {
+  vi.spyOn(api, 'listProviders').mockResolvedValue([
+    { id: 'claude', name: 'Claude', signedIn: true, auth: 'login', accounts: [] }
+  ]);
+  vi.spyOn(api, 'providerUsage').mockResolvedValue({
+    windows: [], balance: null, error: 'Provider credentials expired. Reconnect in Providers.'
+  });
+  render(Usage);
+  expect(await screen.findByText('Needs attention')).toBeTruthy();
+  expect(screen.queryByText('Ready')).toBeNull();
+  vi.restoreAllMocks();
+});

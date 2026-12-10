@@ -58,7 +58,7 @@
     default_model: 'gemini-3.8-flash',
     spec_reviewer: [{ model: 'gemini-3.8-flash', reasoning_effort: null }],
     standards_reviewer: [{ model: 'gemini-3.8-flash', reasoning_effort: null }],
-    design_reviewer: [{ model: 'gemini-3.8-flash', reasoning_effort: null }],
+    design_reviewer: [{ model: 'gemini-4-hydrogen', reasoning_effort: 'high' }],
     subagent_tiers: {
       smol: [{ model: 'gemini-3.8-flash', reasoning_effort: null }],
       mid: [{ model: 'gemini-3.8-flash', reasoning_effort: null }],
@@ -126,7 +126,15 @@
   });
   const projectOf = $derived(projects.find((project) => project.id === current?.projectId) ?? null);
   const scopeProject = $derived(projects.find((project) => project.id === scope) ?? null);
-  const activeProject = $derived(scopeProject ?? projectOf ?? projects[0] ?? null);
+  let lastProject = $state<string | null>(null);
+  try { lastProject = localStorage.getItem('emberloop-rs:last-project'); } catch {}
+  $effect(() => {
+    if (!scope) return;
+    lastProject = scope;
+    try { localStorage.setItem('emberloop-rs:last-project', scope); } catch {}
+  });
+  const rememberedProject = $derived(projects.find((project) => project.id === lastProject) ?? null);
+  const activeProject = $derived(scopeProject ?? projectOf ?? rememberedProject ?? projects[0] ?? null);
   const draftOf = $derived(models.find((model) => model.id === draftModel) ?? null);
   const working = $derived(feed.status === 'working');
   const currentModel = $derived(models.find((model) => model.id === current?.model) ?? null);
@@ -500,14 +508,28 @@
       settingsSaving = false;
     }
   }
+
+  const heading = $derived(
+    view === 'new' ? 'New session'
+    : view === 'settings' ? 'Settings'
+    : view === 'status' ? 'Status'
+    : view === 'providers' ? 'Providers'
+    : view === 'skill' ? decodeURIComponent(page.params.name ?? 'Skills')
+    : view === 'skills' ? 'Skills'
+    : view === 'project' ? activeProject?.name ?? 'Project'
+    : view === 'usage' ? 'Usage'
+    : view === 'design' ? 'Design Canvas · FigCraft'
+    : (current?.title ?? 'Emberloop')
+  );
 </script>
 
+<svelte:head><title>{heading} · Emberloop</title></svelte:head>
 
 <div class="flex h-full">
   {#if view !== 'project' && view !== 'design'}
     <Sidebar
       {projects}
-      projectId={scope}
+      projectId={activeProject?.id ?? null}
       selectedId={selected}
       {models}
       {sessions}
@@ -552,25 +574,7 @@
         {/if}
       <SessionMenu session={current} project={projectOf} baseUrl={settings.base_url}>
         <h1 class="truncate text-[14px] font-semibold tracking-[-0.01em] text-fg-1">
-          {view === 'new'
-            ? 'New session'
-            : view === 'settings'
-              ? 'Settings'
-            : view === 'status'
-              ? 'Status'
-            : view === 'providers'
-              ? 'Providers'
-              : view === 'skill'
-                ? decodeURIComponent(page.params.name ?? 'Skills')
-              : view === 'skills'
-                ? 'Skills'
-              : view === 'project'
-                ? activeProject?.name ?? 'Project'
-              : view === 'usage'
-                ? 'Usage'
-              : view === 'design'
-                ? 'Design Canvas · FigCraft'
-                : (current?.title ?? 'Emberloop')}
+          {heading}
         </h1>
         <div class="truncate text-[12px] text-fg-3">
           {view === 'new'

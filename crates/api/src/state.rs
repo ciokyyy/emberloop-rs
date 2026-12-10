@@ -50,7 +50,7 @@ impl Default for Settings {
             default_model: "gemini-3.8-flash".into(),
             spec_reviewer: FallbackLadder::default(),
             standards_reviewer: FallbackLadder::default(),
-            design_reviewer: FallbackLadder::default(),
+            design_reviewer: FallbackLadder::single("gemini-4-hydrogen", Some("high".into())),
             subagent_tiers: SubagentTiers::default(),
             goldfish_tiers: SubagentTiers::empty(),
             proxy_compression: true,

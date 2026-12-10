@@ -35,6 +35,13 @@ async fn settings_load_an_old_review_interval_key_and_stop_writing_it() {
     assert!(written.get(key).is_none());
 }
 
+#[test]
+fn the_design_reviewer_defaults_to_a_model_that_reads_images() {
+    let rung = Settings::default().design_reviewer.rungs()[0].clone();
+    assert_eq!(rung.model, "gemini-4-hydrogen");
+    assert_eq!(rung.reasoning_effort.as_deref(), Some("high"));
+}
+
 struct Listed;
 
 #[async_trait]
@@ -43,7 +50,7 @@ impl api::models::Source for Listed {
         "agy"
     }
     async fn fetch(&self) -> Result<Vec<api::models::ModelEntry>, api::models::CatalogueError> {
-        Ok(["gemini-3.8-flash", "claude-opus-5-5"]
+        Ok(["gemini-3.8-flash", "claude-opus-5-5", "gemini-4-hydrogen"]
             .into_iter()
             .map(|id| api::models::ModelEntry {
                 id: id.into(),

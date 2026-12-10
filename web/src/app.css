@@ -201,6 +201,10 @@
   }
 
   .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
     border: 1px solid var(--border);
     border-radius: 12px;
     background: var(--surface-2);

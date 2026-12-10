@@ -78,8 +78,8 @@
             </span>
           </div>
           <span class="flex h-[18px] shrink-0 items-center gap-1.5 rounded-full border border-border px-2 text-[10px] text-fg-3">
-            <span class="size-1.5 rounded-full {provider.signedIn ? 'bg-status-done' : 'bg-fg-4'}"></span>
-            {provider.signedIn ? 'Ready' : 'Off'}
+            <span class="size-1.5 rounded-full {!provider.signedIn ? 'bg-fg-4' : values[provider.id]?.error ? 'bg-status-needs' : 'bg-status-done'}"></span>
+            {!provider.signedIn ? 'Off' : values[provider.id]?.error ? 'Needs attention' : 'Ready'}
           </span>
         </div>
 
