@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { BuildSummary, Model, Project, Session, SessionStatus } from '$lib/api/types';
-  import { SlidersHorizontal } from '@lucide/svelte';
   import ProjectSwitcher from './ProjectSwitcher.svelte';
   import SessionList from './SessionList.svelte';
   import SettingsMenu from './SettingsMenu.svelte';
@@ -50,15 +49,7 @@
 <aside class="hidden w-[280px] shrink-0 flex-col border-r border-border bg-sidebar lg:flex" aria-label="Sessions sidebar">
   <div class="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3">
     <ProjectSwitcher {projects} {projectId} class="flex-1" {onselectproject} {onnewproject} />
-    <button
-      type="button"
-      class="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-1 text-fg-2 hover:bg-surface-2 hover:text-fg-1"
-      aria-label="Project settings"
-      title="Project settings"
-      onclick={onprojectsettings}
-    >
-      <SlidersHorizontal class="size-4" />
-    </button>
+    <SettingsMenu onproject={onprojectsettings} {onsettings} {onstatus} {onproviders} {onusage} />
   </div>
   <div class="shrink-0 px-3 pt-3">
     <button
@@ -72,8 +63,5 @@
   </div>
   <div class="min-h-0 flex-1 overflow-y-auto">
     <SessionList compact {projects} {projectId} {selectedId} {models} {sessions} {statuses} {builds} {onselect} {onrename} {ondelete} />
-  </div>
-  <div class="flex shrink-0 border-t border-border p-3">
-    <SettingsMenu up block {onsettings} {onstatus} {onproviders} {onusage} />
   </div>
 </aside>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { cn } from '$lib/utils';
   import { rise } from '$lib/motion';
+  import { SlidersHorizontal } from '@lucide/svelte';
 
   let {
     onsettings,
@@ -8,7 +9,8 @@
     onproviders,
     onusage,
     up = false,
-    block = false
+    block = false,
+    onproject
   }: {
     onsettings: () => void;
     onstatus?: () => void;
@@ -16,6 +18,7 @@
     onusage: () => void;
     up?: boolean;
     block?: boolean;
+    onproject?: () => void;
   } = $props();
 
   let moreOpen = $state(false);
@@ -48,7 +51,8 @@
     type="button"
     class={cn(
       block && 'w-full justify-between',
-      'flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface-1 px-3 text-[13px] hover:bg-surface-2',
+      onproject ? 'size-9 shrink-0 justify-center' : 'h-9 gap-1.5 px-3',
+      'flex items-center rounded-lg border border-border bg-surface-1 text-[13px] hover:bg-surface-2',
       moreOpen ? 'text-fg-1' : 'text-fg-2'
     )}
     aria-label="Settings"
@@ -56,8 +60,12 @@
     aria-expanded={moreOpen}
     onclick={() => (moreOpen = !moreOpen)}
   >
-    Settings
-    <svg viewBox="0 0 24 24" class={cn('h-4 w-4 fill-none stroke-current stroke-[1.75] transition-transform', moreOpen && 'rotate-180')} aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+    {#if onproject}
+      <SlidersHorizontal class="size-4" />
+    {:else}
+      Settings
+      <svg viewBox="0 0 24 24" class={cn('h-4 w-4 fill-none stroke-current stroke-[1.75] transition-transform', moreOpen && 'rotate-180')} aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+    {/if}
   </button>
   {#if moreOpen}
     <div
@@ -66,6 +74,17 @@
       class={cn('absolute z-30 flex w-44 flex-col gap-0.5 rounded-xl border border-border bg-surface-2 p-1 shadow-lg', up ? 'bottom-full left-0 mb-2' : 'top-full right-0 mt-2')}
       transition:rise
     >
+    {#if onproject}
+    <button
+      type="button"
+      role="menuitem"
+      class="row flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] text-fg-2 hover:text-fg-1"
+      onclick={() => go(onproject)}
+    >
+      <SlidersHorizontal class="size-4 shrink-0" />
+      Project settings
+    </button>
+    {/if}
     <button
       type="button"
       role="menuitem"

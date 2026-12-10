@@ -39,12 +39,13 @@ it('lists the Sessions and starts a new one', async () => {
   expect(onselect).toHaveBeenCalledWith('s1');
 });
 
-it('has one Project settings button beside the switcher and the Settings menu in its footer', async () => {
+it('has one Settings menu beside the switcher that reaches Project settings and the global pages', async () => {
   const onprojectsettings = vi.fn();
   const onusage = vi.fn();
   render(Sidebar, props({ onprojectsettings, onusage }));
-  expect(screen.getAllByRole('button', { name: 'Project settings' })).toHaveLength(1);
-  await fireEvent.click(screen.getByRole('button', { name: 'Project settings' }));
+  expect(screen.getAllByRole('button', { name: 'Settings' })).toHaveLength(1);
+  await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  await fireEvent.click(screen.getByRole('menuitem', { name: 'Project settings' }));
   expect(onprojectsettings).toHaveBeenCalledTimes(1);
   await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
   await fireEvent.click(screen.getByRole('menuitem', { name: 'Usage' }));
