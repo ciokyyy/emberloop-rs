@@ -61,11 +61,11 @@ pub(crate) fn resolve_bin_paths(data_root: &std::path::Path) -> BinPaths {
             "agy-acp/1.5.2/agy_acp_server.par",
             "agy",
         ),
-        pi: resolve_bin("EMBERLOOP_PI_BIN", data_root, "pi/v0.12.40/pi", "pi"),
+        pi: resolve_bin("EMBERLOOP_PI_BIN", data_root, "pi/v0.12.45/pi", "pi"),
         claude: resolve_bin(
             "EMBERLOOP_CLAUDE_BIN",
             data_root,
-            "claude/2.1.332/claude",
+            "claude/2.1.341/claude",
             "claude",
         ),
     }
