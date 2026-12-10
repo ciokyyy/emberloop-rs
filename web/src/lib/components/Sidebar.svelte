@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { BuildSummary, Model, Project, Session, SessionStatus } from '$lib/api/types';
   import { SlidersHorizontal } from '@lucide/svelte';
-  import Select from './Select.svelte';
+  import ProjectSwitcher from './ProjectSwitcher.svelte';
   import SessionList from './SessionList.svelte';
   import SettingsMenu from './SettingsMenu.svelte';
 
@@ -44,27 +44,12 @@
     onproviders: () => void;
     onusage: () => void;
   } = $props();
-
-  const ADD = '__new__';
-  const projectOf = (id: string | null) => projects.find((project) => project.id === id);
-  function pick(value: string) {
-    if (value === ADD) onnewproject();
-    else if (value !== projectId) onselectproject(value);
-  }
 </script>
 
 <!-- Wide screens only: phones reach the same Sessions through the Project screen. -->
 <aside class="hidden w-[280px] shrink-0 flex-col border-r border-border bg-sidebar lg:flex" aria-label="Sessions sidebar">
   <div class="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3">
-    <Select label="Project" placeholder="Select a Project"
-      class="h-9 min-w-0 flex-1 rounded-lg border-border bg-surface-1 px-3 hover:bg-surface-2"
-      value={projectId ?? ''} onchange={pick}
-      options={[{ value: ADD, label: '+ Add project' }, ...projects.map((project) => ({ value: project.id, label: `${project.name} — ${project.root}` }))]}>
-      {#snippet trigger(name: string)}
-        <span class="truncate text-[14px] font-semibold text-fg-1">{projectOf(projectId)?.name ?? name}</span>
-        <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.75] text-fg-3" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-      {/snippet}
-    </Select>
+    <ProjectSwitcher {projects} {projectId} class="flex-1" {onselectproject} {onnewproject} />
     <button
       type="button"
       class="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-1 text-fg-2 hover:bg-surface-2 hover:text-fg-1"

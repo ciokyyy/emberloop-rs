@@ -75,8 +75,10 @@ it('tells Projects with the same name apart by root in the switcher', async () =
 
   });
   await fireEvent.click(screen.getByRole('combobox'));
-  expect(screen.getByRole('option', { name: 'edge-sync — /one/edge-sync' })).toBeTruthy();
-  expect(screen.getByRole('option', { name: 'edge-sync — /two/edge-sync' })).toBeTruthy();
+  expect(screen.getByRole('option', { name: /edge-sync\s*\/one\/edge-sync/ })).toBeTruthy();
+  expect(screen.getByRole('option', { name: /edge-sync\s*\/two\/edge-sync/ })).toBeTruthy();
+  const options = screen.getAllByRole('option');
+  expect(options.at(-1)?.textContent).toContain('Add project');
 });
 
 

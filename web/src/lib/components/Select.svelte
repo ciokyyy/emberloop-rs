@@ -6,15 +6,18 @@
   import { slideDown } from '$lib/motion';
   import { cn } from '$lib/utils';
 
-  let { value = '', options, label, placeholder = '', disabled = false, class: className, onchange, trigger }: {
+  type Option = { value: string; label: string; divider?: boolean };
+  let { value = '', options, label, placeholder = '', disabled = false, class: className, contentClass, onchange, trigger, item }: {
     value?: string;
-    options: { value: string; label: string }[];
+    options: Option[];
     label: string;
     placeholder?: string;
     disabled?: boolean;
     class?: string;
+    contentClass?: string;
     onchange?: (value: string) => void;
     trigger?: Snippet<[string]>;
+    item?: Snippet<[Option]>;
   } = $props();
 
   let open = $state(false);
@@ -35,12 +38,13 @@
       {#snippet child({ props, wrapperProps })}
         {#if open}
           <div {...wrapperProps} class="z-[70]">
-            <div {...props} transition:slideDown class="z-[70] max-h-[min(45dvh,360px)] min-w-(--bits-select-anchor-width) overflow-y-auto rounded-xl border border-border bg-surface-2 p-1 shadow-xl">
+            <div {...props} transition:slideDown class={cn('z-[70] max-h-[min(45dvh,360px)] min-w-(--bits-select-anchor-width) overflow-y-auto rounded-xl border border-border bg-surface-2 p-1 shadow-xl', contentClass)}>
               {#each options as option (option.value)}
+                {#if option.divider}<div class="my-1 h-px bg-border" role="separator"></div>{/if}
                 <SelectPrimitive.Item value={option.value} label={option.label}
                   class="relative flex w-full cursor-pointer select-none items-center rounded-lg py-2 pr-8 pl-2 text-[13px] text-fg-1 outline-none transition-colors data-highlighted:bg-surface-3">
                   {#snippet children({ selected })}
-                    {option.label}
+                    {#if item}{@render item(option)}{:else}{option.label}{/if}
                     {#if selected}<CheckIcon class="absolute right-2 size-4 text-fg-2" />{/if}
                   {/snippet}
                 </SelectPrimitive.Item>
