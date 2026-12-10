@@ -2,8 +2,8 @@
 //!
 //! A Session's `HOME` is a fresh pi-home, so `agent-browser` looks for its browser in an empty
 //! cache, finds nothing, and every command fails with "Chrome not found" until the model gives up.
-//! Resolving one executable once and exporting it makes the browser work on the first call. The
-//! obscura engine is preferred when installed: it is one ~30 MB process instead of a Chromium tree.
+//! Resolving one executable once and exporting it makes the browser work on the first call. Chrome
+//! is the default engine; obscura is opt-in with `AGENT_BROWSER_ENGINE=obscura` (ADR 0055).
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -17,31 +17,33 @@ const DEFAULT_ARGS: &str = "--js-flags=--max-old-space-size=512 --disable-dev-sh
 /// last command.
 const DEFAULT_IDLE_MS: &str = "300000";
 
-/// Shell prelude lines. Obscura wins when its binary is on `PATH`: it is a single ~30 MB process, and
-/// `agent-browser` rejects the Chrome argument list under it. Chrome stays the fallback so a host
-/// without obscura still gets a browser.
+/// Shell prelude lines. The obscura lines apply only when the env file set
+/// `AGENT_BROWSER_ENGINE=obscura` and the binary is on `PATH`; `agent-browser` rejects Chrome args there.
 pub fn env_prelude() -> String {
     prelude(obscura(), executable())
 }
 
 fn prelude(obscura: Option<&Path>, chrome: Option<&Path>) -> String {
+    let mut chrome_lines = String::new();
+    chrome_lines.push_str(": \"${AGENT_BROWSER_ENGINE:=chrome}\"; export AGENT_BROWSER_ENGINE\n");
+    if let Some(path) = chrome {
+        chrome_lines.push_str(&export_path("AGENT_BROWSER_EXECUTABLE_PATH", path));
+    }
+    chrome_lines.push_str(&format!(
+        ": \"${{AGENT_BROWSER_ARGS:={DEFAULT_ARGS}}}\"; export AGENT_BROWSER_ARGS\n"
+    ));
     let mut out = String::new();
     match obscura {
         Some(path) => {
-            out.push_str(": \"${AGENT_BROWSER_ENGINE:=obscura}\"; export AGENT_BROWSER_ENGINE\n");
+            out.push_str("if [ \"${AGENT_BROWSER_ENGINE:-}\" = obscura ]; then\n");
             out.push_str(&export_path("AGENT_BROWSER_EXECUTABLE_PATH", path));
             out.push_str(
-                ": \"${OBSCURA_ALLOW_PRIVATE_NETWORK:=1}\"; export OBSCURA_ALLOW_PRIVATE_NETWORK\n",
+                ": \"${OBSCURA_ALLOW_PRIVATE_NETWORK:=1}\"; export OBSCURA_ALLOW_PRIVATE_NETWORK\nelse\n",
             );
+            out.push_str(&chrome_lines);
+            out.push_str("fi\n");
         }
-        None => {
-            if let Some(path) = chrome {
-                out.push_str(&export_path("AGENT_BROWSER_EXECUTABLE_PATH", path));
-            }
-            out.push_str(&format!(
-                ": \"${{AGENT_BROWSER_ARGS:={DEFAULT_ARGS}}}\"; export AGENT_BROWSER_ARGS\n"
-            ));
-        }
+        None => out.push_str(&chrome_lines),
     }
     out.push_str(&format!(
         ": \"${{AGENT_BROWSER_IDLE_TIMEOUT_MS:={DEFAULT_IDLE_MS}}}\"; export AGENT_BROWSER_IDLE_TIMEOUT_MS\n"
@@ -140,18 +142,27 @@ fn home_for_uid(passwd: &str, uid: u32) -> Option<PathBuf> {
     })
 }
 
-/// `<cache>/ms-playwright/chromium-<version>/chrome-linux{64,}/chrome`, newest version first.
+/// The Playwright headless shell when present (lighter than full Chromium), else Chromium; newest first.
 fn playwright_in(cache: &Path) -> Option<PathBuf> {
     let root = cache.join("ms-playwright");
-    for dir in newest(&root, "chromium-")? {
-        for sub in ["chrome-linux64", "chrome-linux"] {
-            let exe = dir.join(sub).join("chrome");
-            if exe.is_file() {
-                return Some(exe);
-            }
-        }
-    }
-    None
+    let layouts: [(&str, [&str; 2], &str); 2] = [
+        (
+            "chromium_headless_shell-",
+            [
+                "chrome-headless-shell-linux64",
+                "chrome-headless-shell-linux",
+            ],
+            "chrome-headless-shell",
+        ),
+        ("chromium-", ["chrome-linux64", "chrome-linux"], "chrome"),
+    ];
+    layouts.iter().find_map(|(prefix, subs, name)| {
+        newest(&root, prefix)?.into_iter().find_map(|dir| {
+            subs.iter()
+                .map(|sub| dir.join(sub).join(name))
+                .find(|exe| exe.is_file())
+        })
+    })
 }
 
 /// `<home>/.agent-browser/browsers/chrome-<version>/chrome`, newest version first.
@@ -233,6 +244,19 @@ mod tests {
     }
 
     #[test]
+    fn prefers_the_headless_shell_over_full_chromium() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path();
+        touch(&cache.join("ms-playwright/chromium-1254/chrome-linux64/chrome"));
+        touch(&cache.join(
+            "ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell",
+        ));
+        assert!(playwright_in(cache).unwrap().ends_with(
+            "chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell"
+        ));
+    }
+
+    #[test]
     fn picks_the_newest_agent_browser_chrome() {
         let dir = tempfile::tempdir().unwrap();
         touch(
@@ -253,17 +277,36 @@ mod tests {
         assert!(version_key("9.2.1") < version_key("10.0.0"));
     }
 
+    fn exported(prelude: &str, engine: Option<&str>) -> String {
+        let mut cmd = std::process::Command::new("sh");
+        cmd.arg("-c")
+            .arg(format!(
+                "{prelude}echo \"$AGENT_BROWSER_ENGINE $AGENT_BROWSER_EXECUTABLE_PATH ${{AGENT_BROWSER_ARGS:-none}}\""
+            ))
+            .env_remove("AGENT_BROWSER_ENGINE")
+            .env_remove("AGENT_BROWSER_EXECUTABLE_PATH")
+            .env_remove("AGENT_BROWSER_ARGS");
+        if let Some(engine) = engine {
+            cmd.env("AGENT_BROWSER_ENGINE", engine);
+        }
+        String::from_utf8(cmd.output().unwrap().stdout).unwrap()
+    }
+
     #[test]
-    fn the_prelude_switches_agent_browser_to_obscura_without_the_chrome_arguments() {
+    fn chrome_is_the_default_engine_and_obscura_is_opt_in() {
         let prelude = prelude(
             Some(Path::new("/usr/local/bin/obscura")),
             Some(Path::new("/chrome")),
         );
-        assert!(prelude.contains("AGENT_BROWSER_ENGINE:=obscura"));
-        assert!(prelude.contains("AGENT_BROWSER_EXECUTABLE_PATH:=/usr/local/bin/obscura"));
         assert!(prelude.contains("OBSCURA_ALLOW_PRIVATE_NETWORK:=1"));
-        assert!(!prelude.contains("AGENT_BROWSER_ARGS"));
         assert!(prelude.contains("AGENT_BROWSER_IDLE_TIMEOUT_MS:=300000"));
+        let default = exported(&prelude, None);
+        assert!(
+            default.starts_with("chrome /chrome --js-flags="),
+            "{default}"
+        );
+        let opted_in = exported(&prelude, Some("obscura"));
+        assert_eq!(opted_in.trim(), "obscura /usr/local/bin/obscura none");
     }
 
     #[test]

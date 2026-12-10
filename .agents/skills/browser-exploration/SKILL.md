@@ -30,13 +30,15 @@ requirements point at the same shape: one small tool set over CDP.
 
 ## Chrome is already resolved
 
-`browser.rs` picks one Chrome for every shell the Session runs and exports
-`AGENT_BROWSER_EXECUTABLE_PATH`, a heap-capped `AGENT_BROWSER_ARGS`, and a
-5-minute `AGENT_BROWSER_IDLE_TIMEOUT_MS` that closes a forgotten browser. It
-searches Playwright's cache, every `pi-homes/*/.agent-browser` cache, and the
-system Chrome, newest version first. Just run `agent-browser`; do not export
-the variables by hand and do not run `agent-browser install` unless the tool
-answers that no Chrome was found.
+`browser.rs` picks one Chrome for every shell the Session runs, the Playwright headless shell
+first, and exports `AGENT_BROWSER_ENGINE=chrome`, `AGENT_BROWSER_EXECUTABLE_PATH`, a heap-capped
+`AGENT_BROWSER_ARGS`, and a 5-minute `AGENT_BROWSER_IDLE_TIMEOUT_MS` that closes a forgotten
+browser. It searches Playwright's cache, every `pi-homes/*/.agent-browser` cache, and the system
+Chrome, newest version first. Just run `agent-browser`; do not export the variables by hand and do
+not run `agent-browser install` unless the tool answers that no Chrome was found. Obscura is
+opt-in (`AGENT_BROWSER_ENGINE=obscura` in `$EMBERLOOP_ENV_FILE`): about 270 MB against 450 MB, but
+clicks do not update the page and screenshots have no real layout. To script a browser from
+`execute`, read `browser-python`.
 
 ## The loop
 

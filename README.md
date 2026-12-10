@@ -76,7 +76,7 @@ Running coding agents directly against providers fragments critical infrastructu
 ### 🔧 MCP Tool Server & Python REPL (`crates/tools`)
 
 - **Anchored file editing & project search** — Serves line-numbered `read` (range paging, `:raw`, images, `ctx:` handles, `el://skills/<name>`, `el://docs/<topic>`), hashline `edit` (including atomic multi-file patches), `write`, and project-jailed `grep` and `find`
-- **Shell, background jobs & stateful Python `execute` REPL** — Runs `bash` (with automatic `rtk` output compression when installed, sourced `$EMBERLOOP_ENV_FILE`, and browser discovery for `agent-browser`/`obscura`), `background` (`list`, `read`, `wait`, `stop`), and `execute` (persistent Python REPL bridging `tools.*`, `tools.parallel`, `tools.save`/`run`, `tools.store`/`load`, `tools.exec_path`, plus configured `mcp.json` servers over stdio, Streamable HTTP or legacy SSE, such as `figcraft`)
+- **Shell, background jobs & stateful Python `execute` REPL** — Runs `bash` (with automatic `rtk` output compression when installed, sourced `$EMBERLOOP_ENV_FILE`, and browser discovery for `agent-browser` (Chrome headless shell by default, `obscura` opt-in)), `background` (`list`, `read`, `wait`, `stop`), and `execute` (persistent Python REPL bridging `tools.*`, `tools.parallel`, `tools.save`/`run`, `tools.store`/`load`, `tools.exec_path`, plus configured `mcp.json` servers over stdio, Streamable HTTP or legacy SSE, such as `figcraft`)
 - **Search & call recovery** — Provides BM25 `ctx_search` over spilled output, `websearch` (Brave, Exa, DeepSeek), BM25 `skill_search`, and `retry_call` to re-run failed tool calls with targeted patches
 
 ### 🤖 Pluggable Harnesses & Providers (`crates/harness*`, `crates/core`)
