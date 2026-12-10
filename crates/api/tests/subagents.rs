@@ -240,6 +240,29 @@ async fn reviewers_persist_across_tickets_and_each_submit_delivers_including_ide
 }
 
 #[tokio::test]
+async fn design_reviewer_is_its_own_persistent_reviewer_on_its_own_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, driver) = setup(dir.path()).await;
+    state.settings.write().await.design_reviewer =
+        api::state::FallbackLadder::single("claude-opus-5-5", Some("high".into()));
+    let id = spawn(&state, "design", "ticket.md").await;
+    let child = state.sessions.get(&id).await.unwrap();
+    assert_eq!(child.title, "Design reviewer");
+    assert_eq!(child.model, "claude-opus-5-5");
+    assert_eq!(child.reviewer.as_ref().unwrap().role, "design");
+    assert_ne!(id, spawn(&state, "spec", "ticket.md").await);
+    assert_eq!(id, spawn(&state, "design", "next.md").await);
+    assert_eq!(driver.prompts.lock().unwrap().len(), 3);
+    let (status, body) = call(
+        &state,
+        "parent",
+        json!({"action":"spawn","role":"design","tier":"top","ticketPath":"ticket.md","startingPoint":"abc123"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+#[tokio::test]
 async fn invalid_submits_do_not_deliver_and_unicode_limits_count_characters() {
     let dir = tempfile::tempdir().unwrap();
     let (state, _) = setup(dir.path()).await;

@@ -343,10 +343,10 @@ impl ProxyState {
                 });
             }
             if reviewer.is_reviewer() {
-                let id = if reviewer.role == "spec" {
-                    prompts::REVIEWER_SPEC
-                } else {
-                    prompts::REVIEWER_STANDARDS
+                let id = match reviewer.role.as_str() {
+                    "spec" => prompts::REVIEWER_SPEC,
+                    "design" => prompts::REVIEWER_DESIGN,
+                    _ => prompts::REVIEWER_STANDARDS,
                 };
                 runtime.catalog.push_str("\n\n");
                 runtime

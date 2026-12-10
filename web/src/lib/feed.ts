@@ -111,7 +111,7 @@ function displayOf(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : undefined;
 }
 
-const SUBAGENT_REPORT_ROLES = new Set(['spec', 'standards', 'worker', 'scout', 'goldfish']);
+const SUBAGENT_REPORT_ROLES = new Set(['spec', 'standards', 'design', 'worker', 'scout', 'goldfish']);
 
 function subagentReport(value: unknown): SubagentReport | undefined {
   const data = displayOf(value);

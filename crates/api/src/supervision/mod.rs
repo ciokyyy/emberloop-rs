@@ -296,7 +296,7 @@ fn ensure_not_subagent(caller: &SessionMeta) -> Result<(), Error> {
 fn reject_reviewer_fields(ticket: &str, starting_point: &str) -> Result<(), Error> {
     if !ticket.trim().is_empty() || !starting_point.trim().is_empty() {
         return Err(bad(
-            "ticketPath and startingPoint are only valid for spec and standards reviewers",
+            "ticketPath and startingPoint are only valid for spec, standards and design reviewers",
         ));
     }
     Ok(())
@@ -375,6 +375,7 @@ fn ladder_for_assignment(
     let ladder = match assignment.role.as_str() {
         "spec" => &settings.spec_reviewer,
         "standards" => &settings.standards_reviewer,
+        "design" => &settings.design_reviewer,
         _ if assignment.role == GOLDFISH => tier_ladder(tier, true, settings),
         _ => tier_ladder(tier, false, settings),
     };
@@ -443,7 +444,7 @@ struct SteerInput {
     text: String,
 }
 
-const REVIEWER_TIER_ERROR: &str = "tier is not supported for spec or standards reviewers";
+const REVIEWER_TIER_ERROR: &str = "tier is not supported for spec, standards or design reviewers";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SubagentTier {
@@ -560,7 +561,7 @@ impl Supervisor {
             return Ok(json!({ "id": child.id, "role": role, "tier": tier }));
         }
         Err(bad(
-            "role must be spec, standards, worker, scout, or goldfish",
+            "role must be spec, standards, design, worker, scout, or goldfish",
         ))
     }
 }
@@ -702,17 +703,17 @@ async fn spawn_reviewer(
     }
     let defaults = {
         let settings = state.settings.read().await;
-        let ladder = if role == "spec" {
-            &settings.spec_reviewer
-        } else {
-            &settings.standards_reviewer
+        let ladder = match role {
+            "spec" => &settings.spec_reviewer,
+            "design" => &settings.design_reviewer,
+            _ => &settings.standards_reviewer,
         };
         primary_rung(ladder, &settings.default_model)
     };
-    let title = if role == "spec" {
-        "Spec reviewer"
-    } else {
-        "Standards reviewer"
+    let title = match role {
+        "spec" => "Spec reviewer",
+        "design" => "Design reviewer",
+        _ => "Standards reviewer",
     }
     .into();
     create_subagent_session(
@@ -1216,6 +1217,7 @@ impl Supervisor {
                 &current.standards_reviewer,
                 false,
             ),
+            (&settings.design_reviewer, &current.design_reviewer, false),
             (
                 &settings.subagent_tiers.smol,
                 &current.subagent_tiers.smol,

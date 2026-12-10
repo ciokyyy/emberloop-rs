@@ -1227,6 +1227,7 @@ export interface components {
             /** @description Origin a browser reaches the daemon at; empty means unset. */
             base_url: string;
             default_model: string;
+            design_reviewer: components["schemas"]["FallbackLadder"];
             /** Format: int32 */
             emergency_threshold_percent: number;
             /** @description A goldfish's per-tier ladders; an empty tier ladder inherits `subagent_tiers`. */

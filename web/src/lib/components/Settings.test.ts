@@ -9,6 +9,7 @@ const saved: SettingsData = {
   title_generation: true, title_model: 'model', default_model: 'model',
   spec_reviewer: [{ model: 'model', reasoning_effort: null }],
   standards_reviewer: [{ model: 'model', reasoning_effort: null }],
+  design_reviewer: [{ model: 'model', reasoning_effort: null }],
   subagent_tiers: {
     smol: [{ model: 'model', reasoning_effort: null }],
     mid: [{ model: 'model', reasoning_effort: null }],

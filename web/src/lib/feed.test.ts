@@ -288,7 +288,7 @@ it('keeps repeated reviewer reports distinct and preserves metadata on delivery'
 });
 
 it('routes every subagent role into a report and leaves an unknown role as a plain steer', () => {
-  const roles = ['spec', 'standards', 'worker', 'scout', 'goldfish'];
+  const roles = ['spec', 'standards', 'design', 'worker', 'scout', 'goldfish'];
   const queued = roles.map((role, i) =>
     ev('steer_queued', { id: `r${i}`, text: role, kind: 'subagent', report: { sessionId: `ses_${role}`, role, ticketPath: '', status: 'done', summary: role, report: 'x' } }, i + 1)
   );

@@ -4,8 +4,8 @@ Status: implemented. Runtime ownership and acceptance checks are recorded below.
 
 ## Confirmed scope
 
-- Provide shared subagent spawn, steer, stop, and result retrieval tools, with Spec reviewer and Standards reviewer presets. Reviewer requests require the path to the ticket being reviewed.
-- Do not introduce Runs, a ticket scheduler, or additional agent roles. The existing scout/worker proposal is outside this change.
+- Provide shared subagent spawn, steer, stop, and result retrieval tools, with Spec reviewer and Standards reviewer presets (a Design reviewer preset was added later for UI tickets; it is a third reviewer with its own Settings ladder `design_reviewer`, same rules). Reviewer requests require the path to the ticket being reviewed.
+- Do not introduce Runs, a ticket scheduler, or additional agent roles beyond the reviewers. The existing scout/worker proposal is outside this change.
 - The implementing agent explicitly starts both reviewers after implementing each ticket, following skill instructions. The daemon does not infer implementation completion.
 - Reviewers work independently and return separate reports. The same two reviewer Sessions and conversations persist across all tickets in the specification assigned to the implementing agent. If the assignment is only one ticket, the pair covers that ticket. Returning a report or moving to another ticket does not replace either reviewer. Use existing billion-context folding rather than resetting context.
 - Identify each reviewer by parent Session and reviewer role, without a separate spec or assignment identifier. Repeated spawn requests reuse that reviewer; a different ticket path does not create a fresh reviewer. Continue follow-up work through the existing Session. A new main Session gets its own pair.

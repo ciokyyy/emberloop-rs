@@ -1,16 +1,18 @@
 ---
 name: ember-review
-description: Use when a ticket's diff is ready, or the user asks for a code review. Starts the persistent spec and standards reviewer pair on the ticket path and captured starting point, waits for both reports, checks each finding against the code, and fixes or pushes back with evidence. Reuses the pair across tickets.
+description: Use when a ticket's diff is ready, or the user asks for a code review. Starts the persistent spec and standards reviewer pair, plus the design reviewer when the ticket changes the user interface, on the ticket path and captured starting point, waits for the reports, checks each finding against the code, and fixes or pushes back with evidence. Reuses the reviewers across tickets.
 metadata:
   origin: agent
 ---
 
 # Ember review
 
-Two reviewers, two questions:
+Two reviewers, two questions (a third, for UI tickets, below):
 
 - Spec: does the diff build what the ticket says, all of it, and nothing it excludes?
 - Standards: is the diff built the way this repository requires (`AGENTS.md`, `CODING_STANDARDS.md`, `CONTRIBUTING.md`, the nearest `AGENTS.md`)?
+
+A third reviewer, `design`, runs only on a ticket that changes the user interface (the ticket names a prototype, a screen or a visual acceptance criterion). It answers one question: does the built screen look like the prototype PNG? It opens the PNG, renders the build in a browser, and compares screenshots. Skip it for a ticket with no UI change; never spawn it "to be safe".
 
 The proxy gives each reviewer its role prompt. Do not repeat that prompt in your text.
 
@@ -22,7 +24,7 @@ Requirements before you spawn:
 - `startingPoint`: the SHA captured before the first edit, one short line. A multi-sentence value is refused (`400 Bad Request: A ticket path and captured implementation starting point are required`). No commits: use the empty tree `4b825dc642cb6eb9a060e54bf8d69288fbee4904` and say so in `text`.
 - Pass both as top-level `spawn`/`steer` arguments. Naming them only inside `text` is refused with the same 400, so the reviewer never starts.
 
-Spawn both in the same turn: `spawn role=spec` and `spawn role=standards`, each with `ticketPath`, `startingPoint` and a `text` that gives:
+Spawn both in the same turn (and `role=design` in that turn too when the ticket changes the UI): `spawn role=spec` and `spawn role=standards`, each with `ticketPath`, `startingPoint` and a `text` that gives:
 
 - the scope: ticket number, title, and which design sections and decisions it implements;
 - the diff commands: `git diff <startingPoint>` (covers staged and unstaged) and `git ls-files --others --exclude-standard` for new files. When the tree already carries uncommitted work, `git diff <startingPoint>` shows all of it, so never send that bare diff: scope it with a pathspec to the ticket's files, and name the pre-existing hunks inside a shared file so a reviewer does not report them as ticket findings;
@@ -36,12 +38,14 @@ Spawn both in the same turn: `spawn role=spec` and `spawn role=standards`, each 
 
 Then end your turn with one line naming the reviewers you wait for; an ended turn is how you wait. Make no edit and run no build until both reports arrive: a build can change shared generated output the reviewers are reading. Reports arrive as steers and wake you. Do not `sleep`, and do not loop on `result` (it also lists the reviewer's older reports, so it cannot tell you a new one landed): a sleeping `bash` holds a queued report back until it returns. Pass `batch="review-<ticket NN>"` on both spawns so the two reports wake you once.
 
+Design reviewer specifics: start the dev server or build first and put its URL in `text`, plus the prototype PNG paths for this ticket and the screens and states to check. The reviewer needs a model that reads images; when its report says `read` refused an image, tell the user to set a different Design reviewer model in Settings, and do not review the UI yourself instead. A UI ticket with no visual acceptance criterion (for example `screenshot of <screen> matches prototype/<name>.png`) gets a blocker from it; add the criterion to the ticket and re-steer.
+
 ## Read the reports
 
 - `done` means the review finished, not that it passed.
 - A reviewer that errors or stops did not review. Tell the user and do not retry on your own. A reviewer whose turn ends without a submission (`blocked`, "ended its turn without calling submit") is a different case: tell the user, then steer it once with a narrower brief — at most three files, the ticket delta quoted inline instead of a diff command, and "end with the submit call" — because an over-broad reading turn is the usual cause. One narrowed steer is the only retry; a second silent turn ends the attempt, and a steer that asks only for the missing report still counts as that retry. On a re-review, a silent turn does not erase that role's earlier complete report for the code it read: record the failed attempt under `## Review`, do not claim that role re-reviewed, and treat the earlier verdict as covering only the pre-fix lines. Every steer you send the pair repeats `ticketPath` and `startingPoint`, not only the spawn and the re-review: a steer without them is refused with `400 Bad Request: A ticket path and captured implementation starting point are required`, and that refusal does not resume the reviewer. When that stuck turn will not take the steer, `stop` it and spawn a fresh reviewer of the same role with the same narrowed brief. When a fresh reviewer of that role also ends silently, that is the user's decision, not another steer loop: stop steering, write the role and the attempt count into the ticket's `## Review` section, and say which axis the ticket is missing, so the next reader knows that half is unreviewed.
 - Match each report to its ticket by the ticket named in it and by the paths it says it checked, not by arrival order: a report that names this ticket but examined another ticket's files credits that other ticket, and this ticket still lacks that axis.
-- Present the two reports apart, under `## Spec` and `## Standards`. Do not merge or re-rank them.
+- Present the two reports apart, under `## Spec`, `## Standards` and, when it ran, `## Design`. Do not merge or re-rank them.
 
 ## Act on findings
 
@@ -68,7 +72,7 @@ Do not auto-loop: after one re-review with findings still open, bring them to th
 
 ## Next ticket
 
-Keep the pair. For the next ticket, steer both reviewers with the new `ticketPath`, `startingPoint`, scoped pathspec, and any prior-ticket dirty files still sharing that `startingPoint`. After a commit is amended, state the new SHA. Then compress the review turns and return to `ember-build`.
+Keep the reviewers. For the next ticket, steer each running reviewer (the design reviewer only when that ticket changes the UI) with the new `ticketPath`, `startingPoint`, scoped pathspec, and any prior-ticket dirty files still sharing that `startingPoint`. After a commit is amended, state the new SHA. Then compress the review turns and return to `ember-build`.
 
 ## Credits
 

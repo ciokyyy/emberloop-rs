@@ -3598,6 +3598,7 @@
           "title_model",
           "spec_reviewer",
           "standards_reviewer",
+          "design_reviewer",
           "subagent_tiers",
           "goldfish_tiers",
           "default_model",
@@ -3628,6 +3629,9 @@
           },
           "default_model": {
             "type": "string"
+          },
+          "design_reviewer": {
+            "$ref": "#/components/schemas/FallbackLadder"
           },
           "emergency_threshold_percent": {
             "type": "integer",

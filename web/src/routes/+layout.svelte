@@ -58,6 +58,7 @@
     default_model: 'gemini-3.8-flash',
     spec_reviewer: [{ model: 'gemini-3.8-flash', reasoning_effort: null }],
     standards_reviewer: [{ model: 'gemini-3.8-flash', reasoning_effort: null }],
+    design_reviewer: [{ model: 'gemini-3.8-flash', reasoning_effort: null }],
     subagent_tiers: {
       smol: [{ model: 'gemini-3.8-flash', reasoning_effort: null }],
       mid: [{ model: 'gemini-3.8-flash', reasoning_effort: null }],

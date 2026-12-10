@@ -20,7 +20,7 @@ Ember is one pipeline. Each stage has one job and leaves a file on disk:
 | 3 | `ember-audit` | Fresh-context goldfish reviewers find the holes in the design. | `.scratch/<slug>/audit/*.md`, fixed design |
 | 4 | `ember-slice` | Cut the design into vertical tickets with blocking edges. | `.scratch/<slug>/issues/NN-*.md` |
 | 5 | `ember-build` | Per ticket: test first, root cause before fixes, evidence before claims. | code, tests |
-| 6 | `ember-review` | Per ticket: spec and standards reviewers check the diff. Commit follows the handoff note's `commit:` line, or the user's word. | review reports, commit |
+| 6 | `ember-review` | Per ticket: spec and standards reviewers check the diff; a design reviewer checks screenshots of a UI ticket against the prototype. Commit follows the handoff note's `commit:` line, or the user's word. | review reports, commit |
 
 `ember-wayfind` is an optional stage before 1 for work too big to grill in one pass; it leaves `.scratch/<slug>/wayfinder/` and ends in a confirmed `decisions.md`. `ember-improve-codebase-architecture` runs inside every grill on the touched modules, and stands alone when the user asks for an architecture review. `ember-comments` runs inside `ember-build` and `ember-review` for every comment a diff adds, and stands alone as a sweep when the user asks to clean up or ban comments.
 
@@ -58,7 +58,7 @@ A plan, phase or spec the user names often has no file of that name: a phase liv
 
 This Session is the elephant. It holds why each decision was made, so it stays alive from grill to slice in the planning Session, and from the first ticket to the last in the build Session. Do not hand the work to a fresh Session to "clear context". Fold finished work with `compress` instead.
 
-Goldfish are fresh-context subagents: `ember-audit` goldfish, spec and standards reviewers, and scouts. They never see this conversation. That is their value: they read only what is on disk, so they find what the disk does not say.
+Goldfish are fresh-context subagents: `ember-audit` goldfish, spec, standards and design reviewers, and scouts. They never see this conversation. That is their value: they read only what is on disk, so they find what the disk does not say.
 
 ## Billion-context rules
 
@@ -66,7 +66,7 @@ Goldfish are fresh-context subagents: `ember-audit` goldfish, spec and standards
 - Compress at every boundary: after each stage and after each ticket. Keep verbatim in the summary: artifact paths, decision ids, ticket path, starting-point SHA, open findings, check commands and their last result.
 - Questions put to the user live on disk before they are sent. See "Asking the user".
 - Search before you re-read. Use `search_context` for a folded detail, then `decompress` only when you need the exact words.
-- Reuse subagents. Steer a long-lived worker or reviewer pair across tickets; do not spawn a new one per ticket.
+- Reuse subagents. Steer a long-lived worker or reviewers across tickets; do not spawn a new one per ticket.
 - Use tier `mid` for every worker, scout and goldfish. Use `top` only when the user allows it.
 - Reports arrive as steers. Do not poll, sleep or loop on `result`.
 

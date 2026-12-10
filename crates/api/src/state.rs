@@ -19,6 +19,7 @@ pub struct Settings {
     pub title_model: String,
     pub spec_reviewer: FallbackLadder,
     pub standards_reviewer: FallbackLadder,
+    pub design_reviewer: FallbackLadder,
     pub subagent_tiers: SubagentTiers,
     /// A goldfish's per-tier ladders; an empty tier ladder inherits `subagent_tiers`.
     pub goldfish_tiers: SubagentTiers,
@@ -49,6 +50,7 @@ impl Default for Settings {
             default_model: "gemini-3.8-flash".into(),
             spec_reviewer: FallbackLadder::default(),
             standards_reviewer: FallbackLadder::default(),
+            design_reviewer: FallbackLadder::default(),
             subagent_tiers: SubagentTiers::default(),
             goldfish_tiers: SubagentTiers::empty(),
             proxy_compression: true,

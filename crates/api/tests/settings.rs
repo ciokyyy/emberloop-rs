@@ -95,6 +95,7 @@ async fn reviewer_models_survive_a_daemon_restart() {
                 reasoning_effort: Some("low".into()),
             },
         ]),
+        design_reviewer: api::state::FallbackLadder::single("claude-opus-5-5", Some("high".into())),
         ..Default::default()
     };
     settings.subagent_tiers.smol =
@@ -130,6 +131,7 @@ async fn reviewer_models_survive_a_daemon_restart() {
     assert_eq!(loaded.spec_reviewer.rungs().len(), 2);
     assert_eq!(loaded.spec_reviewer.rungs()[0].model, "claude-opus-5-5");
     assert_eq!(loaded.spec_reviewer.rungs()[1].model, "gemini-3.8-flash");
+    assert_eq!(loaded.design_reviewer.rungs()[0].model, "claude-opus-5-5");
     assert_eq!(
         loaded.standards_reviewer,
         Settings::default().standards_reviewer

@@ -82,7 +82,7 @@ pub const ALL: [Entry; 21] = [
         name: "spawn",
         surface: Surface::Mcp,
         prompt: "tool.spawn.description",
-        schema: r#"{"type":"object","properties":{"role":{"type":"string","enum":["spec","standards","worker","scout","goldfish"]},"tier":{"type":"string","enum":["smol","mid","top"]},"ticketPath":{"type":"string"},"startingPoint":{"type":"string"},"text":{"type":"string"},"title":{"type":"string"},"persona":{"type":"string"},"batch":{"type":"string"}},"required":["role"]}"#,
+        schema: r#"{"type":"object","properties":{"role":{"type":"string","enum":["spec","standards","design","worker","scout","goldfish"]},"tier":{"type":"string","enum":["smol","mid","top"]},"ticketPath":{"type":"string"},"startingPoint":{"type":"string"},"text":{"type":"string"},"title":{"type":"string"},"persona":{"type":"string"},"batch":{"type":"string"}},"required":["role"]}"#,
         roles: ELEPHANT_ONLY,
         needs: SESSION,
         advertise: Advertise::Always,

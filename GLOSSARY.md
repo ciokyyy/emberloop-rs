@@ -21,7 +21,7 @@ A persistent child Session spawned by a parent Session to perform a specialized 
 _Avoid_: Child bot, helper agent
 
 **Reviewer**:
-A Subagent with role `spec` or `standards` that audits changes against a ticket and starting point; singleton per parent and role, using fixed role-specific model settings.
+A Subagent with role `spec`, `standards` or `design` that audits changes against a ticket and starting point (`design` only for tickets that change the user interface, by comparing screenshots of the build with the prototype); singleton per parent and role, using fixed role-specific model settings.
 
 **Worker**:
 A Subagent with full file-editing and shell capabilities that executes delegated implementation tasks.

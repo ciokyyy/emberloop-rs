@@ -54,7 +54,7 @@ pub struct SubagentReport {
 }
 
 pub fn is_reviewer_role(role: &str) -> bool {
-    matches!(role, "spec" | "standards")
+    matches!(role, "spec" | "standards" | "design")
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

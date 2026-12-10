@@ -64,6 +64,7 @@ Rules:
 - `docs:` names the page for behaviour an outside agent or user sees (a tool, setting, endpoint, config key or UI feature); the repository's `AGENTS.md` says where such pages live. A ticket with no such behaviour says `docs: none`.
 - Every acceptance criterion is decidable by a command: name the test, grep, script or path whose result a reviewer reproduces. "Works well" and "is clean" are not criteria. Add one boundary criterion for what must not change (the check command, an existing test, files outside the ticket); a ticket that touches code also states that the lowered-bar grep in `ember-review` finds no hit it did not name. Prefer a check that lives outside the diff (an existing contract test, a golden fixture, a regenerated schema) over an assertion the same ticket writes, because a test the builder writes can be bent to pass.
 - A ticket that builds from a prototype carries a criterion that `git grep --untracked -nE '<Markers from design.md>' -- . ':!.scratch'` prints nothing.
+- A ticket that changes the user interface also carries one visual criterion per screen or state: `screenshot of <screen> at <width> matches prototype/<name>.png`, checked by the design reviewer in `ember-review`. A UI ticket without it gets a design blocker.
 
 ## Hand off
 

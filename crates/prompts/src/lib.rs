@@ -50,6 +50,7 @@ pub const TOOL_SUBMIT: &str = "tool.submit.description";
 pub const TOOL_RETRY_CALL: &str = "tool.retry_call.description";
 pub const REVIEWER_SPEC: &str = "reviewer.spec";
 pub const REVIEWER_STANDARDS: &str = "reviewer.standards";
+pub const REVIEWER_DESIGN: &str = "reviewer.design";
 /// Billion-context nudges (ticket 20). Derived from the reference wording; the
 /// emergency id is its own header over the pressure body. Raw templates: see `PinnedPrompts::pin`.
 pub const NUDGE_FIRST: &str = "nudge.first";
@@ -87,6 +88,7 @@ pub const PROMPT_IDS: &[&str] = &[
     TOOL_RETRY_CALL,
     REVIEWER_SPEC,
     REVIEWER_STANDARDS,
+    REVIEWER_DESIGN,
     SKILL_CATALOG,
     ACP_STATUS_REPORT,
     NUDGE_FIRST,
@@ -152,6 +154,7 @@ pub fn default_text(id: &str) -> &'static str {
         TOOL_RETRY_CALL => defaults::TOOL_RETRY_CALL,
         REVIEWER_SPEC => defaults::REVIEWER_SPEC,
         REVIEWER_STANDARDS => defaults::REVIEWER_STANDARDS,
+        REVIEWER_DESIGN => defaults::REVIEWER_DESIGN,
 
         ACP_STATUS_REPORT => defaults::ACP_STATUS_REPORT,
         NUDGE_FIRST => defaults::NUDGE_FIRST,

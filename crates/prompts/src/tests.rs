@@ -532,6 +532,10 @@ fn reviewer_prompts_separate_blockers_from_nits_and_block_on_missing_tests() {
             "{id}"
         );
     }
+    let design = default_text(REVIEWER_DESIGN);
+    assert!(design.contains("**Blockers**") && design.contains("**Optional nits**"));
+    assert!(design.contains("takes no image input"), "{design}");
+    assert!(design.contains("agent-browser"), "{design}");
     let standards = default_text(REVIEWER_STANDARDS);
     assert!(standards.contains("code-health verdict"), "{standards}");
     assert!(standards.contains("not perfection"), "{standards}");

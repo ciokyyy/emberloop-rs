@@ -19,6 +19,7 @@
   const ROLE_LABELS: Record<string, string> = {
     spec: 'Spec reviewer',
     standards: 'Standards reviewer',
+    design: 'Design reviewer',
     worker: 'Worker',
     scout: 'Scout',
     goldfish: 'Goldfish'

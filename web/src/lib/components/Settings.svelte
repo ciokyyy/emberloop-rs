@@ -47,7 +47,8 @@
 
   const subagents = [
     { key: 'spec_reviewer', name: 'Spec reviewer', description: 'Checks ticket requirements, missing work and scope creep.' },
-    { key: 'standards_reviewer', name: 'Standards reviewer', description: 'Checks repository standards and code smells.' }
+    { key: 'standards_reviewer', name: 'Standards reviewer', description: 'Checks repository standards and code smells.' },
+    { key: 'design_reviewer', name: 'Design reviewer', description: 'Checks a UI ticket against its prototype with screenshots; needs a model that reads images.' }
   ] as const;
 
   const tiers = [

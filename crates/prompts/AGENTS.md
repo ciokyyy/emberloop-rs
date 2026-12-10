@@ -2,7 +2,7 @@
 
 ## Reviewer subagents
 
-`reviewer.spec` and `reviewer.standards` are the authoritative pinned reviewer briefs, adapted from the original `code-review` skill and Google's code review standard (separate `Blockers` and `Optional nits`, missing tests for non-trivial behavior are blockers, and `reviewer.standards` opens with a one-line code-health verdict without blocking healthy diffs over optional smells). The skill dispatches assignments without duplicating these prompts. The five `tool.{spawn,steer,stop,result,submit}.description` ids describe the shared Subagent tools (`spec`, `standards`, `worker`, `scout`); register every prompt in `PROMPT_IDS` and `default_text`.
+`reviewer.spec`, `reviewer.standards` and `reviewer.design` are the authoritative pinned reviewer briefs, adapted from the original `code-review` skill and Google's code review standard (separate `Blockers` and `Optional nits`, missing tests for non-trivial behavior are blockers, and `reviewer.standards` opens with a one-line code-health verdict without blocking healthy diffs over optional smells). The skill dispatches assignments without duplicating these prompts. The five `tool.{spawn,steer,stop,result,submit}.description` ids describe the shared Subagent tools (`spec`, `standards`, `design`, `worker`, `scout`); register every prompt in `PROMPT_IDS` and `default_text`.
 
 
 ## Purpose
