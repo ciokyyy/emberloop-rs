@@ -33,3 +33,9 @@ it('puts the Session list on the Sessions tab', () => {
   expect(screen.getByText('the session list')).toBeTruthy();
   expect(screen.getByRole('tab', { name: 'Sessions' }).getAttribute('aria-selected')).toBe('true');
 });
+
+it('hides the Sessions tab on wide screens, where the sidebar lists the Sessions', () => {
+  render(ProjectPage, { project, tab: 'general' });
+  expect(screen.getByRole('tab', { name: 'Sessions' }).classList.contains('lg:hidden')).toBe(true);
+  expect(screen.getByRole('tab', { name: 'General' }).classList.contains('lg:hidden')).toBe(false);
+});

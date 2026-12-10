@@ -35,7 +35,7 @@
 
 <div class="flex min-w-0 flex-1 items-center gap-3">
   <Select label="Project" placeholder="Select a Project"
-    class="h-9 min-w-0 shrink rounded-lg border-border bg-surface-1 px-3 hover:bg-surface-2"
+    class="h-9 min-w-0 shrink rounded-lg border-border bg-surface-1 px-3 hover:bg-surface-2 lg:hidden"
     value={projectId ?? ''} onchange={pick}
     options={[{ value: ADD, label: '+ Add project' }, ...projects.map((project) => ({ value: project.id, label: `${project.name} — ${project.root}` }))]}>
     {#snippet trigger(name: string)}
@@ -53,5 +53,5 @@
   >
     + New session
   </button>
-  <SettingsMenu {onsettings} {onstatus} {onproviders} {onusage} />
+  <div class="lg:hidden"><SettingsMenu {onsettings} {onstatus} {onproviders} {onusage} /></div>
 </div>

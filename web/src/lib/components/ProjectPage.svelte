@@ -48,7 +48,7 @@
   <div class="shrink-0 border-b border-border">
     <div class="relative mx-auto flex w-full max-w-[720px] gap-4 overflow-x-auto px-4 sm:gap-10 sm:px-6" role="tablist" aria-label="Project settings">
       {#each PROJECT_TABS as item (item)}
-        <a bind:this={tabEls[item]} href={projectPath(project.id, item)} role="tab" aria-selected={tab === item} class={activeTabClass(item)}>
+        <a bind:this={tabEls[item]} href={projectPath(project.id, item)} role="tab" aria-selected={tab === item} class={cn(activeTabClass(item), item === 'sessions' && 'lg:hidden')}>
           {LABELS[item]}
         </a>
       {/each}

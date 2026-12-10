@@ -118,6 +118,18 @@
     if (target) void goto(target, { replaceState: true });
   });
 
+  let wide = $state(false);
+  $effect(() => {
+    const query = window.matchMedia('(min-width: 1024px)');
+    const update = () => (wide = query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  });
+  $effect(() => {
+    if (wide && scope && view === 'project' && projectTab === 'sessions') void goto(projectPath(scope, 'general'), { replaceState: true });
+  });
+
   beforeNavigate((navigation) => {
     if (view === 'design' && navigation.to && !navigation.willUnload && navigation.to.url.pathname !== page.url.pathname) {
       navigation.cancel();
@@ -526,7 +538,7 @@
 <svelte:head><title>{heading} · Emberloop</title></svelte:head>
 
 <div class="flex h-full">
-  {#if view !== 'project' && view !== 'design'}
+  {#if view !== 'design'}
     <Sidebar
       {projects}
       projectId={activeProject?.id ?? null}
@@ -599,9 +611,11 @@
         <RotateCw class="size-4" />
       </button>
       {#if activeProject}
-        <ProjectHeaderActions
-          onopenproject={() => void goto(projectPath(activeProject.id, 'general'))}
-        />
+        <div class="lg:hidden">
+          <ProjectHeaderActions
+            onopenproject={() => void goto(projectPath(activeProject.id, 'general'))}
+          />
+        </div>
       {/if}
       {/if}
 

@@ -65,6 +65,15 @@
         <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 fill-none stroke-current stroke-[1.75] text-fg-3" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
       {/snippet}
     </Select>
+    <button
+      type="button"
+      class="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-1 text-fg-2 hover:bg-surface-2 hover:text-fg-1"
+      aria-label="Project settings"
+      title="Project settings"
+      onclick={onprojectsettings}
+    >
+      <SlidersHorizontal class="size-4" />
+    </button>
   </div>
   <div class="shrink-0 px-3 pt-3">
     <button
@@ -79,16 +88,7 @@
   <div class="min-h-0 flex-1 overflow-y-auto">
     <SessionList compact {projects} {projectId} {selectedId} {models} {sessions} {statuses} {builds} {onselect} {onrename} {ondelete} />
   </div>
-  <div class="flex shrink-0 items-center gap-2 border-t border-border p-3">
-    <button
-      type="button"
-      class="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-surface-1 px-3 text-[13px] text-fg-2 hover:bg-surface-2 hover:text-fg-1"
-      aria-label="Project settings"
-      onclick={onprojectsettings}
-    >
-      <SlidersHorizontal class="size-4 shrink-0" />
-      <span class="truncate">Project settings</span>
-    </button>
-    <SettingsMenu up {onsettings} {onstatus} {onproviders} {onusage} />
+  <div class="flex shrink-0 border-t border-border p-3">
+    <SettingsMenu up block {onsettings} {onstatus} {onproviders} {onusage} />
   </div>
 </aside>
