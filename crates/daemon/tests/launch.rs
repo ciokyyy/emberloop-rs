@@ -87,6 +87,7 @@ fn assert_wiring(fixture: &Fixture, wiring: &harness::HarnessWiring) {
         ("EMBERLOOP_IMAGE_INPUT", "0"),
         ("EMBERLOOP_REVIEWER", "0"),
         ("EMBERLOOP_SUBAGENT_ROLE", ""),
+        ("EMBERLOOP_PROJECT_ENV", r#"{"EL_EXECUTE_ONLY":"1"}"#),
     ]
     .map(|(key, value)| (key.to_string(), value.to_string()))
     .to_vec();

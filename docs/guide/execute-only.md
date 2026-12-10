@@ -1,13 +1,13 @@
 # Execute-only mode
 
-By default a Session sees `execute` plus `read`, `edit`, `bash`, `grep` and the other tools as separate tools. Execute-only mode shows the model one tool, `execute`. Every other tool stays callable inside a script as `tools.<name>(...)`. A subagent (worker, scout, reviewer) also keeps `submit`, because it ends its turn with it.
+Every Session sees one tool, `execute`. Every other tool (`read`, `edit`, `bash`, `grep` and the rest) stays callable inside a script as `tools.<name>(...)`. A subagent (worker, scout, reviewer) also keeps `submit`, because it ends its turn with it.
 
-## Turn it on
+## Turn it off
 
-Add this variable in the Project's Env tab:
+Execute-only is the default. To give one Project the full tool list, add this variable in its Env tab:
 
 ```
-EL_EXECUTE_ONLY=1
+EL_EXECUTE_ONLY=0
 ```
 
 It applies to Sessions started after the change. Remove the variable to go back.

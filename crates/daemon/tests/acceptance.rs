@@ -322,16 +322,19 @@ async fn acceptance_8_background_process_is_adopted_after_restart() {
         .into_iter()
         .map(|tool| tool.name.to_string())
         .collect();
-    assert!(names.contains(&"read".to_string()), "{names:?}");
-    assert!(names.contains(&"background".to_string()), "{names:?}");
+    assert_eq!(names, ["execute"]);
     let execute = mcp
         .tools()
         .into_iter()
         .find(|tool| tool.name == "execute")
         .unwrap();
-    assert_eq!(
-        execute.description.as_deref(),
-        Some("OVERRIDE-EXECUTE-DESCRIPTION")
+    assert!(
+        execute
+            .description
+            .as_deref()
+            .is_some_and(|text| text.starts_with("OVERRIDE-EXECUTE-DESCRIPTION")),
+        "{:?}",
+        execute.description
     );
 }
 #[tokio::test]

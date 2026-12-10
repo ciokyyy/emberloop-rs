@@ -38,6 +38,9 @@ impl SessionLaunch {
         let id = &params.meta.id;
         let base_url = params.base_url.trim_end_matches('/').to_string();
         let reviewer = params.meta.reviewer.as_ref();
+        let mut env = params.project.env.clone();
+        env.entry("EL_EXECUTE_ONLY".into())
+            .or_insert_with(|| "1".into());
         Self {
             project_root: params.project.root.clone(),
             spill: params.data_root.session_spill_dir(id),
@@ -53,7 +56,7 @@ impl SessionLaunch {
             model: params.meta.model.clone(),
             thought_level: params.meta.thought_level.clone(),
             resume_token: params.meta.resume_token.clone(),
-            env: params.project.env.clone(),
+            env,
         }
     }
 
@@ -224,7 +227,7 @@ mod tests {
             .iter()
             .find(|(name, _)| name == "EMBERLOOP_PROJECT_ENV")
             .map(|(_, value)| value.as_str());
-        assert_eq!(carried, Some(r#"{"TOKEN":"abc"}"#));
+        assert_eq!(carried, Some(r#"{"EL_EXECUTE_ONLY":"1","TOKEN":"abc"}"#));
         assert_eq!(
             launch
                 .tool_config()
