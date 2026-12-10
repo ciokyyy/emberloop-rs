@@ -99,7 +99,7 @@
   }
 </script>
 
-<div class="flex min-h-0 flex-1 flex-col overflow-auto p-6">
+<div class="flex shrink-0 flex-col p-6">
   <section class="grid w-full max-w-2xl gap-3">
     <div class="flex items-center gap-2">
       <h2 class="text-[14px] font-semibold text-fg-1">MCP servers</h2>

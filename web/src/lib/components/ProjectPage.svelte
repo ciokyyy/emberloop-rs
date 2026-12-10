@@ -80,7 +80,7 @@
     {#key project.id}<ProjectRules {project} />{/key}
   {:else if tab === 'mcp'}
     {#key project.id}
-      <div class="px-6 pt-6"><CraftApps {project} {onupdate} {onopendesign} /></div>
+      <div class="shrink-0 px-6 pt-6"><CraftApps {project} {onupdate} {onopendesign} /></div>
       <McpTools {project} {onupdate} />
     {/key}
   {:else if tab === 'env'}
