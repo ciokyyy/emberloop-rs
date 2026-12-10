@@ -57,7 +57,7 @@ pub fn ensure_design_file(project_root: &Path) -> std::io::Result<PathBuf> {
 pub fn default_entry() -> Value {
     json!({
         "command": CLI,
-        "args": ["mcp"],
+        "args": crate::craft::mcp_args(SERVER),
         "enabled": true,
         "gated": true,
         "summary": SUMMARY

@@ -65,6 +65,17 @@ fn insert(config: &mut Value, config_root: &Path) -> Option<bool> {
             changed = true;
         }
     }
+    for name in ["figcraft", "texturecraft", "wordcraft"] {
+        if let Some(entry) = servers.get_mut(name).and_then(Value::as_object_mut) {
+            if entry.get("args") == Some(&serde_json::json!(["mcp"])) {
+                entry.insert(
+                    "args".into(),
+                    serde_json::json!(tools::craft::mcp_args(name)),
+                );
+                changed = true;
+            }
+        }
+    }
     Some(changed)
 }
 
@@ -139,6 +150,33 @@ mod tests {
             std::fs::read_to_string(&file).unwrap(),
             first,
             "a second run writes nothing"
+        );
+    }
+
+    #[test]
+    fn ensure_gives_an_old_entry_the_automation_roots() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("mcp.json");
+        std::fs::write(
+            &file,
+            r#"{"mcpServers":{"wordcraft":{"command":"wordcraft-cli","args":["mcp"]},"texturecraft":{"command":"texturecraft-cli","args":["mcp","--mine"]}}}"#,
+        )
+        .unwrap();
+
+        assert!(ensure(dir.path()));
+        let config: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            config["mcpServers"]["wordcraft"]["args"][3],
+            "--automation-write-root"
+        );
+        assert_eq!(
+            config["mcpServers"]["figcraft"]["args"][1],
+            "--automation-read-root"
+        );
+        assert_eq!(
+            config["mcpServers"]["texturecraft"]["args"],
+            serde_json::json!(["mcp", "--mine"]),
+            "an edited entry is kept"
         );
     }
 }

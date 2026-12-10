@@ -972,7 +972,13 @@ async fn connect_stdio(
     let mut command =
         tokio::process::Command::new(server.entry.command.clone().unwrap_or_default());
     command
-        .args(&server.entry.args)
+        .args(
+            server
+                .entry
+                .args
+                .iter()
+                .map(|arg| arg.replace("{root}", &root.to_string_lossy())),
+        )
         .envs(project_env)
         .envs(&server.entry.env)
         .current_dir(root);

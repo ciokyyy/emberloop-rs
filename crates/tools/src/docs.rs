@@ -107,7 +107,7 @@ fn render_mcp(toolbox: &Toolbox) -> String {
 - `url` (string): remote endpoint instead of `command`; takes no `args`.
 - `transport` (`"http"` or `"sse"`, default `"http"`): protocol for a `url` entry.
 - `headers` (object): request headers for a `url` entry, sent on every request.
-- `args` (string[]): command-line arguments.
+- `args` (string[]): command-line arguments; `{{root}}` in one becomes the Session's root folder.
 - `env` (object): additional environment variables for that server process only.
 - `include` (string[]): optional tool allowlist (empty = all server tools).
 - `exclude` (string[]): optional tool denylist applied after `include`.

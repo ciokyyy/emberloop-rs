@@ -118,11 +118,24 @@ pub const APPS: &[Craft] = &[
 pub fn default_entry(app: &Craft) -> Value {
     json!({
         "command": app.cli,
-        "args": ["mcp"],
+        "args": mcp_args(app.name),
         "enabled": true,
         "gated": true,
         "summary": app.summary
     })
+}
+
+pub fn mcp_args(server: &str) -> Vec<&'static str> {
+    let mut args = vec!["mcp"];
+    if ["figcraft", "texturecraft", "wordcraft"].contains(&server) {
+        args.extend([
+            "--automation-read-root",
+            "{root}",
+            "--automation-write-root",
+            "{root}",
+        ]);
+    }
+    args
 }
 
 pub fn installed(cli: &str) -> bool {
@@ -148,6 +161,18 @@ pub fn editor(root: &std::path::Path, name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_apps_that_demand_roots_get_them() {
+        assert_eq!(mcp_args("cadcraft"), ["mcp"]);
+        for app in ["figcraft", "texturecraft", "wordcraft"] {
+            let args = mcp_args(app);
+            assert_eq!(args[1], "--automation-read-root");
+            assert_eq!(args[3], "--automation-write-root");
+            assert_eq!(&args[2], &args[4]);
+            assert_eq!(args[2], "{root}");
+        }
+    }
 
     #[test]
     fn every_app_is_unique_and_gated() {

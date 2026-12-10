@@ -21,10 +21,15 @@ mcp() {
   local cli=$1
   command -v "$cli" >/dev/null 2>&1 || { echo 'fail no-cli'; return; }
   timeout 20 python3 - "$cli" <<'PY'
-import json, queue, subprocess, sys, threading, time
+import json, queue, subprocess, sys, tempfile, threading, time
 
 child = subprocess.Popen(
-    [sys.argv[1], "mcp"],
+    [sys.argv[1], "mcp"]
+    + (
+        ["--automation-read-root", tempfile.gettempdir(), "--automation-write-root", tempfile.gettempdir()]
+        if sys.argv[1] in ("figcraft-cli", "texturecraft-cli", "wordcraft-cli")
+        else []
+    ),
     stdin=subprocess.PIPE,
     stdout=subprocess.PIPE,
     stderr=subprocess.DEVNULL,

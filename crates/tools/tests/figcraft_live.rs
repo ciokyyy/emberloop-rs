@@ -53,7 +53,7 @@ async fn clients_share_one_project_document_and_rejoin_after_server_restart() {
     std::fs::write(
         &config,
         json!({"mcpServers":{"figcraft":{
-            "command":"figcraft-cli", "args":["mcp"],
+            "command":"figcraft-cli", "args":tools::craft::mcp_args("figcraft"),
             "env":{"FIGCRAFT_LIVE_DIR":dir.path().join("links"),"FIGCRAFT_SERVER_DATA":data}
         }}})
         .to_string(),
