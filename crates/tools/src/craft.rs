@@ -135,6 +135,9 @@ pub fn mcp_args(server: &str) -> Vec<&'static str> {
             "{root}",
         ]);
     }
+    if server == "figcraft" {
+        args.extend(["--automation-allow-server", "ws://127.0.0.1:47900/"]);
+    }
     args
 }
 
@@ -172,6 +175,8 @@ mod tests {
             assert_eq!(&args[2], &args[4]);
             assert_eq!(args[2], "{root}");
         }
+        assert!(mcp_args("figcraft").contains(&"--automation-allow-server"));
+        assert!(!mcp_args("wordcraft").contains(&"--automation-allow-server"));
     }
 
     #[test]

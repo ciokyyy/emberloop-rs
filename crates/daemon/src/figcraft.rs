@@ -67,7 +67,17 @@ fn insert(config: &mut Value, config_root: &Path) -> Option<bool> {
     }
     for name in ["figcraft", "texturecraft", "wordcraft"] {
         if let Some(entry) = servers.get_mut(name).and_then(Value::as_object_mut) {
-            if entry.get("args") == Some(&serde_json::json!(["mcp"])) {
+            let args = entry.get("args");
+            let roots_only = serde_json::json!([
+                "mcp",
+                "--automation-read-root",
+                "{root}",
+                "--automation-write-root",
+                "{root}"
+            ]);
+            if args == Some(&serde_json::json!(["mcp"]))
+                || (name == "figcraft" && args == Some(&roots_only))
+            {
                 entry.insert(
                     "args".into(),
                     serde_json::json!(tools::craft::mcp_args(name)),
@@ -159,7 +169,7 @@ mod tests {
         let file = dir.path().join("mcp.json");
         std::fs::write(
             &file,
-            r#"{"mcpServers":{"wordcraft":{"command":"wordcraft-cli","args":["mcp"]},"texturecraft":{"command":"texturecraft-cli","args":["mcp","--mine"]}}}"#,
+            r#"{"mcpServers":{"figcraft":{"command":"figcraft-cli","args":["mcp","--automation-read-root","{root}","--automation-write-root","{root}"]},"wordcraft":{"command":"wordcraft-cli","args":["mcp"]},"texturecraft":{"command":"texturecraft-cli","args":["mcp","--mine"]}}}"#,
         )
         .unwrap();
 
@@ -172,6 +182,10 @@ mod tests {
         assert_eq!(
             config["mcpServers"]["figcraft"]["args"][1],
             "--automation-read-root"
+        );
+        assert_eq!(
+            config["mcpServers"]["figcraft"]["args"][5], "--automation-allow-server",
+            "figcraft must be allowed to join the live server"
         );
         assert_eq!(
             config["mcpServers"]["texturecraft"]["args"],

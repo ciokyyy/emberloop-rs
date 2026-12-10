@@ -222,9 +222,77 @@ fn obscura() -> Option<&'static Path> {
     FOUND.get_or_init(|| system_binary("obscura")).as_deref()
 }
 
+pub fn reap_orphans() -> usize {
+    let browsers = headless_browsers();
+    let mut doomed: Vec<i32> = browsers
+        .iter()
+        .filter(|(_, parent)| *parent == 1)
+        .map(|(pid, _)| *pid)
+        .collect();
+    let mut next = 0;
+    while next < doomed.len() {
+        let parent = doomed[next];
+        next += 1;
+        doomed.extend(
+            browsers
+                .iter()
+                .filter(|(_, other)| *other == parent)
+                .map(|(pid, _)| *pid),
+        );
+    }
+    for pid in &doomed {
+        unsafe { libc::kill(*pid, libc::SIGKILL) };
+    }
+    doomed.len()
+}
+
+fn headless_browsers() -> Vec<(i32, i32)> {
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    dir.flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
+        .filter_map(|pid| {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+            let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+            is_headless_chrome(&cmdline).then_some((pid, parent_of(&stat)?))
+        })
+        .collect()
+}
+
+fn parent_of(stat: &str) -> Option<i32> {
+    stat.rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
+}
+
+fn is_headless_chrome(cmdline: &[u8]) -> bool {
+    let args: Vec<&[u8]> = cmdline.split(|byte| *byte == 0).collect();
+    let exe = String::from_utf8_lossy(args[0]);
+    let name = exe.rsplit('/').next().unwrap_or_default();
+    name.contains("headless-shell")
+        || (name.contains("chrome") && args.iter().any(|arg| arg.starts_with(b"--headless")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_headless_chrome_with_a_dead_parent_is_an_orphan_browser() {
+        assert_eq!(parent_of("12 (chrome (x)) S 1 12 12 0"), Some(1));
+        assert!(is_headless_chrome(
+            b"/c/chrome-headless-shell\0--no-sandbox\0"
+        ));
+        assert!(is_headless_chrome(b"/c/chrome\0--headless=new\0"));
+        assert!(!is_headless_chrome(
+            b"/usr/bin/chrome\0--user-data-dir=/x\0"
+        ));
+        assert!(!is_headless_chrome(b"sh\0-c\0chrome --headless\0"));
+    }
 
     fn touch(path: &Path) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
