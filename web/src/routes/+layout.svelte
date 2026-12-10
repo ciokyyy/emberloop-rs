@@ -14,7 +14,7 @@
     SessionStatus,
     Settings as SettingsDto
   } from '$lib/api/types';
-  import { fadeAt, slideDown } from '$lib/motion';
+  import { slideDown } from '$lib/motion';
   import { playAlert, registerWorker, reportVisible, unlockSound } from '$lib/notify';
   import SessionDialog from '$lib/components/SessionDialog.svelte';
   import CacheView from '$lib/components/CacheView.svelte';
@@ -24,30 +24,28 @@
   import Feed from '$lib/components/Feed.svelte';
   import DraftSession from '$lib/components/DraftSession.svelte';
   import NewSessionDialog from '$lib/components/NewSessionDialog.svelte';
-  import PlanCard from '$lib/components/PlanCard.svelte';
   import Providers from '$lib/components/Providers.svelte';
   import Usage from '$lib/components/Usage.svelte';
   import Skills from '$lib/components/Skills.svelte';
   import SkillDetail from '$lib/components/SkillDetail.svelte';
   import Settings from '$lib/components/Settings.svelte';
   import Status from '$lib/components/Status.svelte';
-  import Sidebar from '$lib/components/Sidebar.svelte';
-  import WorkingIndicator from '$lib/components/WorkingIndicator.svelte';
+  import ProjectBar from '$lib/components/ProjectBar.svelte';
+  import SessionList from '$lib/components/SessionList.svelte';
   import FigcraftView from '$lib/components/FigcraftView.svelte';
-  import ProjectDrawer from '$lib/components/ProjectDrawer.svelte';
+  import Sidebar from '$lib/components/Sidebar.svelte';
   import ProjectHeaderActions from '$lib/components/ProjectHeaderActions.svelte';
   import ProjectPage from '$lib/components/ProjectPage.svelte';
   import SessionMenu from '$lib/components/SessionMenu.svelte';
-  import { Menu, RotateCw } from '@lucide/svelte';
+  import { ChevronLeft, RotateCw } from '@lucide/svelte';
   import { applyEvent, applySnapshot, emptyFeedState, statusOf, type FeedState } from '$lib/feed';
-  import { firstThinkingSentence } from '$lib/compactFeed';
+  import { loadToTurnStart } from '$lib/history';
   import { chosenWindow } from '$lib/contextMeter';
   import { splitAttachments, toPromptFile, toPromptImage } from '$lib/images';
   import { modelIconId } from '$lib/brands';
-  import { afterProjectDelete, cachePath, designPath, newPath, newSessionProjects, projectPath, projectTabOf, projectTabRedirect, sessionPath, skillPath, viewOf, viewPath, type Page, type View } from '$lib/route';
+  import { afterProjectDelete, afterSessionDeletePath, cachePath, chosenDraftModel, designPath, missingSessionPath, newPath, newSessionProjects, projectPath, projectSwitchPath, projectTabOf, projectTabRedirect, sessionPath, skillPath, viewOf, viewPath, type Page, type View } from '$lib/route';
 
   let { children } = $props();
-  /** The Skill page's SKILL.md path, which its component loads and the header shows. */
   let skillPathText = $state('');
   let projects = $state<Project[]>([]);
   let sessions = $state<Session[]>([]);
@@ -68,10 +66,6 @@
     goldfish_tiers: { smol: [], mid: [], top: [] },
     proxy_compression: true,
     ponytail_default_level: 'full',
-    todo_reminders: true,
-    todo_reminders_max: 3,
-    todo_auto_expand: true,
-    todo_hide_when_done: true,
     max_context_limit: 20,
     min_pressure_benefit_tokens: 0,
     emergency_threshold_percent: 25,
@@ -82,7 +76,6 @@
     tier2_trigger: 1000,
     tier3_trigger: 2000,
     base_url: '',
-    ctx_spill_enabled: false,
     allowed_roots: []
   });
   let log = $state<SessionEvent[]>([]);
@@ -97,10 +90,7 @@
   let newProject = $state(false);
   let draftModel = $state('');
   let draftProject: string | null = null;
-  let drawer = $state(false);
-  let projectDrawerOpen = $state(false);
   let settingsSaving = $state(false);
-  let notice = $state<{ title: string; failed: boolean; sessionId: string } | null>(null);
 
   let source: EventSource | null = null;
   let statusSource: EventSource | null = null;
@@ -138,18 +128,8 @@
   const activeProject = $derived(scopeProject ?? projectOf ?? projects[0] ?? null);
   const draftOf = $derived(models.find((model) => model.id === draftModel) ?? null);
   const working = $derived(feed.status === 'working');
-  const activeTail = $derived.by(() => {
-    const tail = feed.items.at(-1);
-    if (tail?.kind === 'thinking') {
-      return { tool: 'thinking', title: tail.text?.trim() ? firstThinkingSentence(tail.text) : '' };
-    }
-    if (tail?.kind !== 'tool' || tail.finished) return { tool: '', title: '' };
-    const title = typeof tail.display?.title === 'string' ? tail.display.title : '';
-    return { tool: tail.tool || tail.name || '', title };
-  });
-  const activeTool = $derived(activeTail.tool);
-  const activeToolTitle = $derived(activeTail.title);
   const currentModel = $derived(models.find((model) => model.id === current?.model) ?? null);
+  const liveThinking = $derived(currentModel?.source !== 'agy' && currentModel?.source !== 'claude');
   const contextSize = $derived(chosenWindow(currentModel?.context_window, feed.usage?.window));
 
 
@@ -184,12 +164,8 @@
       sessions = loadedSessions;
       models = loadedModels;
       settings = loadedSettings;
-      const fallback = [...loadedSessions].sort((a, b) => b.updatedAt - a.updatedAt)[0];
-      const wanted = page.params.session;
-      const known = loadedSessions.some((session) => session.id === wanted);
-      if (fallback && view === 'session' && !known) {
-        await goto(sessionPath(fallback.projectId, fallback.id), { replaceState: true });
-      }
+      const redir = missingSessionPath(loadedSessions, view, page.params.session);
+      if (redir) await goto(redir, { replaceState: true });
     } catch (cause) {
       fail(cause);
     } finally {
@@ -275,11 +251,7 @@
       const finished = batch.find(
         (event) => event.at >= openedAt && (event.kind === 'error' || (event.kind === 'status' && event.data.state === 'idle'))
       );
-      if (finished && document.visibilityState === 'visible') {
-        const failed = finished.kind === 'error';
-        notice = { title: failed ? 'The turn failed.' : 'The turn finished.', failed, sessionId: id };
-        playAlert(failed);
-      }
+      if (finished && document.visibilityState === 'visible') playAlert(finished.kind === 'error');
       feed = batch.reduce(applyEvent, feed);
     };
     const schedule = () => {
@@ -324,13 +296,13 @@
     if (!id || loadingMore || !hasMore) return;
     loadingMore = true;
     try {
-      const page = await api.history(id, log[0]?.seq ?? 0, PAGE);
+      const next = await loadToTurnStart(log, (before, limit) => api.history(id, before, limit), PAGE);
       if (selected !== id) return;
-      if (page.length === 0) {
+      if (next.length === log.length) {
         historyExhausted = true;
         return;
       }
-      log = [...page, ...log];
+      log = next;
       feed = { ...log.reduce(applyEvent, emptyFeedState()), status: feed.status, usage: feed.usage };
     } catch (cause) {
       fail(cause);
@@ -340,14 +312,12 @@
   }
 
   function select(id: string) {
-    drawer = false;
     const pick = sessions.find((session) => session.id === id);
     if (pick) void goto(sessionPath(pick.projectId, id));
   }
 
   function openView(next: Page) {
-    drawer = false;
-    void goto(viewPath(scope ?? projectOf?.id ?? projects[0]?.id ?? null, next));
+    void goto(viewPath(activeProject?.id ?? null, next));
   }
 
   function openCache() {
@@ -374,8 +344,7 @@
   });
 
   function startSession() {
-    const projectId = scope ?? projects[0]?.id ?? null;
-    if (projectId) return void goto(newPath(projectId));
+    if (activeProject) return void goto(newPath(activeProject.id));
     newProject = true;
     newOpen = true;
   }
@@ -383,11 +352,11 @@
   $effect(() => {
     if (view !== 'new' || !models.length || draftProject === scope) return;
     draftProject = scope;
-    draftModel = models.some((entry) => entry.id === settings.default_model) ? settings.default_model : models[0].id;
+    draftModel = chosenDraftModel(models, settings.default_model);
   });
 
   async function sendDraft(text: string, files: File[], thoughtLevel: string) {
-    const projectId = scope ?? projects[0]?.id;
+    const projectId = activeProject?.id;
     if (!projectId) throw new Error('Choose a Project first.');
     if (!draftModel) throw new Error('Choose a model first.');
     const split = splitAttachments(files);
@@ -424,12 +393,7 @@
   }
 
   function selectProject(id: string) {
-    const latest = sessions
-      .filter((session) => session.projectId === id)
-      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
-    if (view === 'project') return void goto(projectPath(id, projectTab));
-    const page = view === 'session' || view === 'new' || view === 'cache' || view === 'spec' ? 'settings' : view === 'skill' ? 'skills' : view;
-    void goto(latest ? sessionPath(id, latest.id) : viewPath(id, page));
+    void goto(projectSwitchPath(id, sessions, view, projectTab));
   }
   async function renameSession(session: Session, title: string) {
     if (title === session.title) return;
@@ -445,10 +409,8 @@
     try {
       await api.deleteSession(session.id);
       sessions = sessions.filter((item) => item.id !== session.id);
-      if (selected === session.id) {
-        const next = sessions.find((item) => item.projectId === session.projectId) ?? sessions[0];
-        await goto(next ? sessionPath(next.projectId, next.id) : '/');
-      }
+      const nextPath = afterSessionDeletePath(sessions, session.id, selected, session.projectId);
+      if (nextPath) await goto(nextPath);
     } catch (cause) {
       fail(cause);
     }
@@ -539,58 +501,54 @@
   }
 </script>
 
-<svelte:window onkeydown={(event) => { if (drawer && event.key === 'Escape') drawer = false; }} />
 
 <div class="flex h-full">
-  {#if drawer}
-    <button
-      class="drawer-scrim {view === 'design' ? '' : 'md:hidden'}"
-      aria-label="Close sessions"
-      onclick={() => (drawer = false)}
-      transition:fadeAt
-    ></button>
-  {/if}
-
-  {#if view !== 'design' || drawer}
-    <aside
-      class="drawer w-[var(--drawer-width)] shrink-0 {drawer ? 'open' : ''} {view === 'design'
-        ? 'drawer-floating'
-        : ''}"
-    >
+  {#if view !== 'project' && view !== 'design'}
     <Sidebar
       {projects}
       projectId={scope}
-      {sessions}
+      selectedId={selected}
       {models}
+      {sessions}
       {statuses}
       {builds}
-      selectedId={view === 'session' || view === 'cache' || view === 'spec' ? selected : null}
-      draftModel={view === 'new' && scope ? draftModel : null}
-      ondraft={() => { if (scope) void goto(newPath(scope)); }}
-      settingsActive={view === 'settings'}
-      statusActive={view === 'status'}
-      providersActive={view === 'providers'}
-      usageActive={view === 'usage'}
       onselect={select}
+      onrename={(session, title) => void renameSession(session, title)}
+      ondelete={(session) => void deleteSession(session)}
       onselectproject={selectProject}
       onnew={startSession}
       onnewproject={() => {
         newProject = true;
         newOpen = true;
       }}
-      onrename={(session, title) => void renameSession(session, title)}
-      ondelete={(session) => void deleteSession(session)}
+      onprojectsettings={() => activeProject && void goto(projectPath(activeProject.id, 'general'))}
       onsettings={() => openView('settings')}
       onstatus={() => openView('status')}
       onproviders={() => openView('providers')}
       onusage={() => openView('usage')}
     />
-    </aside>
   {/if}
-
   <main class="flex min-w-0 flex-1 flex-col">
     <header class="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
-      <button class="btn {view === 'design' ? '' : 'md:hidden'}" aria-label="Open sessions" onclick={() => (drawer = true)}><Menu size={16} /></button>
+      {#if view === 'project' && activeProject}
+        <ProjectBar
+          {projects}
+          projectId={scope}
+          onselectproject={selectProject}
+          onnew={startSession}
+          onnewproject={() => {
+            newProject = true;
+            newOpen = true;
+          }}
+          onsettings={() => openView('settings')}
+          onstatus={() => openView('status')}
+          onproviders={() => openView('providers')}
+          onusage={() => openView('usage')}
+        />
+      {:else}
+        {#if activeProject}
+          <a class="btn lg:hidden" href={projectPath(activeProject.id, 'sessions')} aria-label="Back to Sessions" title="Sessions"><ChevronLeft size={16} /></a>
+        {/if}
       <SessionMenu session={current} project={projectOf} baseUrl={settings.base_url}>
         <h1 class="truncate text-[14px] font-semibold tracking-[-0.01em] text-fg-1">
           {view === 'new'
@@ -637,9 +595,9 @@
       </button>
       {#if activeProject}
         <ProjectHeaderActions
-          ontools={() => (projectDrawerOpen = true)}
           onopenproject={() => void goto(projectPath(activeProject.id, 'general'))}
         />
+      {/if}
       {/if}
 
     </header>
@@ -652,22 +610,6 @@
       >
         <span class="flex-1">{error}</span>
         <button class="text-[12px] underline" onclick={() => (error = '')}>Dismiss</button>
-      </div>
-    {/if}
-
-    {#if notice}
-      <div
-        class="flex items-center gap-3 border-b px-4 py-2 text-[13px]"
-        class:border-status-failed={notice.failed}
-        class:border-border={!notice.failed}
-        style={notice.failed ? 'background:var(--tool-failed-tint);color:var(--failed-fg)' : 'background:var(--surface-1);color:var(--fg-2)'}
-        transition:slideDown
-      >
-        <span class="flex-1">{notice.title}</span>
-        {#if notice.sessionId !== selected}
-          <button class="text-[12px] underline" onclick={() => select(notice?.sessionId ?? '')}>Open</button>
-        {/if}
-        <button class="text-[12px] underline" onclick={() => (notice = null)}>Dismiss</button>
       </div>
     {/if}
 
@@ -707,7 +649,23 @@
         }}
         ondelete={deleteProject}
         onskillopen={(name) => void goto(skillPath(activeProject.id, name))}
-      />
+        onopendesign={() => {
+          // The design canvas owns its own window: the installed app has no URL bar to come back with.
+          window.open(designPath(activeProject.id, selected ?? designSession), '_blank', 'noopener');
+        }}
+      >
+        <SessionList
+          {projects}
+          projectId={activeProject.id}
+          {sessions}
+          {models}
+          {statuses}
+          {builds}
+          onselect={select}
+          onrename={(session, title) => void renameSession(session, title)}
+          ondelete={(session) => void deleteSession(session)}
+        />
+      </ProjectPage>
     {:else if loading}
       <div class="grid flex-1 place-items-center text-[13px] text-fg-3">Loading…</div>
     {:else if view === 'cache' && current}
@@ -720,17 +678,7 @@
           bind:model={draftModel} onsubmit={sendDraft} />
       {/key}
     {:else if current}
-      <Feed {feed} projectId={current.projectId} sessionId={current.id} {hasMore} {loadingMore} onloadmore={loadEarlier} />
-      <div class="px-4">
-        <div class="w-full pb-1">
-          <PlanCard
-            items={feed.todos}
-            autoExpand={settings.todo_auto_expand}
-            hideWhenDone={settings.todo_hide_when_done}
-          />
-          <WorkingIndicator status={feed.status} tool={activeTool} intent={activeToolTitle} class="pb-1" />
-        </div>
-      </div>
+      <Feed {feed} projectId={current.projectId} sessionId={current.id} {liveThinking} {hasMore} {loadingMore} onloadmore={loadEarlier} />
       {#key selected}
         {#if isOneShot(current.reviewerRole)}
           <p class="px-4 pb-3 text-center text-[12px] text-fg-3">One-shot Goldfish: ask the main Session for follow-up.</p>
@@ -776,17 +724,3 @@
   onclone={cloneProject}
 />
 
-{#if activeProject}
-  <ProjectDrawer
-    project={activeProject}
-    open={projectDrawerOpen}
-    onclose={() => (projectDrawerOpen = false)}
-    onupdate={(project) => {
-      projects = projects.map((existing) => (existing.id === project.id ? project : existing));
-    }}
-    onopendesign={() => {
-      // The design canvas owns its own window: the installed app has no URL bar to come back with.
-      window.open(designPath(activeProject.id, selected ?? designSession), '_blank', 'noopener');
-    }}
-  />
-{/if}

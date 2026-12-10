@@ -23,7 +23,7 @@ pub trait SessionDriver: Send + Sync {
     ) -> Result<(), String>;
     /// Start the Session without sending a prompt, so it can take a steer.
     async fn connect(&self, session_id: &str) -> Result<(), String>;
-    /// Apply a model and effort on an idle conversation. Failures must reach the caller.
+    /// Apply a model and effort on an idle conversation.
     async fn configure_model(
         &self,
         _session_id: &str,
@@ -38,7 +38,6 @@ pub trait SessionDriver: Send + Sync {
     }
 }
 
-/// Used by tests and by any API router built without a daemon.
 pub struct NoopDriver;
 
 #[async_trait]

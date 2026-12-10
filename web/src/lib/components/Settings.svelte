@@ -89,7 +89,14 @@
     ...ladder,
     { model: ladder[ladder.length - 1]?.model ?? settings.default_model, reasoning_effort: null }
   ];
-  const labels: Record<string, string> = { brave: 'Brave search', exa: 'Exa search', jina: 'Jina reader' };
+  const labels: Record<string, string> = {
+    brave: 'Brave search',
+    exa: 'Exa search',
+    jina: 'Jina reader',
+    firecrawl: 'Firecrawl reader',
+    parallel: 'Parallel reader',
+    github: 'GitHub token (reads)'
+  };
   let toolKeys = $state<ToolKey[]>([]);
   let drafts = $state<Record<string, string>>({});
   let toolError = $state('');
@@ -305,41 +312,6 @@
               })} />
             <span class="text-[12px] text-fg-3">Their results never fold.</span>
           </label>
-        </div>
-      </section>
-
-      <section class="flex flex-col gap-2" aria-labelledby="g-todo">
-        <h3 id="g-todo" class="px-1 text-[14px] font-semibold text-fg-1">Todo</h3>
-        <div class="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface-1">
-          <div class="flex min-h-14 items-center justify-between gap-4 px-3.5 py-2">
-            <div>
-              <div class="text-[13px] text-fg-2">Stop reminders</div>
-              <div class="text-[12px] text-fg-3">Wake the model when a turn ends with items still open.</div>
-            </div>
-            <Switch label="Stop reminders" checked={settings.todo_reminders}
-              onchange={(todo_reminders) => change({ todo_reminders })} />
-          </div>
-          <div class="px-3.5 py-3">
-            <Slider label="Reminders per turn" min={0} max={10} step={1} format={count}
-              hint="Resets with the next message. Off stops reminders."
-              value={settings.todo_reminders_max} onchange={(todo_reminders_max) => change({ todo_reminders_max })} />
-          </div>
-          <div class="flex min-h-14 items-center justify-between gap-4 px-3.5 py-2">
-            <div>
-              <div class="text-[13px] text-fg-2">Open the plan on create</div>
-              <div class="text-[12px] text-fg-3">The card expands for two seconds when the list changes.</div>
-            </div>
-            <Switch label="Open the plan on create" checked={settings.todo_auto_expand}
-              onchange={(todo_auto_expand) => change({ todo_auto_expand })} />
-          </div>
-          <div class="flex min-h-14 items-center justify-between gap-4 px-3.5 py-2">
-            <div>
-              <div class="text-[13px] text-fg-2">Fade when done</div>
-              <div class="text-[12px] text-fg-3">The card fades a few seconds after the last item resolves.</div>
-            </div>
-            <Switch label="Fade when done" checked={settings.todo_hide_when_done}
-              onchange={(todo_hide_when_done) => change({ todo_hide_when_done })} />
-          </div>
         </div>
       </section>
 

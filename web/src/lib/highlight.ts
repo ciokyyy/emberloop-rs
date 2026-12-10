@@ -192,7 +192,7 @@ export function outputLineRole(line: any = '') {
   const trimmed = text.trim();
   if (!trimmed) return '';
   if (/^(ok|PASS|✓|✔|done|success)\b/i.test(trimmed) || /\b(\d+ passed|all tests passed|tests passed)\b/i.test(trimmed)) return 'tool-ln-ok';
-  if (/\b(FAIL|FAILED|Error|error:|AssertionError|Traceback|fatal|panic)\b/.test(text)) return 'tool-ln-err';
+  if (/\b(FAIL|FAILED|\w*Error|error:|AssertionError|Traceback|fatal|panic)\b/.test(text)) return 'tool-ln-err';
   if (/^(warn|warning|WARN|deprecated|skipped|SKIP)\b/i.test(trimmed) || /\b(warning|deprecated)\b[:!]/i.test(trimmed)) return 'tool-ln-warn';
   if (/^(#|\/\/|--)/.test(trimmed)) return 'tool-ln-dim';
   return '';

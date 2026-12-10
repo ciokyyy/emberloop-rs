@@ -29,24 +29,6 @@ fn setup() -> Fixture {
     }
 }
 
-fn fixture_with_threshold(threshold: usize) -> Fixture {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let root = dir.path().join("project");
-    fs::create_dir(&root).expect("project root");
-    let spill = dir.path().join("spill");
-    let config = ToolConfig {
-        overflow_threshold: threshold,
-        ctx_spill_enabled: true,
-        ..ToolConfig::new(&root, spill)
-    };
-    let toolbox = Arc::new(Toolbox::new(config).expect("toolbox"));
-    Fixture {
-        _dir: dir,
-        root,
-        toolbox,
-    }
-}
-
 fn write(fixture: &Fixture, name: &str, content: &str) -> PathBuf {
     let path = fixture.root.join(name);
     if let Some(parent) = path.parent() {
@@ -119,7 +101,7 @@ fn read_offset_limit_and_directory_listing() {
 
 #[test]
 fn read_caps_at_300_lines_and_raw_reads_the_whole_file() {
-    let fixture = fixture_with_threshold(50);
+    let fixture = setup();
     let content = (1..=400)
         .map(|n| format!("line {n}"))
         .collect::<Vec<_>>()
@@ -136,25 +118,6 @@ fn read_caps_at_300_lines_and_raw_reads_the_whole_file() {
         0,
     );
     assert!(raw.contains("line 400"), "{raw}");
-}
-
-#[test]
-fn read_ctx_forgives_a_dropped_or_added_c_prefix() {
-    let fixture = fixture_with_threshold(50);
-    let content = (1..=100)
-        .map(|n| format!("line {n}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    write(&fixture, "big.txt", &content);
-    let output = call(&fixture, "bash", json!({"command": "cat big.txt"})).expect("bash spill");
-    let handle = output
-        .split_whitespace()
-        .find(|word| word.starts_with("ctx:"))
-        .and_then(|word| word.split(':').nth(1))
-        .expect("handle id")
-        .to_string();
-    let added = read(&fixture, Path::new(&format!("ctx:c{handle}:2-3")), 1, 0);
-    assert!(added.contains("line 1"), "{added}");
 }
 
 #[test]
@@ -836,14 +799,6 @@ fn bash_cat_feeds_seen_lines() {
 }
 
 #[test]
-fn bash_output_spills() {
-    let fixture = fixture_with_threshold(100);
-    let output = call(&fixture, "bash", json!({"command": "seq 1 100"})).expect("bash spill");
-    assert!(output.contains("[overflow]"), "{output}");
-    assert!(output.contains("ctx:"), "{output}");
-}
-
-#[test]
 fn background_start_wait_read_list_and_stop() {
     let fixture = setup();
     let started = call(
@@ -1165,17 +1120,6 @@ fn wait_until_exited(pid: &str) {
         std::thread::yield_now();
     }
     panic!("process {pid} did not become a zombie");
-}
-
-#[test]
-fn ctx_search_finds_spilled_output() {
-    let fixture = fixture_with_threshold(10);
-    let big = "filler line\n".repeat(30) + "the rare needle sits here\n";
-    write(&fixture, "big.txt", &big);
-    let spilled = call(&fixture, "bash", json!({"command": "cat big.txt"})).expect("bash");
-    assert!(spilled.contains("ctx:"), "{spilled}");
-    let found = call(&fixture, "ctx_search", json!({"queries": ["needle"]})).expect("search");
-    assert!(found.contains("needle sits here"), "{found}");
 }
 
 fn fixture_with_env_file(content: &str) -> Fixture {

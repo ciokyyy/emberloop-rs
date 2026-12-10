@@ -33,9 +33,9 @@ it('shows a refused root under the root field', async () => {
 it('asks for the Project name before deleting and shows root and Session count', async () => {
   const ondelete = vi.fn(async () => {});
   render(ProjectGeneral, { project, onupdate: vi.fn(), ondelete, sessionCount: 3 });
-  await fireEvent.click(screen.getByRole('button', { name: 'Delete project' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Delete project…' }));
   expect(screen.getByText(/\/p/)).toBeTruthy();
-  expect(screen.getByText(/3 Sessions/)).toBeTruthy();
+  expect(screen.getByText(/3 Sessions\./)).toBeTruthy();
   const confirm = screen.getByRole('button', { name: 'Delete' }) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
   await fireEvent.input(screen.getByLabelText('Project name'), { target: { value: 'Pi' } });
@@ -49,7 +49,7 @@ it('keeps the dialog open with the server error when the delete is refused', asy
     throw new Error('409 Stop its running Sessions first');
   });
   render(ProjectGeneral, { project, onupdate: vi.fn(), ondelete, sessionCount: 1 });
-  await fireEvent.click(screen.getByRole('button', { name: 'Delete project' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Delete project…' }));
   await fireEvent.input(screen.getByLabelText('Project name'), { target: { value: 'Pi' } });
   await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
   expect(await screen.findByText('409 Stop its running Sessions first')).toBeTruthy();

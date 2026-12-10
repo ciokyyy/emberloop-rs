@@ -1,6 +1,3 @@
-//! Legacy HTTP+SSE transport: one GET event stream announces a POST endpoint,
-//! and every JSON-RPC message travels one way or the other.
-
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -14,7 +11,6 @@ use tokio::sync::mpsc;
 use super::{connect_failed, header_pairs, Server};
 use crate::ToolResult;
 
-/// Start the event stream and hand rmcp a sink and a stream over it.
 pub(super) async fn connect(server: &Server, url: &str) -> ToolResult<SseTransport> {
     let target = Url::parse(url).map_err(|error| connect_failed(server, url, error))?;
     let headers = header_map(server)?;
@@ -116,7 +112,6 @@ async fn post_message(
     }
 }
 
-/// rmcp's `(Sink, Stream)` view of the event stream.
 pub(super) struct SseTransport {
     outbound: mpsc::UnboundedSender<String>,
     inbound: mpsc::UnboundedReceiver<RxJsonRpcMessage<RoleClient>>,
@@ -158,7 +153,6 @@ impl Sink<TxJsonRpcMessage<RoleClient>> for SseTransport {
     }
 }
 
-/// The stream behind this sink is gone.
 #[derive(Debug)]
 pub(super) struct Closed;
 

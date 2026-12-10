@@ -43,7 +43,6 @@ impl ClaudeLogin {
         }
     }
 
-    /// The Account home: Sessions copy this credential into their owned home.
     pub fn home(&self) -> PathBuf {
         self.homes.join(ACCOUNT_HOME)
     }

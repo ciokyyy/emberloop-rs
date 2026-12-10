@@ -1,6 +1,5 @@
 import type { components } from './schema';
 
-/** Every daemon DTO the web holds comes from the generated spec (D2/D3); only the shapes the spec cannot carry stay here. */
 type S = components['schemas'];
 
 export type SkillSummary = S['SkillSummary'];
@@ -12,10 +11,6 @@ export type Project = S['ProjectDto'];
 export type Folder = S['FolderDto'];
 export type McpServer = S['McpServerDto'];
 export type McpServerRequest = S['McpServerRequest'];
-export type McpTest = S['McpTestDto'];
-export type Rules = S['RulesDto'];
-export type ProjectEnv = S['EnvDto'];
-export type ProjectEnvRequest = S['EnvRequest'];
 export type Session = S['SessionDto'];
 export type BuildSummary = S['BuildSummary'];
 export type Model = S['ModelEntry'];
@@ -40,7 +35,6 @@ export type BinariesStatus = S['BinariesStatusDto'];
 type BuildState = 'live' | 'ended' | 'superseded' | 'unreadable' | 'complete' | 'quiet';
 export type BuildDetail = Omit<S['BuildDetail'], 'state'> & { state: BuildState };
 
-/** Feed metadata of a `steer_queued` event; never sent to the daemon. */
 export interface SubagentReport {
   sessionId: string;
   role: string;
@@ -50,7 +44,6 @@ export interface SubagentReport {
   report: string;
 }
 
-/** Estimated text tokens in the final outgoing request; image bytes are never tokenized as text. */
 export interface ContextBreakdown {
   system: number;
   toolDefinitions: number;
@@ -77,13 +70,11 @@ type EventKind =
   | 'steer_queued'
   | 'steer_delivered'
   | 'notice'
-  | 'todos'
   | 'compression'
   | 'usage'
   | 'error'
   | 'timing';
 
-/** One SSE frame, and one `GET /api/sessions/{id}/history` element; D8 keeps it out of the spec. */
 export interface SessionEvent {
   v: number;
   seq: number;

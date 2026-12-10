@@ -3,7 +3,7 @@ import { family, primaryArg, executeCode, parseMcpName, bareName } from './toolf
 
 export function parseExitCode(output: any = '') {
   const text = String(output ?? '');
-  const match = text.match(/\[exit status\s+(\d+)\]/i) ?? text.match(/^exit code:\s*(\d+)/);
+  const match = text.match(/\[exit status\s+(\d+)[\];]/i) ?? text.match(/^exit code:\s*(\d+)/);
   return match ? parseInt(match[1], 10) : null;
 }
 
@@ -13,7 +13,7 @@ export function parseErrorTail(output: any = '') {
   const lines = text
     .split('\n')
     .map((l: any) => l.trim())
-    .filter((l: any) => l.length > 0 && !/^\[exit status\s+\d+\]$/i.test(l) && !/^exit code:\s*\d+$/.test(l));
+    .filter((l: any) => l.length > 0 && !/^\[(exit status\s+\d+[\];]|vars:|repl rss:|saved exec #)/i.test(l) && !/^exit code:\s*\d+$/.test(l));
   if (lines.length === 0) return '';
   return lines.slice(-2).join('\n');
 }
@@ -232,40 +232,43 @@ function parseJsonObject(raw: any) {
   }
 }
 
-function executeHeaderComment(code: string) {
-  if (!code) return '';
-  for (const rawLine of code.split('\n')) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    if (line.startsWith('#')) {
-      if (/^#!|^# -\*-|^#\s*(?:type|noqa|pylint|mypy):/i.test(line)) continue;
-      const cleaned = line.replace(/^#+\s*/, '').replace(/^(?:description|intent|title)\s*:\s*/i, '').trim();
-      if (cleaned) return cleaned.length > 84 ? `${cleaned.slice(0, 83)}…` : cleaned;
-      continue;
-    }
-    if (/^(?:import |from .+ import )/.test(line)) continue;
-    break;
-  }
-  return '';
+function cleanCommentLine(line: string) {
+  if (/^#!|^# -\*-|^#\s*(?:type|noqa|pylint|mypy):/i.test(line)) return '';
+  return line.replace(/^#+\s*/, '').replace(/^(?:description|intent|title)\s*:\s*/i, '').trim();
 }
 
-function summarizeCodeCalls(code: string) {
-  if (!code) return '';
-  const hits: string[] = [];
-  const seen = new Set<string>();
-  const re = /\btools\.(?:call\(\s*['"]([a-z0-9_.-]+)['"]|([a-z0-9_]+)\s*\()/gi;
-  for (const m of code.matchAll(re)) {
-    const name = (m[1] || m[2] || '').split('.').pop() || '';
-    if (!name || name === 'parallel' || name === 'store' || name === 'load' || name === 'search' || name === 'help') continue;
-    if (!seen.has(name)) {
-      seen.add(name);
-      hits.push(name);
+function executeHeaderComment(code: string) {
+  const lines: string[] = [];
+  for (const rawLine of (code || '').split('\n')) {
+    const line = rawLine.trim();
+    if (!line) {
+      if (lines.length) break;
+      continue;
     }
+    if (line.startsWith('#')) {
+      const cleaned = cleanCommentLine(line);
+      if (cleaned) lines.push(cleaned);
+      continue;
+    }
+    if (!lines.length && /^(?:import |from .+ import )/.test(line)) continue;
+    break;
   }
-  if (hits.length > 0) {
-    const label = hits.slice(0, 3).map((h) => h.replace(/_/g, ' ')).join(', ');
-    return hits.length > 3 ? `Script: ${label} +${hits.length - 3}` : `Script: ${label}`;
-  }
+  return lines;
+}
+
+const META_CALLS = new Set(['parallel', 'store', 'load', 'search', 'help']);
+const CHILD_VERBS: Record<string, string> = {
+  read: 'Read',
+  grep: 'Searched',
+  find: 'Found',
+  edit: 'Edited',
+  write: 'Wrote',
+  bash: 'Ran',
+  websearch: 'Searched web',
+  fetch: 'Fetched'
+};
+
+function firstCodeLine(code: string) {
   for (const rawLine of code.split('\n')) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#') || /^(?:import |from .+ import )/.test(line)) continue;
@@ -274,12 +277,36 @@ function summarizeCodeCalls(code: string) {
   return '';
 }
 
+function extractCallNames(code: string) {
+  const hits = new Set<string>();
+  const re = /\btools\.(?:call\(\s*['"]([a-z0-9_.-]+)['"]|([a-z0-9_]+)\s*\()/gi;
+  for (const m of code.matchAll(re)) {
+    const name = (m[1] ?? m[2] ?? '').split('.').pop() ?? '';
+    if (name && !META_CALLS.has(name)) hits.add(name);
+  }
+  return [...hits];
+}
+
+function summarizeCodeCalls(code: string) {
+  if (!code) return '';
+  const list = extractCallNames(code);
+  if (list.length === 0) return firstCodeLine(code);
+  const label = list.slice(0, 3).map((h) => h.replace(/_/g, ' ')).join(', ');
+  return list.length > 3 ? `Script: ${label} +${list.length - 3}` : `Script: ${label}`;
+}
+
 function shortTarget(target: string) {
   const t = String(target ?? '').trim();
   if (!t) return '';
   const parts = t.split('/');
-  if (parts.length <= 2) return t;
-  return parts.slice(-2).join('/');
+  return parts.length <= 2 ? t : parts.slice(-2).join('/');
+}
+
+function formatChildGroup(fam: string, info: { count: number; targets: string[] }) {
+  const v = CHILD_VERBS[fam] || bareName(fam);
+  if (info.count <= 2 && info.targets.length > 0) return `${v} ${info.targets.join(', ')}`;
+  if (info.targets.length > 0) return `${v} ${info.count} (${info.targets[0]}…)`;
+  return `${v} ${info.count}`;
 }
 
 function summarizeChildrenTitle(children: any[] = []) {
@@ -290,34 +317,10 @@ function summarizeChildrenTitle(children: any[] = []) {
     const target = shortTarget(c.target || primaryArg(c.name, c.input));
     const entry = groups.get(fam) ?? { count: 0, targets: [] };
     entry.count += 1;
-    if (target && !entry.targets.includes(target) && entry.targets.length < 2) {
-      entry.targets.push(target);
-    }
+    if (target && !entry.targets.includes(target) && entry.targets.length < 2) entry.targets.push(target);
     groups.set(fam, entry);
   }
-  const verb: Record<string, string> = {
-    read: 'Read',
-    grep: 'Searched',
-    find: 'Found',
-    edit: 'Edited',
-    write: 'Wrote',
-    bash: 'Ran',
-    websearch: 'Searched web',
-    fetch: 'Fetched',
-  };
-  const bits: string[] = [];
-  for (const [fam, info] of groups.entries()) {
-    const v = verb[fam] || bareName(fam);
-    if (info.count <= 2 && info.targets.length > 0) {
-      bits.push(`${v} ${info.targets.join(', ')}`);
-    } else if (info.targets.length > 0) {
-      bits.push(`${v} ${info.count} (${info.targets[0]}…)`);
-    } else {
-      bits.push(`${v} ${info.count}`);
-    }
-    if (bits.length >= 3) break;
-  }
-  return bits.join(' · ');
+  return [...groups.entries()].slice(0, 3).map(([fam, info]) => formatChildGroup(fam, info)).join(' · ');
 }
 
 function formatGroupTitle(children: any[] = [], counts: any = {}) {
@@ -374,33 +377,32 @@ function createEditItem(run: any, meta: any) {
   };
 }
 
+const AGENT_VERBS: Record<string, string> = {
+  spawn: 'Spawned',
+  steer: 'Steered',
+  stop: 'Stopped',
+  cancel: 'Cancelled',
+  check: 'Checked',
+  retry: 'Retried call'
+};
+
+function executeTitle(intent: string, comment: string, children: any[], code: string, command: string) {
+  return intent || comment || summarizeChildrenTitle(children) || summarizeCodeCalls(code) || command;
+}
+
 function createExecuteItem(run: any, meta: any, exitCode: any, isFailed: any) {
   const code = executeCode(run.input);
   const command = primaryArg(run.name, run.input) || run.name;
   const errorTail = isFailed ? parseErrorTail(run.output) : '';
-  const rawChildren = Array.isArray(run.children) ? run.children : [];
-  const children = markChildOverlap(rawChildren);
+  const children = markChildOverlap(Array.isArray(run.children) ? run.children : []);
   const summary = summarizeChildren(children);
   const mutationStats = childMutationStats(children);
   const intent = runTitle(run);
-  const comment = executeHeaderComment(code);
-  const childTitle = summarizeChildrenTitle(children);
-  const title = intent || comment || childTitle || summarizeCodeCalls(code) || command;
+  const note = executeHeaderComment(code);
+  const comment = note[0] ?? '';
+  const title = executeTitle(intent, comment, children, code, command);
   const target = (intent || comment) && summary ? summary : '';
-  return {
-    type: 'execute',
-    command,
-    title,
-    target,
-    code,
-    summary,
-    mutationStats,
-    children,
-    exitCode,
-    errorTail,
-    ...meta,
-    run,
-  };
+  return { type: 'execute', command, title, note: note.join('\n'), target, code, summary, mutationStats, children, exitCode, errorTail, ...meta, run };
 }
 
 function createWebItem(run: any, meta: any) {
@@ -409,25 +411,18 @@ function createWebItem(run: any, meta: any) {
   return { type: 'web', title: intent || arg, target: intent && intent !== arg ? arg : '', ...meta, run };
 }
 
+function agentFallbackTitle(runName: string, arg: string, fam: string) {
+  const v = AGENT_VERBS[fam];
+  if (arg && arg !== runName) return `${v ?? 'Agent'} ${arg}`;
+  return v ?? arg;
+}
+
 function createAgentItem(run: any, meta: any, fam: string) {
   const arg = primaryArg(run.name, run.input) || run.name;
   const intent = runTitle(run);
-  const verb: Record<string, string> = {
-    spawn: 'Spawned',
-    steer: 'Steered',
-    stop: 'Stopped',
-    cancel: 'Cancelled',
-    check: 'Checked',
-    retry: 'Retried call',
-  };
-  const fallback = arg && arg !== run.name ? `${verb[fam] || 'Agent'} ${arg}` : verb[fam] || arg;
-  return {
-    type: 'agent',
-    title: intent || fallback,
-    target: intent && arg && intent !== arg ? arg : '',
-    ...meta,
-    run,
-  };
+  const title = intent || agentFallbackTitle(run.name, arg, fam);
+  const target = intent && arg && intent !== arg ? arg : '';
+  return { type: 'agent', title, target, ...meta, run };
 }
 
 function createSubmitItem(run: any, meta: any) {
@@ -531,7 +526,7 @@ function thinkingText(run: any) {
   return run.output || run.text || run.title || '';
 }
 
-export function firstThinkingSentence(raw: string) {
+function firstThinkingSentence(raw: string) {
   const lines = raw
     .split('\n')
     .map((l) => l.trim().replace(/^[#>*\-\s]+/, '').trim())
@@ -552,53 +547,25 @@ function checkThinkingRun(run: any, nextRun: any, currentGroup: any, items: any)
   const text = raw.trim();
   const isLive = Boolean(run.live || run.status === 'running');
   if (!text) {
-    if (!isLive) return true;
-    if (!shouldJoinGroup(currentGroup, nextRun)) {
-      items.push({
-        type: 'thinking',
-        text: '',
-        firstSentence: 'Thinking…',
-        lineCount: 0,
-        live: true,
-        empty: true,
-        duration: formatVisibleDuration(run.elapsedMs, true),
-        run,
-      });
+    if (isLive && !shouldJoinGroup(currentGroup, nextRun)) {
+      items.push({ type: 'thinking', text: '', firstSentence: 'Thinking…', lineCount: 0, live: true, empty: true, duration: formatVisibleDuration(run.elapsedMs, true), run });
     }
     return true;
   }
   if (shouldJoinGroup(currentGroup, nextRun)) {
-    currentGroup.children.push({
-      verb: 'Thinking',
-      text: raw,
-      firstSentence: firstThinkingSentence(text),
-      lineCount: text.split('\n').length,
-      live: isLive,
-      duration: formatVisibleDuration(run.elapsedMs, isLive),
-      run,
-    });
-  } else {
-    const prev = items.at(-1);
-    if (prev?.type === 'thinking' && !prev.empty) {
-      const merged = `${prev.text.trimEnd()}\n\n${text}`;
-      prev.text = merged;
-      prev.lineCount = merged.split('\n').length;
-      prev.live = prev.live || isLive;
-      const totalMs = (Number(prev.run?.elapsedMs) || 0) + (Number(run.elapsedMs) || 0);
-      prev.duration = formatVisibleDuration(totalMs, prev.live);
-      return true;
-    }
-    items.push({
-      type: 'thinking',
-      text: raw,
-      firstSentence: firstThinkingSentence(text),
-      lineCount: text.split('\n').length,
-      live: isLive,
-      empty: false,
-      duration: formatVisibleDuration(run.elapsedMs, isLive),
-      run,
-    });
+    currentGroup.children.push({ verb: 'Thinking', text: raw, firstSentence: firstThinkingSentence(text), lineCount: text.split('\n').length, live: isLive, duration: formatVisibleDuration(run.elapsedMs, isLive), run });
+    return true;
   }
+  const prev = items.at(-1);
+  if (prev?.type === 'thinking' && !prev.empty) {
+    const merged = `${prev.text.trimEnd()}\n\n${text}`;
+    prev.text = merged;
+    prev.lineCount = merged.split('\n').length;
+    prev.live = prev.live || isLive;
+    prev.duration = formatVisibleDuration((Number(prev.run?.elapsedMs) || 0) + (Number(run.elapsedMs) || 0), prev.live);
+    return true;
+  }
+  items.push({ type: 'thinking', text: raw, firstSentence: firstThinkingSentence(text), lineCount: text.split('\n').length, live: isLive, empty: false, duration: formatVisibleDuration(run.elapsedMs, isLive), run });
   return true;
 }
 

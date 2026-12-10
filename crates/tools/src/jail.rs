@@ -58,7 +58,6 @@ impl ProjectJail {
         )))
     }
 
-    /// Any existing path: `~` expands from `HOME`, a relative path joins the project root.
     pub fn resolve_any(&self, raw: &str) -> ToolResult<PathBuf> {
         let candidate = self.candidate(raw)?;
         fs::canonicalize(&candidate)
@@ -229,7 +228,6 @@ mod tests {
         assert!(jail.resolve(&text(&global.join("foo/SKILL.md"))).is_err());
     }
 
-    /// `HOME` override for the `~` tests; restored when the guard drops.
     struct HomeGuard(Option<std::ffi::OsString>);
 
     impl HomeGuard {

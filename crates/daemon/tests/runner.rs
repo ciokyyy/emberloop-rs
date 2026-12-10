@@ -28,11 +28,8 @@ struct FakeHarness {
     woken: Arc<Mutex<Vec<String>>>,
     cancelled: Arc<Mutex<usize>>,
     events: Arc<Mutex<Vec<HarnessEvent>>>,
-    /// Sessions the runner has released; a session is dropped once nothing holds it.
     dropped: Arc<Mutex<usize>>,
-    /// Keeps the event stream open after its scripted events, as a live harness does.
     keep_open: bool,
-    /// Sessions the runner closed through `HarnessSession::close`.
     closed: Arc<Mutex<usize>>,
     configure_results: Arc<Mutex<std::collections::VecDeque<Result<(), String>>>>,
 }
@@ -76,7 +73,6 @@ impl Drop for FakeSession {
     }
 }
 
-/// The prompt the fake Session refuses to start on.
 const FAILS: &str = "boom";
 
 #[async_trait]
@@ -116,16 +112,8 @@ impl HarnessSession for FakeSession {
         self.resumed
     }
 
-    async fn resume(&self, _token: &str) -> Result<(), HarnessError> {
-        Ok(())
-    }
-
     async fn wake(&self, text: &str, _images: Vec<PromptImage>) -> Result<(), HarnessError> {
         self.woken.lock().unwrap().push(text.to_string());
-        Ok(())
-    }
-
-    async fn forget(&self, _resume_token: &str) -> Result<(), HarnessError> {
         Ok(())
     }
 
@@ -145,7 +133,6 @@ struct HarnessFixture {
     clock: Arc<ManualClock>,
     sessions: SessionsStore,
     projects: ProjectsStore,
-    settings: Arc<tokio::sync::RwLock<api::state::Settings>>,
     proxy_token: String,
     runner: Arc<SessionRunner>,
     fake: Arc<FakeHarness>,
@@ -247,7 +234,6 @@ async fn runner_with_stream(
             "http://127.0.0.1:1".to_string(),
             logs,
             None,
-            Arc::clone(&settings),
         )
         .with_global_skills(dir.path().join("global-skills"))
         .with_prompts(prompts)
@@ -259,7 +245,6 @@ async fn runner_with_stream(
         clock,
         sessions,
         projects,
-        settings,
         proxy_token,
         runner,
         fake,
@@ -281,7 +266,6 @@ async fn prompt_once(fixture: &HarnessFixture) {
 #[tokio::test]
 async fn the_runner_and_a_standalone_launch_agree_on_every_wiring_field() {
     let fixture = runner_with(Vec::new()).await;
-    // The runner reads the meta before spawning, so read it before the prompt too.
     let meta = fixture.sessions.get("ses_1").await.unwrap();
     prompt_once(&fixture).await;
     let recorded = fixture.fake.wirings.lock().unwrap()[0].clone();
@@ -293,7 +277,6 @@ async fn the_runner_and_a_standalone_launch_agree_on_every_wiring_field() {
         meta: &meta,
         // This fixture runs without a model catalogue, so the runner defaults to on.
         image_input: true,
-        ctx_spill_enabled: fixture.settings.read().await.ctx_spill_enabled,
         config_root: None,
         global_skills: Some(&global_skills),
         base_url: "http://127.0.0.1:1",
@@ -303,7 +286,6 @@ async fn the_runner_and_a_standalone_launch_agree_on_every_wiring_field() {
     // Destructured without `..` so a new HarnessWiring field fails to compile here.
     let HarnessWiring {
         proxy_url,
-        mcp_url,
         mcp_command,
         env,
         resume_token,
@@ -312,7 +294,6 @@ async fn the_runner_and_a_standalone_launch_agree_on_every_wiring_field() {
         thought_level,
     } = standalone;
     assert_eq!(proxy_url, recorded.proxy_url);
-    assert_eq!(mcp_url, recorded.mcp_url);
     assert_eq!(mcp_command, recorded.mcp_command);
     assert_eq!(env, recorded.env);
     assert_eq!(model, recorded.model);
@@ -510,7 +491,6 @@ async fn a_model_from_another_harness_starts_a_new_harness_conversation() {
         .configure_model("ses_1", "claude/haiku", None)
         .await
         .unwrap();
-    // The API stores the new model and drops the old harness's token.
     let mut meta = fixture.sessions.get("ses_1").await.unwrap();
     meta.model = "claude/haiku".into();
     meta.resume_token = None;
@@ -528,7 +508,6 @@ async fn a_harness_whose_event_stream_ended_is_respawned_on_the_next_prompt() {
     let fixture = runner_with(Vec::new()).await;
     prompt_once(&fixture).await;
     let dropped = Arc::clone(&fixture.fake.dropped);
-    // The stream of an empty fake ends at once, so the pump exits and releases the session.
     until(|| *dropped.lock().unwrap() == 1).await;
     prompt_once(&fixture).await;
     assert_eq!(fixture.fake.wirings.lock().unwrap().len(), 2);
@@ -617,79 +596,6 @@ async fn a_turn_end_wakes_pending_steers_and_notices_as_one_prompt() {
         .await
         .iter()
         .all(|entry| entry.route.is_some()));
-}
-
-#[tokio::test]
-async fn a_turn_end_with_an_open_todo_reminds_the_model_once() {
-    let fixture = runner_with(vec![HarnessEvent::TurnFinished {
-        stop_reason: Some("end".into()),
-        usage: None,
-    }])
-    .await;
-    let dir = fixture.data_root.session_dir("ses_1");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("todos.json"),
-        r#"{"next":3,"items":[
-            {"id":"t1","content":"read the spec","status":"completed"},
-            {"id":"t2","content":"write the parser","status":"pending"}
-        ]}"#,
-    )
-    .unwrap();
-    fixture
-        .runner
-        .prompt("ses_1", "start", Vec::<PromptImageDto>::new())
-        .await
-        .unwrap();
-
-    until(|| !fixture.fake.woken.lock().unwrap().is_empty()).await;
-    let woken = fixture.fake.woken.lock().unwrap().clone();
-    assert_eq!(woken.len(), 1);
-    assert!(woken[0].contains("Reminder 1 of 3"));
-    assert!(woken[0].contains("t2 pending"));
-    assert!(!woken[0].contains("read the spec"));
-}
-
-#[tokio::test]
-async fn a_finished_todo_call_republishes_the_plan_before_the_turn_ends() {
-    let fixture = runner_with(vec![
-        HarnessEvent::ToolStarted {
-            id: "call-1".into(),
-            name: "mcp__el__todo".into(),
-            input: serde_json::json!({ "action": "set" }),
-            title: None,
-        },
-        HarnessEvent::ToolFinished {
-            id: "call-1".into(),
-            output: serde_json::json!(
-                "1 pending · 0 in progress · 0 completed · 0 cancelled\nt1 [ ] one\n"
-            ),
-            status: None,
-        },
-    ])
-    .await;
-    let dir = fixture.data_root.session_dir("ses_1");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("todos.json"),
-        r#"{"next":2,"items":[{"id":"t1","content":"one","status":"pending"}]}"#,
-    )
-    .unwrap();
-    let mut events = fixture.events.subscribe();
-    fixture
-        .runner
-        .prompt("ses_1", "start", Vec::<PromptImageDto>::new())
-        .await
-        .unwrap();
-
-    // No TurnFinished here: the only todos event can be the one after the call.
-    loop {
-        let event = events.recv().await.unwrap();
-        if event.kind == EventKind::Todos {
-            assert_eq!(event.data["items"][0]["id"], "t1");
-            break;
-        }
-    }
 }
 
 #[tokio::test]
@@ -1099,7 +1005,6 @@ async fn a_configure_model_double_failure_evicts_the_handle_and_returns_error() 
     assert_eq!(*fixture.fake.closed.lock().unwrap(), 1);
     until(|| *fixture.fake.dropped.lock().unwrap() == 1).await;
 
-    // With the dead handle evicted, the next configure succeeds and the next prompt respawns.
     fixture
         .runner
         .configure_model("ses_1", "claude-opus-5-5", None)
@@ -1166,51 +1071,11 @@ async fn a_turn_end_releases_held_batch_reports_behind_one_wake() {
     until(|| !fixture.fake.woken.lock().unwrap().is_empty()).await;
     let woken = fixture.fake.woken.lock().unwrap().clone();
     assert_eq!(woken.len(), 1, "one wake for the whole batch");
-    assert!(
-        woken[0].contains("Batch \"fleet\" completed (2/2):"),
-        "{}",
-        woken[0]
-    );
+    assert!(!woken[0].contains("completed ("), "{}", woken[0]);
     assert!(woken[0].contains("child1 report"));
     assert!(woken[0].contains("child2 report"));
     assert_eq!(queued_events(&fixture).await.len(), 2);
     assert!(!queue.has_open_batch().await);
-}
-
-#[tokio::test]
-async fn an_open_batch_defers_turn_end_todo_reminders() {
-    let fixture = runner_with(vec![HarnessEvent::TurnFinished {
-        stop_reason: Some("end".into()),
-        usage: None,
-    }])
-    .await;
-    let dir = fixture.data_root.session_dir("ses_1");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("todos.json"),
-        r#"{"next":3,"items":[{"id":"t1","content":"write the parser","status":"pending"}]}"#,
-    )
-    .unwrap();
-    let queue = fixture.steers.queue("ses_1");
-    queue.set_turn_active(true).await;
-    queue
-        .register_batch_member(
-            "fleet",
-            "child1",
-            emberloop_core::steer::DEFAULT_BATCH_DEADLINE_MS,
-        )
-        .await
-        .unwrap();
-    queue
-        .enqueue_report(report("child1", "still running"))
-        .await
-        .unwrap();
-    prompt_once(&fixture).await;
-
-    until(|| !queue.is_turn_active()).await;
-    tokio::task::yield_now().await;
-    assert!(fixture.fake.woken.lock().unwrap().is_empty());
-    assert!(queue.has_open_batch().await);
 }
 
 #[tokio::test]
@@ -1232,7 +1097,7 @@ async fn a_pump_exit_unwind_releases_held_batch_reports() {
     until(|| !fixture.fake.woken.lock().unwrap().is_empty()).await;
     let woken = fixture.fake.woken.lock().unwrap().clone();
     assert_eq!(woken.len(), 1, "one wake for the released batch");
-    assert!(woken[0].contains("Batch \"fleet\" completed (2/2):"));
+    assert!(!woken[0].contains("completed ("));
     assert_eq!(
         queue.pending_len().await,
         0,
@@ -1265,7 +1130,7 @@ async fn reaping_an_expired_batch_times_out_pending_members_behind_one_wake() {
     let woken = fixture.fake.woken.lock().unwrap().clone();
     assert_eq!(woken.len(), 1, "one wake for the expired batch");
     assert!(woken[0].contains("timed out"), "{}", woken[0]);
-    assert!(woken[0].contains("Batch \"fleet\" completed (2/2):"));
+    assert!(!woken[0].contains("completed ("));
     assert!(woken[0].contains("first report"));
     assert!(woken[0].contains("timed_out"));
     assert_eq!(queued_events(&fixture).await.len(), 2);
@@ -1295,5 +1160,5 @@ async fn reaping_an_expired_batch_while_a_turn_is_active_does_not_wake() {
     tokio::task::yield_now().await;
     assert!(fixture.fake.woken.lock().unwrap().is_empty());
     assert!(!queue.has_open_batch().await);
-    assert_eq!(queue.pending_len().await, 4);
+    assert_eq!(queue.pending_len().await, 3);
 }

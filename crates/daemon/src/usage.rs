@@ -41,6 +41,7 @@ async fn response(request: reqwest::RequestBuilder) -> Result<Value, String> {
 
 const CLAUDE_TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
 const CLAUDE_CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
+const AGY_USER_AGENT: &str = "antigravity/acp/1.5.2 (aidev_client; os_type=linux; arch=amd64; auth_method=consumer; host_path=antigravity/1.5.2; proxy_client=antigravity/sdk)";
 
 async fn claude_access_token(client: &reqwest::Client, file: &Path) -> Result<String, String> {
     let mut credentials = read(file).await?;
@@ -131,14 +132,16 @@ pub(crate) async fn fetch(
                 .as_str()
                 .ok_or("Antigravity did not return an access token.")?;
             let summary_fut = client
-                .post("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")
+                .post(
+                    "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+                )
                 .bearer_auth(access)
-                .header("User-Agent", "antigravity/cli/1.0 (aidev_client; os_type=linux; arch=amd64; auth_method=consumer)")
+                .header("User-Agent", AGY_USER_AGENT)
                 .json(&serde_json::json!({"project": credentials["project_id"]}));
             let quota_fut = client
                 .post("https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota")
                 .bearer_auth(access)
-                .header("User-Agent", "antigravity/cli/1.0 (aidev_client; os_type=linux; arch=amd64; auth_method=consumer)")
+                .header("User-Agent", AGY_USER_AGENT)
                 .json(&serde_json::json!({"project": credentials["project_id"]}));
             let (summary, quota) = tokio::join!(response(summary_fut), response(quota_fut));
             serde_json::json!({
@@ -222,6 +225,7 @@ fn window(label: String, percent: &Value, resets_at: &Value) -> Result<UsageWind
 }
 
 fn parse_agy(data: &Value, view: &mut UsageView) -> Result<(), String> {
+    let mut gemini_added = false;
     let summary_groups = data
         .get("summary")
         .and_then(|s| s.get("groups"))
@@ -229,6 +233,7 @@ fn parse_agy(data: &Value, view: &mut UsageView) -> Result<(), String> {
     if let Some(groups) = summary_groups.and_then(Value::as_array) {
         for group in groups {
             let group_name = group["displayName"].as_str().unwrap_or("Claude & GPT");
+            let is_gemini_group = group_name.to_ascii_lowercase().contains("gemini");
             if let Some(buckets) = group["buckets"].as_array() {
                 for bucket in buckets {
                     if let Ok(rem) = number(&bucket["remainingFraction"]) {
@@ -239,6 +244,13 @@ fn parse_agy(data: &Value, view: &mut UsageView) -> Result<(), String> {
                             Some(other) => other,
                             None => "Quota",
                         };
+                        let is_gemini = is_gemini_group
+                            || bucket["bucketId"]
+                                .as_str()
+                                .is_some_and(|id| id.starts_with("gemini"));
+                        if is_gemini && bucket["window"].as_str() == Some("5h") {
+                            gemini_added = true;
+                        }
                         let label = format!("{group_name} · {window_label}");
                         view.windows.push(window(
                             label,
@@ -255,7 +267,6 @@ fn parse_agy(data: &Value, view: &mut UsageView) -> Result<(), String> {
         .and_then(|q| q.get("buckets"))
         .or_else(|| data.get("buckets"));
     if let Some(buckets) = quota_buckets.and_then(Value::as_array) {
-        let mut gemini_added = false;
         let mut argon_added = false;
         for bucket in buckets {
             let model_id = bucket["modelId"].as_str().unwrap_or_default();
@@ -623,5 +634,68 @@ mod tests {
         assert_eq!(parsed.windows[2].used_percent, 30.0);
         assert_eq!(parsed.windows[3].label, "Argon · Quota");
         assert_eq!(parsed.windows[3].used_percent, 0.0);
+    }
+
+    #[test]
+    fn agy_reads_gemini_weekly_and_five_hour_from_summary_without_duplicate() {
+        let data = json!({
+            "summary": {
+                "groups": [
+                    {
+                        "displayName": "Gemini Models",
+                        "buckets": [
+                            {
+                                "bucketId": "gemini-weekly",
+                                "window": "weekly",
+                                "remainingFraction": 0.25,
+                                "resetTime": "2026-12-12T22:00:57Z"
+                            },
+                            {
+                                "bucketId": "gemini-5h",
+                                "window": "5h",
+                                "remainingFraction": 0.6,
+                                "resetTime": "2026-12-10T13:29:38Z"
+                            }
+                        ]
+                    },
+                    {
+                        "displayName": "Claude and GPT models",
+                        "buckets": [
+                            {
+                                "bucketId": "3p-weekly",
+                                "window": "weekly",
+                                "remainingFraction": 1.0,
+                                "resetTime": "2026-12-15T00:00:00Z"
+                            }
+                        ]
+                    }
+                ]
+            },
+            "quota": {
+                "buckets": [
+                    {
+                        "modelId": "gemini-2.5-pro",
+                        "remainingFraction": 0.6,
+                        "resetTime": "2026-12-10T13:29:38Z"
+                    }
+                ]
+            }
+        });
+        let parsed = parse("agy", &data).unwrap();
+        let labels: Vec<&str> = parsed
+            .windows
+            .iter()
+            .map(|window| window.label.as_str())
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Gemini Models · Weekly",
+                "Gemini Models · 5-hour",
+                "Claude and GPT models · Weekly",
+            ]
+        );
+        assert_eq!(parsed.windows[0].used_percent, 75.0);
+        assert_eq!(parsed.windows[1].used_percent, 40.0);
     }
 }

@@ -21,6 +21,7 @@
   let pickedKey = $state('');
   let error = $state('');
   let loading = $state(false);
+  let refreshing = $state(false);
   let copied = $state(false);
   let poll: ReturnType<typeof setInterval> | null = null;
   let codexPoll: ReturnType<typeof setInterval> | null = null;
@@ -262,6 +263,18 @@
     }
   }
 
+  async function refreshModels() {
+    refreshing = true;
+    error = '';
+    try {
+      onmodels(await api.refreshModels());
+    } catch (cause) {
+      error = String(cause);
+    } finally {
+      refreshing = false;
+    }
+  }
+
   async function copy() {
     if (!login?.url) return;
     await navigator.clipboard.writeText(login.url);
@@ -290,9 +303,14 @@
       <span class="text-[12px] text-fg-3">
         {connected.length} connected · {addable.length} available
       </span>
-      <button class="btn shrink-0" onclick={() => (adding = !adding)}>
-        {adding ? 'Hide key entry' : 'Add provider'}
-      </button>
+      <div class="flex shrink-0 gap-2">
+        <button class="btn" disabled={loading || refreshing} onclick={() => void refreshModels()}>
+          {refreshing ? 'Refreshing…' : 'Refresh models'}
+        </button>
+        <button class="btn" onclick={() => (adding = !adding)}>
+          {adding ? 'Hide key entry' : 'Add provider'}
+        </button>
+      </div>
     </div>
 
     {#if error}

@@ -697,6 +697,13 @@ pub fn extract_core_contents(wire: WireKind, request: &Value) -> Option<Vec<Valu
 /// Writes the turns back in the wire's shape. The request's system and developer items come first,
 /// in their original order and byte for byte, so no write can drop or fold them.
 pub fn write_core_contents(wire: WireKind, request: &mut Value, contents: &[Value]) {
+    let shaped;
+    let contents: &[Value] = if matches!(wire, WireKind::Google) {
+        shaped = google_turns(contents);
+        &shaped
+    } else {
+        contents
+    };
     // Only a turn carrying the nudge mark needs a copy; the common request is written from the
     // caller's slice as it is.
     let owned;
@@ -725,6 +732,31 @@ pub fn write_core_contents(wire: WireKind, request: &mut Value, contents: &[Valu
         WireKind::OpenAiResponses => core_to_responses(contents),
     });
     request[key] = Value::Array(out);
+}
+
+/// Shapes turns for Gemini's prompt cache; both rules are measured on `v1internal`.
+/// - A summary right after a user turn gets a model "OK" between them. Adjacent user turns merge,
+///   which rewrites turn 0 and misses even the system-and-tools cache (0% instead of ~33%).
+/// - A nudge rides as a trailing part of the user turn before it, after any tool result. As its
+///   own user turn it dropped the hit rate from 94% to 19%. A part before the result would sit
+///   ahead of the cached prefix once stripped.
+fn google_turns(contents: &[Value]) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::with_capacity(contents.len());
+    for turn in contents {
+        let after_user = out.last().is_some_and(|last| last["role"] == "user");
+        if after_user && turnkeys::is_transient(turn) {
+            let parts = turn["parts"].as_array().cloned().unwrap_or_default();
+            if let Some(Value::Array(last)) = out.last_mut().map(|last| &mut last["parts"]) {
+                last.extend(parts);
+                continue;
+            }
+        }
+        if after_user && crate::compressor::is_summary_turn(turn) {
+            out.push(json!({"role": "model", "parts": [{"text": "OK"}]}));
+        }
+        out.push(turn.clone());
+    }
+    out
 }
 
 /// Drops the proxy's own turn marks; upstream must not see them.
@@ -1387,18 +1419,6 @@ pub(crate) fn set_raw_result_text(raw: &mut Value, id: &str, text: &str) {
     }
 }
 
-/// Rewrites a tool result's visible text, keeping the response object's other keys.
-pub(crate) fn set_response_text(part: &mut Value, text: &str) {
-    let Some(response) = part
-        .get_mut("functionResponse")
-        .and_then(|response| response.get_mut("response"))
-        .and_then(Value::as_object_mut)
-    else {
-        return;
-    };
-    response.insert("result".to_string(), Value::String(text.to_string()));
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -1451,7 +1471,7 @@ mod tests {
 
         let mut google = json!({"contents": []});
         write_core_contents(WireKind::Google, &mut google, &contents);
-        assert_eq!(google["contents"][1]["parts"][0]["text"], "keep the budget");
+        assert_eq!(google["contents"][0]["parts"][1]["text"], "keep the budget");
         assert!(!google.to_string().contains(turnkeys::NUDGE));
 
         assert_eq!(contents[1], nudge, "the caller's turns keep their mark");
@@ -2002,15 +2022,10 @@ mod tests {
     fn the_tool_tables_live_in_the_catalogue() {
         // G3, G4, G5: one home for a tool name, and none of these modules keeps a list beside it.
         // Each needle is spelled through `concat!` so this test's own text is not a hit.
-        const TABLES: [&str; 3] = [
-            concat!("GOLDFISH", "_TOOLS"),
-            concat!("PROXY", "_TOOLS"),
-            concat!("\"ctx", "_search\""),
-        ];
+        const TABLES: [&str; 2] = [concat!("GOLDFISH", "_TOOLS"), concat!("PROXY", "_TOOLS")];
         for (file, source) in [
             ("wire.rs", include_str!("wire.rs")),
             ("server.rs", include_str!("server.rs")),
-            ("ctx.rs", include_str!("ctx.rs")),
         ] {
             for table in TABLES {
                 assert!(
@@ -2258,5 +2273,28 @@ mod tests {
                 "{wire:?} files a tool result under {role}: {item}"
             );
         }
+    }
+
+    #[test]
+    fn google_keeps_turn_zero_apart_from_a_summary_and_folds_a_nudge_into_the_last_user_turn() {
+        let summary = json!({"role": "user", "parts": [{"text": crate::marker::summary(1, 2, "b1", None, "s")}]});
+        let result = json!({"role": "user", "parts": [{"functionResponse": {"id": "c", "name": "t", "response": {}}}]});
+        let contents = vec![
+            json!({"role": "user", "parts": [{"text": "task"}]}),
+            summary.clone(),
+            result,
+            turnkeys::nudge_turn("nudge"),
+        ];
+        let mut request = json!({"contents": []});
+        write_core_contents(WireKind::Google, &mut request, &contents);
+        let out = request["contents"].as_array().unwrap();
+        let roles: Vec<_> = out
+            .iter()
+            .map(|turn| turn["role"].as_str().unwrap())
+            .collect();
+        assert_eq!(roles, ["user", "model", "user", "user"]);
+        assert_eq!(out[2], summary);
+        assert!(out[3]["parts"][0].get("functionResponse").is_some());
+        assert_eq!(out[3]["parts"][1]["text"], "nudge");
     }
 }

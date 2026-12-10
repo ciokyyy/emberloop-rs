@@ -1,4 +1,4 @@
-//! Real `claude` turns. Ignored: needs a logged-in CLI and the `emberloop-mcp` binary.
+//! Real `claude` turns. Ignored: needs a logged-in CLI and the `emberloop-daemon` binary.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 use harness::{EventStream, Harness, HarnessEvent, HarnessSession, HarnessWiring};
@@ -11,14 +11,13 @@ fn path_env(name: &str) -> PathBuf {
     PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} must be set")))
 }
 
-/// `LIVE_WORK` is the project root the tools see, `LIVE_MCP` the MCP binary.
+/// Needs LIVE_WORK, LIVE_SPILL, LIVE_MCP, and LIVE_HOMES (optional LIVE_PROXY_URL, LIVE_CLAUDE_BIN).
 fn wiring() -> HarnessWiring {
     let work = path_env("LIVE_WORK");
     let spill = path_env("LIVE_SPILL");
     HarnessWiring {
         proxy_url: std::env::var("LIVE_PROXY_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:9/proxy/tok".into()),
-        mcp_url: None,
         mcp_command: Some(vec![
             path_env("LIVE_MCP").display().to_string(),
             "--root".into(),
@@ -135,9 +134,6 @@ async fn an_allowed_mcp_tool_runs_without_a_permission_prompt() {
     assert!(text.contains("emberloop-live-tool-ok"), "{text}");
 }
 
-/// A message sent while a tool call runs: the CLI may fold it into the running turn (one result)
-/// or answer it as a second turn (two results). The harness must end the turn after the work
-/// either way.
 #[tokio::test]
 #[ignore = "needs a logged-in claude CLI and emberloop-mcp"]
 async fn a_message_sent_during_a_tool_call_ends_the_turn_once_it_is_answered() {

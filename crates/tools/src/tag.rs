@@ -10,7 +10,6 @@ pub fn content_tag(bytes: &[u8]) -> String {
     hash[..4].to_string()
 }
 
-/// Splits text into lines, dropping the single trailing newline a file ends with.
 pub fn lines_of(text: &str) -> Vec<&str> {
     if text.is_empty() {
         return Vec::new();

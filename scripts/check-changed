@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Focused loop check: a changed crate, its dependents, and the full check when
-# something shared (a manifest, the lockfile, scripts or config) changed.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

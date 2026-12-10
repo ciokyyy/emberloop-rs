@@ -3,7 +3,6 @@ use super::*;
 use sha2::{Digest, Sha256};
 
 impl McpRegistry {
-    /// The private edit link for the project's one live document.
     pub async fn figcraft_link(&self) -> ToolResult<String> {
         self.ensure(figcraft::SERVER).await?;
         let server = self

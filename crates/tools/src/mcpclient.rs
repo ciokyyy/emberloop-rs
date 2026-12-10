@@ -62,7 +62,6 @@ struct Entry {
     args: Vec<String>,
     #[serde(default)]
     env: BTreeMap<String, String>,
-    /// Sent with every HTTP request; a bearer token belongs here too.
     #[serde(default)]
     headers: BTreeMap<String, String>,
     /// Tool names to expose; empty means every tool the server lists.
@@ -72,7 +71,6 @@ struct Entry {
     exclude: Vec<String>,
     #[serde(default = "yes")]
     enabled: bool,
-    /// Shown by `tools.servers()`.
     #[serde(default)]
     summary: String,
     #[serde(default)]
@@ -137,7 +135,6 @@ impl Server {
 struct Connected {
     service: Arc<RunningService<RoleClient, ()>>,
     tools: Vec<Tool>,
-    /// The server's process group: its leader is the direct child and its helpers share it.
     group: Option<u32>,
     used: std::sync::Mutex<Instant>,
     record: Option<PathBuf>,
@@ -177,7 +174,6 @@ pub struct Unlisted {
     pub error: Option<String>,
 }
 
-/// What `execute` sees of MCP: every cached tool, every server's summary, and the servers that missed the wait.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct McpListing {
     pub tools: Vec<McpTool>,
@@ -189,7 +185,6 @@ pub struct McpListing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerInfo {
     pub name: String,
-    /// `stdio` for a command entry, `http` for a url entry.
     pub kind: &'static str,
     pub summary: String,
     pub scope: Scope,
@@ -257,8 +252,6 @@ pub enum WithinError {
 pub struct McpRegistry {
     root: PathBuf,
     servers: Vec<Arc<Server>>,
-    /// Exported to every stdio server this registry starts; a server's own
-    /// `env` entry wins over it.
     project_env: BTreeMap<String, String>,
     /// A config that would not load; it costs the MCP tools and nothing else.
     error: Option<String>,
@@ -267,7 +260,6 @@ pub struct McpRegistry {
     connected: Arc<RwLock<BTreeMap<String, Arc<Connected>>>>,
     /// One connect lock per server, so concurrent callers spawn one child, not two.
     locks: BTreeMap<String, Arc<Mutex<()>>>,
-    /// Connect tasks still running; aborted when the registry drops.
     pending: std::sync::Mutex<Vec<tokio::task::AbortHandle>>,
     host: Option<HostLink>,
 }
@@ -277,7 +269,6 @@ impl McpRegistry {
         Self::load_with(root, file, project_tools)
     }
 
-    /// `project_tools` is the Session Project's enabled tool names; `None` disables gating.
     pub fn load_with(root: &Path, file: Option<&Path>, project_tools: Option<&[String]>) -> Self {
         let mut registry = Self {
             root: root.to_path_buf(),
@@ -353,7 +344,6 @@ impl McpRegistry {
         }
     }
 
-    /// Every exposed tool of every enabled server; a cached list starts nothing.
     pub async fn tools(&self) -> ToolResult<Vec<McpTool>> {
         self.loaded()?;
         let mut ready = self.empty();
@@ -571,7 +561,6 @@ impl McpRegistry {
         self.connected.read().await.len()
     }
 
-    /// Stops one connected server; its child's process group is killed when the state drops.
     pub async fn stop(&self, server: &str) -> bool {
         self.connected.write().await.remove(server).is_some()
     }
@@ -604,7 +593,6 @@ impl McpRegistry {
         Ok(registry)
     }
 
-    /// Connects one server and lists its tool names for the connection test.
     pub async fn test(&self, server: &str, budget: Duration) -> Result<Vec<String>, String> {
         self.loaded().map_err(|error| error.to_string())?;
         let tools = match self.list_one(server, budget).await {
@@ -1006,7 +994,6 @@ async fn connect_stdio(
     connected(server, Arc::new(service), group).await
 }
 
-/// List the tools a freshly connected service exposes.
 async fn connected(
     server: &Server,
     service: Arc<RunningService<RoleClient, ()>>,
@@ -1258,7 +1245,6 @@ mod tests {
 
     type Seen = Arc<std::sync::Mutex<Vec<(String, String)>>>;
 
-    /// An in-process Streamable HTTP MCP server, and the headers it received.
     struct Http {
         url: String,
         sessions: Arc<LocalSessionManager>,

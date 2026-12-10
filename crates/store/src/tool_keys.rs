@@ -5,14 +5,15 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
-/// names is the whole set the Settings UI offers, with the key each one stands for.
-pub const NAMES: [(&str, &str); 3] = [
+pub const NAMES: [(&str, &str); 6] = [
     ("brave", "BRAVE_API_KEY"),
     ("exa", "EXA_API_KEY"),
     ("jina", "JINA_API_KEY"),
+    ("firecrawl", "FIRECRAWL_API_KEY"),
+    ("parallel", "PARALLEL_API_KEY"),
+    ("github", "GITHUB_TOKEN"),
 ];
 
-/// variable maps a Settings key name to the name stored in the file.
 pub fn variable(name: &str) -> Option<&'static str> {
     NAMES
         .iter()

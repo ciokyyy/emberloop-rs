@@ -44,6 +44,14 @@ An ordered list of model and reasoning-effort rungs assigned to a Reviewer role 
 **Goldfish Tier Ladder**:
 The `goldfish_tiers` Fallback Ladder an Intelligence Tier picks for a Goldfish, kept separate so reviewers can run a model family different from the Elephant's; an empty ladder inherits the matching `subagent_tiers` ladder.
 
+**Skill Retro**:
+A Session the User starts to review many recent Sessions and change skills from patterns that repeat across them.
+_Avoid_: background review, skill review
+
+**Session archive**:
+The compressed copy of a Session's cold parts. A part is **hot** while it sits as a file in the Session dir and **cold** once it is inside an archive. `events.zstd` holds `events/`; `session.zstd` holds `spill/`, `splices.jsonl`, `ctx.jsonl`, `nudge.json`, `steer_queue.json`, `agent-work/` and `digest/`. `seen/` and `exec/` are deleted at archive time and never packed. Restoring unpacks both.
+_Avoid_: backup, snapshot
+
 **MCP host**:
 The one long-lived pool, inside the daemon, that owns the MCP servers Sessions share instead of starting their own. A Session's `emberloop-daemon mcp` process asks it to list tools and to run a call; it never starts a shared server itself.
 _Avoid_: hub, gateway, proxy

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Check each Craft app: its MCP CLI lists a tool and its web bundle loads in a browser.
-# Usage: scripts/verify-craft [app...]; --selftest checks the script itself.
-# Reads scripts/verify-craft.tsv and prints a markdown table; exits 1 on any failure.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,7 +17,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Ask `<cli> mcp` for its tools; prints "<pass|fail> <reason>".
 mcp() {
   local cli=$1
   command -v "$cli" >/dev/null 2>&1 || { echo 'fail no-cli'; return; }
@@ -93,7 +89,6 @@ finally:
 PY
 }
 
-# Download, unzip and serve the bundle; prints "<pass|fail|skip> <reason>".
 web() {
   local url=$1
   if [ -z "$url" ]; then echo 'fail no-web'; return; fi
@@ -111,7 +106,6 @@ web() {
   site=$(dirname "$index")
   wasm=$(find "$site" -name '*.wasm' -print -quit)
   [ -n "$wasm" ] || { echo 'fail no-wasm'; return; }
-  # \0asm; the content type is not asserted, stock http.server serves octet-stream.
   [ "$(od -An -tx1 -N4 "$wasm" | tr -d ' ')" = 0061736d ] || { echo 'fail wasm-magic'; return; }
   local port
   port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
@@ -129,12 +123,11 @@ web() {
   echo 'pass wasm-ok'
 }
 
-# Print the table for the named apps (all when none); non-zero on a failure or an unknown name.
 verify() {
   local table=$1
   shift
   local want=("$@") rows=0 failures=0 matched=() app cli url mcp_state mcp_reason web_state web_reason state name seen found
-  printf '| App | MCP | Web | Reason |\n| --- | --- | --- | --- |\n'
+  printf '| App | MCP | Web loads | Reason |\n| --- | --- | --- | --- |\n'
   while IFS=$'\t' read -r app cli url; do
     case "$app" in ''|'#'*) continue ;; esac
     if [ ${#want[@]} -gt 0 ]; then
@@ -167,7 +160,6 @@ verify() {
   [ -z "$unknown" ] && [ "$failures" -eq 0 ]
 }
 
-# Fixtures: a fake CLI answering MCP and two bundles served over loopback.
 selftest() {
   local root="$tmp/selftest" port output status
   mkdir -p "$root/cli" "$root/served" "$root/web/good" "$root/web/bad"

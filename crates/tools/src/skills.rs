@@ -1,9 +1,3 @@
-//! Skill discovery: `SKILL.md` folders under the global and the project skills roots.
-//!
-//! A skill is a directory whose `SKILL.md` opens with frontmatter naming it (`name`,
-//! `description`, optional `metadata.origin`). A project skill wins over a global skill of the
-//! same name. A malformed skill is skipped with a warning, so one bad file hides no other.
-
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -11,13 +5,10 @@ use std::path::{Path, PathBuf};
 
 use crate::skillstore;
 
-/// Project skills live under this path, relative to the project root.
 pub const PROJECT_SKILLS: &str = ".agents/skills";
-/// Groups skill folders into modules, in each skills root.
 pub const MODULES_FILE: &str = "skill-modules.json";
 /// Opening bytes of a skill body that `skill_search` indexes; the rest is not searched.
 const SEARCH_BODY_BYTES: usize = 2048;
-/// Descriptions show at most this many characters in a catalog line or a search hit.
 pub const DESCRIPTION_CHARS: usize = 150;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,7 +17,6 @@ pub struct Skill {
     pub description: String,
     /// `agent` or `downloaded`; `human` when the frontmatter names no origin.
     pub origin: String,
-    /// The SKILL.md this skill was read from.
     pub path: PathBuf,
     /// Found under the project root rather than the global one.
     pub project: bool,
@@ -38,7 +28,6 @@ pub struct Skill {
 }
 
 impl Skill {
-    /// What `skill_search` ranks: name, description, body headings and the opening body bytes.
     pub fn search_text(&self) -> String {
         let headings: Vec<&str> = self
             .body
@@ -201,7 +190,6 @@ fn clip_bytes(text: &str, max: usize) -> &str {
     &text[..end]
 }
 
-/// `text` with `metadata.origin: agent` in its frontmatter, in place of any other origin.
 pub(crate) fn with_agent_origin(text: &str) -> Option<String> {
     let rest = text.strip_prefix("---\n")?;
     let (head, body) = rest.split_once("\n---")?;
@@ -344,7 +332,6 @@ fn last_views(root: &Path) -> HashMap<String, u64> {
     views
 }
 
-/// A group of skills the catalog lists as one line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Module {
     pub name: String,
@@ -410,7 +397,6 @@ fn claim(
     keep
 }
 
-/// The module `skill` belongs to, when one names it.
 pub fn module_of<'a>(modules: &'a [Module], skill: &str) -> Option<&'a str> {
     modules
         .iter()
@@ -418,7 +404,6 @@ pub fn module_of<'a>(modules: &'a [Module], skill: &str) -> Option<&'a str> {
         .map(|module| module.name.as_str())
 }
 
-/// One root's modules, or a warning when the file is there but unreadable as modules.
 fn read_modules(path: &Path) -> Vec<Module> {
     let Ok(text) = fs::read_to_string(path) else {
         return Vec::new();

@@ -72,7 +72,6 @@ fn description(tool: &Tool) -> String {
     tool.description.as_deref().unwrap_or_default().to_string()
 }
 
-/// Every `(name, schema)` property at any depth of a schema.
 fn properties(value: &Value, out: &mut Vec<(String, Value)>) {
     match value {
         Value::Object(map) => {
@@ -93,7 +92,6 @@ fn properties(value: &Value, out: &mut Vec<(String, Value)>) {
     }
 }
 
-/// Every enum value at any depth of a schema.
 fn enum_values(value: &Value, out: &mut BTreeSet<String>) {
     match value {
         Value::Object(map) => {
@@ -107,7 +105,6 @@ fn enum_values(value: &Value, out: &mut BTreeSet<String>) {
     }
 }
 
-/// Code spans (text between backticks) outside fenced code blocks.
 fn code_spans(text: &str) -> Vec<String> {
     let mut spans = Vec::new();
     let mut in_fence = false;
@@ -245,13 +242,7 @@ fn read_path_names_every_form_read_accepts() {
         .as_str()
         .unwrap_or_default()
         .to_string();
-    for form in [
-        "directory",
-        "URL",
-        "ctx:<handle>",
-        "el://skills",
-        "el://docs",
-    ] {
+    for form in ["directory", "URL", "el://skills", "el://docs"] {
         assert!(path.contains(form), "read path text lacks {form}: {path}");
     }
 }
@@ -353,7 +344,7 @@ fn the_spawn_schema_advertises_a_goldfish_with_a_persona() {
 }
 
 /// Every catalogue row, in table order; the role test below asserts the set.
-const CATALOGUE: [&str; 23] = [
+const CATALOGUE: [&str; 21] = [
     "spawn",
     "steer",
     "stop",
@@ -366,9 +357,7 @@ const CATALOGUE: [&str; 23] = [
     "background",
     "write",
     "find",
-    "todo",
     "websearch",
-    "ctx_search",
     "skill_search",
     "retry_call",
     "execute",
@@ -379,7 +368,7 @@ const CATALOGUE: [&str; 23] = [
     "build",
 ];
 
-/// Captured from `Toolbox::denied_reason` (5 roles × 23 names) before the catalogue replaced it.
+/// Captured from `Toolbox::denied_reason` (5 roles × 21 names) before the catalogue replaced it.
 const LEGACY_DENIED: [(Role, &[&str]); 5] = [
     (Role::Elephant, &[]),
     (
@@ -482,12 +471,10 @@ fn every_catalogue_schema_parses_and_advertises_under_its_rule() {
 
     let plain = Availability {
         role: Role::Elephant,
-        ctx_spill: false,
         session: false,
     };
     let standard = names(&advertised());
     assert_eq!(standard, expected_advertised(plain));
-    assert!(!standard.contains("todo"), "todo must stay switched off");
     assert!(
         !standard.contains("find"),
         "find hides while execute is there"
@@ -532,16 +519,26 @@ async fn a_switched_off_tool_is_refused_on_every_path() {
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path().join("project");
     std::fs::create_dir(&root).expect("root");
-    let toolbox = Toolbox::new(ToolConfig::new(&root, dir.path().join("spill"))).expect("toolbox");
-    let args = serde_json::json!({"action": "read"});
+    let config = ToolConfig {
+        subagent_role: Some("goldfish".into()),
+        ..ToolConfig::new(&root, dir.path().join("spill"))
+    };
+    let toolbox = Toolbox::new(config).expect("toolbox");
+    let args = serde_json::json!({"code": "print(1)"});
     for error in [
-        toolbox.call("todo", &args).await.expect_err("todo is off"),
         toolbox
-            .call_inner("todo", &args)
+            .call("execute", &args)
             .await
-            .expect_err("todo is off"),
+            .expect_err("goldfish lacks execute"),
+        toolbox
+            .call_inner("execute", &args)
+            .await
+            .expect_err("goldfish lacks execute"),
     ] {
-        assert_eq!(error.to_string(), "todo is disabled");
+        assert_eq!(
+            error.to_string(),
+            "execute is unavailable to goldfish Sessions"
+        );
     }
 }
 
@@ -553,4 +550,53 @@ fn no_crate_keeps_a_second_tool_table() {
         !lib.contains(GOLDFISH_TABLE),
         "tools/src/lib.rs keeps a goldfish table; `toolset::allows(name, Role::Goldfish)` is the gate"
     );
+}
+
+fn execute_only(subagent_role: Option<&str>) -> Vec<Tool> {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).expect("root");
+    let config = ToolConfig {
+        project_env: [("EL_EXECUTE_ONLY".to_string(), "1".to_string())].into(),
+        subagent_role: subagent_role.map(str::to_string),
+        session_url: Some("http://127.0.0.1:1".to_string()),
+        ..ToolConfig::new(&root, dir.path().join("spill"))
+    };
+    let toolbox = Toolbox::new(config).expect("toolbox");
+    McpServer::new(Arc::new(toolbox))
+        .with_descriptions(prompt_descriptions())
+        .tools()
+}
+
+#[test]
+fn execute_only_declares_execute_and_a_subagent_submit_alone() {
+    let main = execute_only(None);
+    assert_eq!(names(&main), BTreeSet::from(["execute".to_string()]));
+    let text = description(&main[0]);
+    assert!(text.contains("tools.help"), "{text}");
+    assert!(text.contains("tools.edit"), "{text}");
+
+    let worker = execute_only(Some("worker"));
+    assert_eq!(
+        names(&worker),
+        BTreeSet::from(["execute".to_string(), "submit".to_string()])
+    );
+
+    let goldfish = execute_only(Some("goldfish"));
+    assert!(names(&goldfish).contains("read"), "{:?}", names(&goldfish));
+}
+
+#[test]
+fn execute_demands_an_intent_comment_as_the_first_line() {
+    for tools in [advertised(), execute_only(None)] {
+        let execute = tools
+            .iter()
+            .find(|tool| tool.name == "execute")
+            .expect("execute");
+        let text = description(execute);
+        assert!(
+            text.contains("Start every `code` with one `# ` comment line"),
+            "{text}"
+        );
+    }
 }

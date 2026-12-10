@@ -6,11 +6,12 @@ License:  Apache License 2.0 (see LICENSE)
 
 This is not an officially supported Google product.
 
-Unmodified upstream copies: agents/ (codebase_details, comprehension, design_critic,
-implementation_readiness, inventive_catalyst, structural, style, zoom_out),
-resources/document_standards/ and LICENSE.
-Modified by emberloop-rs: SKILL.md is a condensed rewrite of upstream skills/egm-review,
-skills/egm-review-loop and skills/egm-resolve for Emberloop goldfish subagents.
+Unmodified upstream copies: resources/document_standards/ and LICENSE.
+Modified by emberloop-rs: agents/ (codebase_details, comprehension, design_critic,
+implementation_readiness, inventive_catalyst, structural, style, zoom_out) rename each
+persona id from egm-* to audit-* and reword the opening line to name the ember audit.
+SKILL.md is a condensed rewrite of upstream skills/egm-review, skills/egm-review-loop and
+skills/egm-resolve for Emberloop goldfish subagents.
 Added by emberloop-rs: this NOTICE.
 Omitted: agents/synthesizer.md and agents/bootstrap_orchestrator.md (an Emberloop goldfish
 cannot spawn subagents), the other upstream skills, docs/ and resources/execution_instructions.md.

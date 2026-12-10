@@ -16,9 +16,7 @@ use std::path::{Path, PathBuf};
 
 use crate::skills::{valid_name, PROJECT_SKILLS};
 
-/// Standalone project personas live under this path, relative to the project root.
 pub const PROJECT_AGENTS: &str = ".agents/agents";
-/// A skill folder bundles its personas under this subfolder.
 const BUNDLED_AGENTS: &str = "agents";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,7 +67,6 @@ fn bundled_dirs(root: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// The valid personas among the `*.md` files directly in `dir`, ordered by file name.
 fn load_dir(dir: &Path) -> Vec<Persona> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();

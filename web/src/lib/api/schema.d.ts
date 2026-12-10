@@ -909,7 +909,6 @@ export interface components {
             /** Format: int64 */
             checkedAtMs: number;
         };
-        /** @description What the spec page shows: the sidebar line plus the tickets, state and log tail. */
         BuildDetail: {
             /** Format: int64 */
             ageMs: number;
@@ -926,15 +925,11 @@ export interface components {
             total: number;
         };
         BuildRequest: {
-            /**
-             * @description End the existing link for `spec` instead of making one.
-             * @default false
-             */
+            /** @default false */
             end: boolean;
             /** @description Spec slug under `<Project root>/.scratch/<spec>`. */
             spec: string;
         };
-        /** @description One live build's line in the sidebar. */
         BuildSummary: {
             /** Format: int64 */
             ageMs: number;
@@ -970,11 +965,8 @@ export interface components {
         };
         /** @description One Craft app the Project drawer can switch on for a Project. */
         CraftAppDto: {
-            /** @description Whether the app's CLI is on the daemon's `PATH`. */
             installed: boolean;
-            /** @description Display name in the drawer. */
             label: string;
-            /** @description `mcp.json` key and the name a Project tool entry carries. */
             name: string;
             summary: string;
             /** @description The app's page on getartcraft.com, for when its editor is not installed. */
@@ -1012,7 +1004,6 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /** @description One external binary the daemon runs or recommends, with its version state. */
         ExternalBinaryDto: {
             error?: string | null;
             id: string;
@@ -1022,10 +1013,7 @@ export interface components {
             path: string;
             state: components["schemas"]["ExternalBinaryState"];
         };
-        /**
-         * @description Where an external binary sits relative to its latest upstream release.
-         * @enum {string}
-         */
+        /** @enum {string} */
         ExternalBinaryState: "upToDate" | "outdated" | "missing" | "error";
         FallbackLadder: components["schemas"]["ModelRung"][];
         FolderDto: {
@@ -1125,7 +1113,6 @@ export interface components {
             /** @default null */
             reasoning_effort: string | null;
         };
-        /** @description One installable goldfish persona. */
         PersonaSummary: {
             description: string;
             name: string;
@@ -1195,7 +1182,6 @@ export interface components {
             name: string;
             signedIn: boolean;
         };
-        /** @description One browser endpoint to forget. */
         PushEndpoint: {
             endpoint: string;
         };
@@ -1209,7 +1195,6 @@ export interface components {
             endpoint: string;
             p256dh: string;
         };
-        /** @description A page's heartbeat: the Session it holds open right now. */
         PushVisibleRequest: {
             sessionId: string;
         };
@@ -1241,24 +1226,14 @@ export interface components {
             allowed_roots: string[];
             /** @description Origin a browser reaches the daemon at; empty means unset. */
             base_url: string;
-            /** @description Whether oversized tool output spills to `ctx:` handles and CCR replacement runs. */
-            ctx_spill_enabled: boolean;
             default_model: string;
-            /**
-             * Format: int32
-             * @description Reference `compress.emergencyThresholdPercent`.
-             */
+            /** Format: int32 */
             emergency_threshold_percent: number;
             /** @description A goldfish's per-tier ladders; an empty tier ladder inherits `subagent_tiers`. */
             goldfish_tiers: components["schemas"]["SubagentTiers"];
-            /** @description Reference `compress.injectNudge`. */
             inject_nudge: boolean;
-            /** @description Reference `compress.injectTool`. */
             inject_tool: boolean;
-            /**
-             * Format: int32
-             * @description Reference `compress.maxContextLimit`, a percent of the window.
-             */
+            /** Format: int32 */
             max_context_limit: number;
             /**
              * Format: int32
@@ -1266,34 +1241,20 @@ export interface components {
              */
             min_pressure_benefit_tokens: number;
             ponytail_default_level: string;
-            /**
-             * Format: int32
-             * @description Reference `compress.preserveRecentMessages`.
-             */
+            /** Format: int32 */
             preserve_recent_messages: number;
-            /** @description Reference `compress.protectedTools`; results of these tools never fold. */
+            /** @description Results of these tools never fold. */
             protected_tools: string[];
             proxy_compression: boolean;
             spec_reviewer: components["schemas"]["FallbackLadder"];
             standards_reviewer: components["schemas"]["FallbackLadder"];
             subagent_tiers: components["schemas"]["SubagentTiers"];
-            /**
-             * Format: int32
-             * @description Reference `compress.tiers.tier2Trigger`.
-             */
+            /** Format: int32 */
             tier2_trigger: number;
-            /**
-             * Format: int32
-             * @description Reference `compress.tiers.tier3Trigger`.
-             */
+            /** Format: int32 */
             tier3_trigger: number;
             title_generation: boolean;
             title_model: string;
-            todo_auto_expand: boolean;
-            todo_hide_when_done: boolean;
-            todo_reminders: boolean;
-            /** Format: int32 */
-            todo_reminders_max: number;
         };
         SkillBackup: {
             /** Format: int64 */
@@ -1304,7 +1265,6 @@ export interface components {
         };
         SkillDetail: components["schemas"]["SkillSummary"] & {
             files: components["schemas"]["SkillFile"][];
-            /** @description The full SKILL.md text, frontmatter included. */
             text: string;
         };
         SkillFile: {
@@ -1361,9 +1321,7 @@ export interface components {
         SubagentRequest: {
             /** @enum {string} */
             action: "spawn";
-            /** @description Groups sibling spawns behind one barrier. */
             batch?: string | null;
-            /** @description Persona id, required for the `goldfish` role. */
             persona?: string | null;
             role: string;
             starting_point?: string;
@@ -1516,16 +1474,14 @@ export interface components {
             totalTokens: number;
         };
         ToolKeyDto: {
-            /** @description Settings key name: `brave`, `exa` or `jina`. */
+            /** @description Settings key name: `brave`, `exa`, `jina`, `firecrawl`, `parallel` or `github`. */
             name: string;
             set: boolean;
-            /** @description The stored key name the tools read. */
             variable: string;
         };
         ToolKeyRequest: {
             value: string;
         };
-        /** @description The transcript a voice recording produced. */
         Transcript: {
             text: string;
         };
@@ -1552,10 +1508,7 @@ export interface components {
          *     `freshInputTokens` is the part that was neither a cache read nor a cache write.
          */
         UsageRecord: {
-            /**
-             * Format: int64
-             * @description Epoch milliseconds when the event was recorded.
-             */
+            /** Format: int64 */
             at: number;
             /** Format: int64 */
             cacheCreationTokens: number;
@@ -3636,11 +3589,8 @@ export interface operations {
     list_skills: {
         parameters: {
             query?: {
-                /** @description Project id; omit for the global skill root alone. */
                 project?: string;
-                /** @description Search text; with it the list is ranked and `limit` applies. */
                 q?: string;
-                /** @description Hits to keep, default 20, cap 50. */
                 limit?: number;
             };
             header?: never;
@@ -3833,7 +3783,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description brave, exa or jina */
+                /** @description brave, exa, jina, firecrawl, parallel or github */
                 name: string;
             };
             cookie?: never;

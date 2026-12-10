@@ -1,20 +1,11 @@
-//! Fixed provider endpoints shared by harness configuration and proxy routing.
-//!
-//! `KEY_PROVIDERS` lists the API-key providers pi-rust bundles. `OAUTH_PROVIDERS` adds
-//! subscription endpoints that must also cross the proxy, but are never advertised as
-//! key providers. Credentials are resolved by the harness, not this registry.
-
-/// One provider endpoint; the registry determines its authentication kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProviderEndpoint {
     pub id: &'static str,
     pub name: &'static str,
-    /// pi's default `baseUrl` for the provider, as in its bundled catalogue.
     pub base_url: &'static str,
 }
 
 impl ProviderEndpoint {
-    /// `(origin, path)` of `base_url`, e.g. `("https://api.groq.com", "/openai/v1")`.
     pub fn split(&self) -> (&'static str, &'static str) {
         let rest = self
             .base_url
@@ -26,7 +17,6 @@ impl ProviderEndpoint {
         }
     }
 
-    /// The `baseUrl` pi gets in `models.json` for a proxy at `proxy_url`.
     pub fn proxied_base_url(&self, proxy_url: &str) -> String {
         format!(
             "{}/x/{}{}",

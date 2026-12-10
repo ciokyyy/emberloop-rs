@@ -42,7 +42,6 @@ pub struct NudgeConfig {
     pub min_pressure_benefit_tokens: u64,
     pub tier2_trigger: u64,
     pub tier3_trigger: u64,
-    /// The token count is a local estimate, not a billed reading.
     pub estimate: bool,
 }
 
@@ -85,11 +84,8 @@ impl NudgeKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Nudge {
     pub kind: NudgeKind,
-    /// Usage is at or over the pressure band.
     pub over_limit: bool,
-    /// Usage is at or over the emergency band.
     pub emergency: bool,
-    /// Tokens added since the previous nudge (all tokens for the first nudge).
     pub since_last: u64,
 }
 /// Per-Session nudge state. `first_fired` is the gate: it is open after the first
@@ -138,9 +134,6 @@ impl NudgeState {
         let floor = pressure_floor(window, config.min_pressure_benefit_tokens);
         // Usage over a band wins over the gentle first nudge, so a Session already at
         // 97 percent after a compress gets the emergency, not the first.
-        // Phantom-pressure guard (reference a7cbfd12f, #5865): an estimate-grade reading runs
-        // ~3x the billed size, so a band hit on it waits for a billed reading, at most
-        // `MAX_ESTIMATE_HOLD_ROUNDS` in a row.
         if config.estimate {
             if (emergency || over_limit)
                 && compressible >= floor

@@ -36,7 +36,6 @@ export function pickImages<T extends FileLike>(
   return { accepted, rejected };
 }
 
-/** Images reach the model; every other file is only saved on the daemon side. */
 export function splitAttachments<T extends FileLike>(
   incoming: Iterable<T>
 ): { images: T[]; files: T[] } {

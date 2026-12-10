@@ -41,7 +41,7 @@ fn tool_guidance_keeps_edits_anchored_and_find_graph_aware() {
 fn spawn_guidance_teaches_batch_fan_out() {
     let spawn = default_text(TOOL_SPAWN);
     assert!(spawn.contains("batch"), "{spawn}");
-    assert!(spawn.contains("completed"), "{spawn}");
+    assert!(spawn.contains("barrier"), "{spawn}");
     assert!(default_text(POLICY).contains("spawn(batch="));
 }
 
@@ -50,9 +50,6 @@ fn the_retired_codebase_memory_skill_is_not_a_prompt() {
     assert!(!PROMPT_IDS.contains(&"skill.codebase-memory"));
 }
 
-/// Tools the harness is offered, as `tools::mcp` declares them. The prompts crate
-/// cannot depend on the tools crate (it is far heavier and `tool_specs` is private),
-/// so this list is pinned here and must be kept in step with that declaration.
 const OFFERED_TOOLS: &[&str] = &[
     "read",
     "grep",
@@ -61,9 +58,7 @@ const OFFERED_TOOLS: &[&str] = &[
     "background",
     "write",
     "find",
-    "todo",
     "websearch",
-    "ctx_search",
     "skill_search",
     "retry_call",
     "execute",
@@ -73,7 +68,6 @@ const OFFERED_TOOLS: &[&str] = &[
     "result",
     "submit",
 ];
-/// Tools the proxy injects into every request.
 const PROXY_TOOLS: &[&str] = &["compress", "decompress", "search_context", "acp_status"];
 /// Bare identifiers the model-facing texts may quote that are neither tools nor
 /// tool arguments: the `compress` range fields and the `search_context` arguments.
@@ -481,29 +475,14 @@ fn nudge_templates_keep_raw_placeholders_when_pinned_and_render_per_request() {
 }
 
 #[test]
-fn todo_and_status_templates_pin_raw_and_render_per_request() {
+fn status_template_pins_raw_and_renders_per_request() {
     let dir = tempdir().unwrap();
     let store = PromptStore::new(dir.path().join("prompts"));
     let pins = PinnedPrompts::pin(&store, &vars()).unwrap();
 
-    let reminder = pins.text(TODO_REMINDER).unwrap();
-    assert!(reminder.contains("{{ open_todos }}"), "{reminder}");
-    let reminder_vars = PromptVars {
-        reminder_sent: "2".into(),
-        reminder_max: "3".into(),
-        open_todos: "t1 pending \"one\"".into(),
-        ..vars()
-    };
-    let rendered = render_text(TODO_REMINDER, reminder, &reminder_vars).unwrap();
-    assert!(
-        rendered.starts_with("Reminder 2 of 3: t1 pending \"one\" still open."),
-        "{rendered}"
-    );
-
     let report = pins.text(ACP_STATUS_REPORT).unwrap();
     assert!(report.contains("{{ status_unoffered }}"), "{report}");
     assert!(report.contains("{{ status_ranges }}"), "{report}");
-    assert!(PROMPT_IDS.contains(&TODO_REMINDER));
     assert!(PROMPT_IDS.contains(&ACP_STATUS_REPORT));
 }
 
@@ -540,4 +519,20 @@ fn nudges_keep_an_answered_question_list() {
         );
         assert!(text.contains("is not back-and-forth discussion"), "{id}");
     }
+}
+
+#[test]
+fn reviewer_prompts_separate_blockers_from_nits_and_block_on_missing_tests() {
+    for id in [REVIEWER_SPEC, REVIEWER_STANDARDS] {
+        let text = default_text(id);
+        assert!(text.contains("**Blockers**"), "{id}");
+        assert!(text.contains("**Optional nits**"), "{id}");
+        assert!(
+            text.contains("missing tests") || text.contains("Missing tests"),
+            "{id}"
+        );
+    }
+    let standards = default_text(REVIEWER_STANDARDS);
+    assert!(standards.contains("code-health verdict"), "{standards}");
+    assert!(standards.contains("not perfection"), "{standards}");
 }

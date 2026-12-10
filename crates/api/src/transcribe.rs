@@ -1,4 +1,3 @@
-//! `POST /api/transcribe`: raw audio in, Groq transcript out. The key is the Groq key Providers saves.
 use crate::AppState;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
@@ -22,7 +21,6 @@ pub fn router() -> Router<AppState> {
     )
 }
 
-/// The transcript a voice recording produced.
 #[derive(Serialize, utoipa::ToSchema)]
 #[schema(as = Transcript)]
 pub struct Transcript {
@@ -109,7 +107,6 @@ fn audio_format(content_type: &str) -> Option<&'static str> {
     })
 }
 
-/// The Groq key Providers saves under `groq` in keys.json.
 fn groq_key(keys_file: &Path) -> Option<String> {
     std::fs::read_to_string(keys_file)
         .ok()

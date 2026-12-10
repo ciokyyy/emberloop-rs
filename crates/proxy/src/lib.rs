@@ -5,7 +5,6 @@
 mod carry;
 pub mod compressor;
 pub mod context;
-pub mod ctx;
 mod encoding;
 mod history;
 mod marker;

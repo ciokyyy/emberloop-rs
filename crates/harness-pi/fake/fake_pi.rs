@@ -1,11 +1,9 @@
-//! A scripted `pi --mode acp`: it answers every prompt with a JSON report of
-//! what the harness gave it (argv, environment keys, per-Session config files).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use agent_client_protocol::v1::schema::{
-    AgentCapabilities, ContentBlock, ContentChunk, DeleteSessionRequest, DeleteSessionResponse,
-    InitializeRequest, InitializeResponse, NewSessionRequest, NewSessionResponse, PromptRequest,
-    PromptResponse, SessionConfigOption, SessionConfigSelectOption, SessionNotification,
-    SessionUpdate, SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, StopReason,
+    AgentCapabilities, ContentBlock, ContentChunk, InitializeRequest, InitializeResponse,
+    NewSessionRequest, NewSessionResponse, PromptRequest, PromptResponse, SessionConfigOption,
+    SessionConfigSelectOption, SessionNotification, SessionUpdate, SetSessionConfigOptionRequest,
+    SetSessionConfigOptionResponse, StopReason,
 };
 use agent_client_protocol::{Agent, Result, Stdio};
 use std::sync::{Arc, Mutex};
@@ -82,18 +80,6 @@ async fn main() -> Result<()> {
                     ))),
                 ))?;
                 responder.respond(PromptResponse::new(StopReason::EndTurn))
-            },
-            agent_client_protocol::on_receive_request!(),
-        )
-        .on_receive_request(
-            async move |request: DeleteSessionRequest, responder, connection| {
-                connection.send_notification(SessionNotification::new(
-                    request.session_id.clone(),
-                    SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::from(
-                        format!("deleted {}", request.session_id),
-                    ))),
-                ))?;
-                responder.respond(DeleteSessionResponse::new())
             },
             agent_client_protocol::on_receive_request!(),
         )

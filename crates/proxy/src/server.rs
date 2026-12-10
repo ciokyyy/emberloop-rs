@@ -227,7 +227,6 @@ impl SessionRuntime {
         })
     }
 
-    /// The only poison mapping for the history guard.
     fn history(&self) -> Result<MutexGuard<'_, History>, ProxyError> {
         self.history.lock().map_err(|_| ProxyError::Lock)
     }
@@ -265,7 +264,6 @@ impl ProxyState {
         }
     }
 
-    /// The Prompt Store the proxy renders from, shared with the daemon's own prompts.
     pub fn prompts(&self) -> Arc<PromptStore> {
         Arc::clone(&self.inner.prompts)
     }
@@ -794,13 +792,12 @@ pub enum PrepareStep {
     },
 }
 
-/// A corpus case's pinned outputs: the prepared request and the three files it left behind.
+/// A corpus case's pinned outputs: the prepared request and the two files it left behind.
 #[doc(hidden)]
 #[derive(Debug, Clone)]
 pub struct PreparedCorpus {
     pub request: Value,
     pub splices: Vec<u8>,
-    pub ctx: Vec<u8>,
     pub nudge: Vec<u8>,
 }
 
@@ -876,12 +873,10 @@ pub async fn prepare_for_test(
     Ok(PreparedCorpus {
         request,
         splices: corpus_file(&splices),
-        ctx: corpus_file(&splices.with_file_name("ctx.jsonl")),
         nudge: corpus_file(&splices.with_file_name("nudge.json")),
     })
 }
 
-/// A corpus file, empty when the code under test never wrote it.
 fn corpus_file(path: &std::path::Path) -> Vec<u8> {
     std::fs::read(path).unwrap_or_default()
 }
@@ -1546,8 +1541,6 @@ fn refuse_cache_costly_folds(contents: &[Value], calls: &[CompressCall]) -> Resu
     Ok(())
 }
 
-/// `compress` takes `ranges: [{start, end, summary, topic?}, ...]`; the single-range form
-/// (`start`, `end`, `summary`, `topic` at the top level) is still accepted.
 fn parse_compress_calls(args: &Value) -> Result<Vec<CompressCall>, String> {
     if args.as_object().is_some_and(serde_json::Map::is_empty) {
         return Err(
@@ -1910,17 +1903,14 @@ struct SseState {
     wire: WireKind,
     /// Bare tool names this request's declared tools make unambiguous, per design D7.
     tool_aliases: HashMap<String, String>,
-    /// The names that request declared, kept to tell a hallucinated tool name from a real one.
     declared_tools: HashSet<String>,
     url: String,
     headers: HeaderMap,
     request: Value,
     stream: Option<ByteStream>,
     pending: Vec<u8>,
-    /// Events decided to pass through after being buffered behind a tool call.
     forward: VecDeque<Bytes>,
     rounds: usize,
-    /// Re-sends of the current round after its body dropped before reaching the harness.
     stream_retries: u32,
     /// Whether any byte of the current round went downstream; only a round that sent none retries.
     round_emitted: bool,
@@ -1933,7 +1923,6 @@ struct SseState {
     published: Option<meter::Usage>,
     /// The signature of the step being streamed: the model signs its first call.
     step_signature: Option<Value>,
-    /// Tool calls a pi wire streams in fragments; the wire decides run or hide.
     stream_calls: Vec<StreamCall>,
     stream_events: Vec<Bytes>,
     stream_finish: Vec<Bytes>,
@@ -1944,9 +1933,7 @@ struct SseState {
     window: usize,
     compress_guard: CompressGuard,
     call_started: std::time::Instant,
-    /// When the newest chunk of the current round arrived: a drop's log needs the silent gap.
     last_chunk: std::time::Instant,
-    /// Bytes forwarded to the harness so far, so a drop's log says how much it already saw.
     forwarded: usize,
 }
 

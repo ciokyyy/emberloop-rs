@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 /// Snippet budget in characters, and how many of them come before the match.
 const SNIPPET_TOTAL: usize = 200;
 const SNIPPET_AHEAD: usize = 80;
-/// Directory under a Session's spill dir holding one `<block id>.json` per fold.
 const BLOCKS_DIR: &str = "blocks";
 
 /// One folded range: the summary survives, the original turns live in `spill/`.
@@ -146,8 +145,6 @@ pub struct CompressPolicy {
     pub protected_tools: Vec<String>,
 }
 
-/// Billion-context backend. Phase 1 ships the native implementation; a future
-/// proxy-backed compressor implements the same operations.
 pub trait Compressor: Send + Sync {
     /// Fold several ranges in one call, checked against `policy` as given for this call. Every
     /// range is numbered against the history as it is now and validated before anything changes.
@@ -179,8 +176,6 @@ pub trait Compressor: Send + Sync {
         None
     }
 
-    /// Like `apply`, ignoring `skip` turns when matching a fold's stored turns: steers and proxy
-    /// pairs the splice store puts back after the fold is applied.
     fn apply_skipping(&mut self, _contents: &mut Vec<Value>, _skip: &[Value]) -> usize {
         0
     }
@@ -522,7 +517,6 @@ impl Compressor for NativeCompressor {
                 )
             })
             .collect();
-        // Original text only adds blocks whose summary was not shown above.
         let candidates: Vec<(usize, String)> = self
             .blocks
             .iter()
@@ -1048,7 +1042,6 @@ fn split_pair<'a>(call: &CompressCall, contents: &'a [Value]) -> Option<&'a str>
         .copied()
 }
 
-/// Names of every tool call and result in a turn, whatever the wire's shape.
 fn turn_tool_names(turn: &Value) -> impl Iterator<Item = &str> {
     turn.get("parts")
         .and_then(Value::as_array)
@@ -1144,7 +1137,6 @@ fn fold_matched(
     }
 }
 
-/// The function call or the function result a part carries, whichever it is.
 fn part_call(part: &Value) -> Option<&Value> {
     part.get("functionCall")
         .or_else(|| part.get("functionResponse"))
@@ -1180,7 +1172,6 @@ fn is_skipped(turn: &Value, skip: &[Value], skip_ids: &[&str]) -> bool {
             .any(|spliced| turnkeys::same_turn(turn, spliced))
 }
 
-/// Lowercased whitespace-separated query terms; an empty query is an error.
 fn search_terms(query: &str) -> Result<Vec<String>, String> {
     let terms: Vec<String> = query
         .to_lowercase()
@@ -2322,12 +2313,10 @@ mod tests {
             .compress_batch(&mut contents, calls, &CompressPolicy::default())
             .unwrap();
 
-        // "alpha beta" is not a phrase in either summary: both match, the one with both terms first.
         let hits = compressor.search_context("alpha beta", 5).unwrap().hits;
         let ids: Vec<&str> = hits.iter().map(|hit| hit.block_id.as_str()).collect();
         assert_eq!(ids, ["b2", "b1"]);
 
-        // The limit applies after ranking, so the best block survives a limit of one.
         let top = compressor.search_context("alpha beta", 1).unwrap().hits;
         assert_eq!(top[0].block_id, "b2");
         assert!(compressor.search_context("  ", 5).is_err());
@@ -2357,14 +2346,12 @@ mod tests {
         // The marker turn at index 2 makes this a legacy store: a fold over a block summary.
         compressor.fold_over_summary(&mut contents, call);
 
-        // "zebra" is in the folded tool result only: found, and marked as original text.
         let hits = compressor.search_context("zebra", 5).unwrap().hits;
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].block_id, "b1");
         assert!(hits[0].from_original);
         assert!(hits[0].snippet.contains("zebra"));
 
-        // A summary match is not repeated as an original-text hit.
         let summary_hits = compressor.search_context("finished", 5).unwrap().hits;
         assert_eq!(summary_hits.len(), 1);
         assert!(!summary_hits[0].from_original);

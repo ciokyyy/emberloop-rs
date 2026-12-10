@@ -50,6 +50,10 @@ jobs:
           (cd web && bun run generate:api)
           git diff --exit-code -- openapi.json web/src/lib/api/schema.d.ts
 
+      # scripts/check runs this stage too; CI keeps the same stages on a fresh checkout.
+      - name: Wire prefix differ
+        run: bun scripts/wire-prefix-diff.ts --selftest
+
       # The daemon embeds web/build at compile time, so the bundle comes first.
       - name: Web bundle
         working-directory: web

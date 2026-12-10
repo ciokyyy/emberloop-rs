@@ -16,9 +16,9 @@ hex = { workspace = true }
 ignore = { workspace = true }
 regex = { workspace = true }
 glob = { workspace = true }
-clap = { workspace = true }
 rmcp = { workspace = true }
 reqwest = { workspace = true }
+omp-web = { workspace = true }
 futures = { workspace = true }
 sse-stream = { workspace = true }
 tracing = { workspace = true }

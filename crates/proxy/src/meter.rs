@@ -7,9 +7,7 @@ pub struct Usage {
     /// The whole prompt of the request (the context size). See `input_total`.
     pub input_tokens: u64,
     pub output_tokens: u64,
-    /// Input tokens the upstream served from its prompt cache, when it says so.
     pub cached_tokens: u64,
-    /// Input tokens the upstream wrote into its prompt cache on this request (Anthropic).
     pub cache_creation_tokens: u64,
 }
 
@@ -117,9 +115,8 @@ fn openai_usage(root: &Value) -> Option<Usage> {
 
 /// The prompt size of a request. Anthropic's `input_tokens` excludes its cache reads and writes,
 /// so the total is input + cache reads + cache writes. OpenAI totals (Chat and Responses) already
-/// include their cached tokens. Gemini with explicit cachedContent: `promptTokenCount` includes
-/// `cachedContentTokenCount`, so the count is taken as reported. Gemini implicit caching: that
-/// inclusion is inferred, not verified.
+/// include their cached tokens. Gemini with explicit cachedContent: `promptTokenCount`
+/// includes `cachedContentTokenCount`, so the count is taken as reported.
 fn input_total(usage: &Value) -> u64 {
     if !is_anthropic(usage) {
         return number(usage, "prompt_tokens").max(number(usage, "input_tokens"));

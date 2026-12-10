@@ -1,4 +1,4 @@
-//! LLM-free Session digests: facts only, for the retro skill (D32).
+//! LLM-free Session digests: facts only, for the retro skill.
 //!
 //! `emberloop-daemon digest` reads the data root, folds subagent Sessions into their parent and
 //! writes Markdown that names what happened: prompts, steers, tool calls, errors and usage, plus
@@ -21,12 +21,9 @@ const MAX_ERROR_CHARS: usize = 200;
 const DEFAULT_LIMIT: usize = 20;
 
 pub struct DigestArgs {
-    /// Unix milliseconds; a Session counts when its `updatedAt` is greater.
     pub since: Option<u64>,
     pub limit: Option<usize>,
-    /// Digest this one Session and ignore `--since` and `--limit`.
     pub session: Option<String>,
-    /// Write `index.md` and one file per Session here instead of stdout.
     pub out: Option<PathBuf>,
 }
 
@@ -431,7 +428,6 @@ fn first_error_line(output: &str) -> Option<String> {
         .map(|line| cap(line, MAX_ERROR_CHARS))
 }
 
-/// The window line and the skill sections of `index.md`.
 fn render_index(rows: &[SkillRow], window: (u64, u64), shown: (usize, usize)) -> String {
     let (since, through) = window;
     let mut out = format!(
@@ -480,7 +476,6 @@ struct SkillRow {
     changes: Vec<String>,
 }
 
-/// One row per (skills root, skill) in the window, with the Sessions that met it.
 fn skill_rows(
     global: &Path,
     projects: &HashMap<String, PathBuf>,

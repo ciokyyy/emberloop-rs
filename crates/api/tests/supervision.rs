@@ -1738,11 +1738,7 @@ async fn batched_reports_stay_held_until_the_sealed_batch_finishes() {
         1,
         "one wake for the whole batch: {prompts:?}"
     );
-    assert!(
-        prompts[0].contains("Batch \"fleet\" completed (2/2):"),
-        "{}",
-        prompts[0]
-    );
+    assert!(!prompts[0].contains("completed ("), "{}", prompts[0]);
     assert!(prompts[0].contains("first report"));
     assert!(prompts[0].contains("second report"));
 }
@@ -1781,9 +1777,9 @@ async fn a_failed_worker_dispatch_delivers_an_error_report_inside_the_batch() {
         .iter()
         .any(|entry| entry.report.as_ref().is_some_and(|r| r.status == "error")));
     let released = queued.set_turn_active(false).await;
-    assert_eq!(released.len(), 3, "notice plus two reports");
-    assert_eq!(released[0].text, "Batch \"fleet\" completed (2/2):");
-    assert_eq!(queued.pending_len().await, 3);
+    assert_eq!(released.len(), 2, "two reports");
+    assert!(released.iter().all(|entry| entry.report.is_some()));
+    assert_eq!(queued.pending_len().await, 2);
     assert!(!queued.has_open_batch().await);
 }
 
@@ -1831,7 +1827,7 @@ async fn recovery_reconciles_open_batches_and_publishes_released_reports() {
 
     let prompts = driver.prompts.lock().unwrap().clone();
     assert_eq!(prompts.len(), 1, "{prompts:?}");
-    assert!(prompts[0].contains("Batch \"fleet\" completed (2/2):"));
+    assert!(!prompts[0].contains("completed ("));
     assert!(prompts[0].contains("first report"));
     assert!(prompts[0].contains("errored"));
     assert_eq!(

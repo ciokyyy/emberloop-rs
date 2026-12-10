@@ -1622,75 +1622,6 @@ async fn claude_route_runs_the_pi_anthropic_pipeline_and_publishes_the_same_even
 }
 
 #[tokio::test]
-async fn a_large_tool_result_goes_upstream_as_a_ctx_handle_with_stable_bytes() {
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let app = pi_upstream(seen.clone());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let fixture = fixture_config(FakeUpstream::new(), |config| {
-        config.with_opencode_upstream(format!("http://{addr}/inference/go"))
-    })
-    .await;
-    fixture.settings.write().await.ctx_spill_enabled = true;
-    let big = "ignored target file line\n".repeat(1200);
-    let req_body = json!({
-        "model": "glm-5",
-        "stream": true,
-        "messages": [
-            {"role": "user", "content": "read it"},
-            {"role": "assistant", "tool_calls": [{"id": "call_pi_big", "type": "function", "function": {"name": "read", "arguments": "{\"path\":\"target.txt\"}"}}]},
-            {"role": "tool", "tool_call_id": "call_pi_big", "content": big}
-        ]
-    });
-    for _ in 0..2 {
-        let response = router(fixture.state.clone())
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri(format!("/proxy/{}/v1/chat/completions", fixture.token))
-                    .header(header::AUTHORIZATION, "Bearer sk-pi")
-                    .body(Body::from(serde_json::to_vec(&req_body).unwrap()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let _ = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-    }
-
-    let seen = seen.lock().unwrap();
-    let messages: Vec<Value> = seen
-        .iter()
-        .map(|(_, _, body)| {
-            let sent: Value = serde_json::from_str(body).unwrap();
-            sent["messages"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|msg| msg["role"] == "tool")
-                .unwrap()
-                .clone()
-        })
-        .collect();
-    let text = messages[0]["content"].as_str().unwrap();
-    assert!(text.starts_with("[ctx:"), "{text}");
-    assert!(text.contains("target.txt"), "{text}");
-    // Replace-once: the second request sends the very same bytes.
-    assert_eq!(messages[0]["content"], messages[1]["content"]);
-
-    let handle = text
-        .split("[ctx:")
-        .nth(1)
-        .and_then(|rest| rest.split(']').next())
-        .unwrap();
-    let spill = fixture.data_root.session_spill_dir("ses_1").join(handle);
-    assert_eq!(std::fs::read_to_string(spill).unwrap(), big);
-}
-
-#[tokio::test]
 async fn pi_anthropic_and_responses_wires_inject_prompts_tools_steers_and_compress() {
     type SeenJson = Arc<Mutex<Vec<(String, Value)>>>;
     let seen: SeenJson = Arc::new(Mutex::new(Vec::new()));
@@ -2708,8 +2639,8 @@ async fn the_nudge_is_the_last_turn_and_stays_transient() {
     );
     let last = first["contents"].as_array().and_then(|turns| turns.last());
     assert!(
-        last.is_some_and(is_nudge_turn),
-        "the nudge is the last turn of the outgoing contents"
+        last.is_some_and(carries_nudge),
+        "the nudge is the last part of the outgoing contents"
     );
     assert!(
         !splices_file_text(&fixture).contains("nudge"),
@@ -2853,7 +2784,7 @@ async fn nudge_turn_numbers_match_the_final_contents_after_a_stored_steer() {
 
     // Final contents without the nudge: the six harness turns plus the stored steer.
     // compress takes start inclusive and end exclusive; the kept tail is the last 3 turns.
-    let final_turns = sent["contents"].as_array().unwrap().len() - 1;
+    let final_turns = sent["contents"].as_array().unwrap().len();
     let end = final_turns - 3;
     assert!(text.contains(&format!("start 1, end {end}")), "{text}");
 }
@@ -3862,21 +3793,23 @@ enum Break {
 /// 4000-token ctx threshold) that it is never replaced by a handle.
 const STEP_RESULT_CHARS: usize = 12_000;
 
-fn is_nudge_turn(turn: &Value) -> bool {
-    turn["parts"][0]["text"]
+fn is_nudge_part(part: &Value) -> bool {
+    part["text"]
         .as_str()
         .is_some_and(|text| text.starts_with("This is an efficiency nudge"))
 }
 
+/// The nudge rides as the last part of the final user turn, after any tool result.
+fn carries_nudge(turn: &Value) -> bool {
+    turn["parts"]
+        .as_array()
+        .and_then(|parts| parts.last())
+        .is_some_and(is_nudge_part)
+}
+
 /// The turns request N must still open with for request N+1: nudge and newest turn removed.
 fn stable_turns(body: &Value) -> Vec<Value> {
-    let mut turns: Vec<Value> = body["contents"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|turn| !is_nudge_turn(turn))
-        .collect();
+    let mut turns: Vec<Value> = body["contents"].as_array().cloned().unwrap_or_default();
     turns.pop();
     turns
 }
@@ -4026,7 +3959,7 @@ async fn prefix_is_stable_across_a_mid_run_compress() {
     .await;
     let after_fold = &requests[folded_at + 1].0["contents"];
     assert!(
-        after_fold[1]["parts"][0]["text"]
+        after_fold[2]["parts"][0]["text"]
             .as_str()
             .is_some_and(|text| text.contains("folded early steps")),
         "the fold replaced turns 1.. on the next request"
@@ -4079,7 +4012,7 @@ async fn prefix_is_stable_after_a_compress_folds_a_pair_and_its_anchor() {
             .count()
     };
     assert!(
-        requests[6].0["contents"][1]["parts"][0]["text"]
+        requests[6].0["contents"][2]["parts"][0]["text"]
             .as_str()
             .is_some_and(|text| text.contains("folded the anchor")),
         "the fold replaced the anchor turn on the next request"
@@ -5037,8 +4970,6 @@ async fn a_goldfish_request_carries_the_persona_policy_and_the_exact_tool_allowl
         "grep",
         "find",
         "websearch",
-        "ctx_search",
-        "todo",
         "submit",
         "bash",
         "edit",

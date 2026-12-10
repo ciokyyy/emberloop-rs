@@ -9,7 +9,6 @@ pub(crate) const NUDGE_PROMPT: &str =
 const MAX_NUDGES: u32 = 3;
 const REPORT_LIMIT: usize = 12000;
 
-/// One subagent turn: how many nudges it took, whether a report was accepted, and its final text.
 #[derive(Default)]
 pub(super) struct SubmitGuard {
     nudges: u32,
@@ -91,7 +90,6 @@ async fn next_nudge(supervisor: &Supervisor, child_id: &str) -> Option<u32> {
     Some(guard.nudges)
 }
 
-/// Whether the open turn already has an accepted report.
 async fn is_submitted(supervisor: &Supervisor, child_id: &str) -> bool {
     let inner = supervisor.state.lock().await;
     inner

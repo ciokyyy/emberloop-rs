@@ -83,6 +83,32 @@ it('renders submit as its own row, agy intent on rows, and execute children when
   expect(execRow!.querySelector('.child-row')?.textContent).toContain('src/lib.rs');
 });
 
+it('shows the whole execute comment on the closed row without repeating it when opened', async () => {
+  const long = 'Compare the two release manifests and list every file that changed between them in detail';
+  const view = render(ToolFeed, {
+    runs: [run('execute', { code: `# ${long}\n# Reason: the update failed twice.\nimport tools\ntools.read(path="a.rs")` }, 'ok')]
+  });
+  const row = view.container.querySelector<HTMLElement>('[data-testid="toolfeed-execute-row"]')!;
+  const title = row.querySelector('button span.text-fg-2')!;
+  expect(title.textContent).toContain(long);
+  expect(title.textContent).toContain('Reason: the update failed twice.');
+  expect(title.className).not.toContain('truncate');
+  expect(title.className).toContain('whitespace-pre-line');
+  await fireEvent.click(row.querySelector('button')!);
+  expect(row.querySelector('[data-testid="execute-note"]')).toBeNull();
+});
+
+it('shows a failed execute error as a red card with the exception line last', () => {
+  const out = 'exec #4 line 2: tools.read("a")\nToolError: no such file\n[exit status 1; saved exec #4]';
+  const view = render(ToolFeed, {
+    runs: [run('execute', { code: '# read a\nimport tools\ntools.read("a")' }, out, { status: 'failed' })]
+  });
+  const card = view.container.querySelector('.error-tail')!;
+  expect(card.textContent).toContain('ToolError: no such file');
+  expect(card.textContent).not.toContain('saved exec');
+  expect(card.lastElementChild?.className).toContain('text-failed-fg');
+});
+
 it('handles empty finished thinking, live empty thinking pulse, and first-sentence thinking toggle', async () => {
   const view = render(ToolFeed, {
     runs: [
@@ -106,4 +132,36 @@ it('handles empty finished thinking, live empty thinking pulse, and first-senten
   expect(blocks[0].textContent).not.toContain('Then verify the component.');
   await fireEvent.click(blocks[0].querySelector('button')!);
   expect(blocks[0].textContent).toContain('Then verify the component.');
+});
+
+it('opens live thinking in full and folds it once the run ends', async () => {
+  const live: ToolRun = {
+    name: 'thinking',
+    input: '',
+    output: 'Check the reducer first. Then verify the component.',
+    status: 'running',
+    elapsedMs: 0,
+    thinking: true,
+    live: true
+  };
+  const view = render(ToolFeed, { runs: [live] });
+  const block = view.container.querySelector<HTMLElement>('.thinking-block')!;
+  expect(block.textContent).toContain('Then verify the component.');
+  await view.rerender({ runs: [{ ...live, status: 'completed', live: false, elapsedMs: 3200 }] });
+  expect(block.textContent).not.toContain('Then verify the component.');
+});
+
+it('keeps live thinking closed when the harness asks for it', () => {
+  const live: ToolRun = {
+    name: 'thinking',
+    input: '',
+    output: 'Check the reducer first. Then verify the component.',
+    status: 'running',
+    elapsedMs: 0,
+    thinking: true,
+    live: true
+  };
+  const view = render(ToolFeed, { runs: [live], liveThinking: false });
+  const block = view.container.querySelector<HTMLElement>('.thinking-block')!;
+  expect(block.textContent).not.toContain('Then verify the component.');
 });

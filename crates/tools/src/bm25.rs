@@ -1,8 +1,3 @@
-//! BM25 ranking shared by `ctx_search` (spill chunks) and `skill_search` (skill documents).
-//! The caller owns the documents; this module only tokenizes and scores them. Query terms are
-//! OR-ed, term frequency saturates, and long documents are normalized, as in Go's FTS5 search.
-
-/// Lowercased alphanumeric words of `text`.
 pub(crate) fn tokens(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
@@ -10,7 +5,6 @@ pub(crate) fn tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The distinct words of `query`, sorted.
 pub(crate) fn query_terms(query: &str) -> Vec<String> {
     let mut terms = tokens(query);
     terms.sort();

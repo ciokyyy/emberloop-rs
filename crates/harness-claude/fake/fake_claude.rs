@@ -1,5 +1,3 @@
-//! A scripted stand-in for the real `claude` CLI: reads the same flags, prints
-//! `system/init`, echoes stdin as stream events and answers SIGINT.
 //! Its 2 ms poll is the fake's own loop, so the real-sleep lint does not apply.
 #![allow(clippy::disallowed_methods)]
 use std::io::{BufRead, Write};
@@ -102,7 +100,6 @@ fn serve(line_rx: &mpsc::Receiver<String>, delayed: bool, crash: bool) {
     }
 }
 
-/// Answers one prompt; a line it read ahead (a message queued mid-turn) comes back to be a turn of its own.
 fn answer(text: &str, turns: i32, line_rx: &mpsc::Receiver<String>) -> Option<String> {
     if text.starts_with("tool:") {
         emit(&format!(
@@ -137,8 +134,6 @@ fn answer(text: &str, turns: i32, line_rx: &mpsc::Receiver<String>) -> Option<St
     None
 }
 
-/// What SIGINT does. The real CLI can report the interrupted turn as an error and then exit
-/// (`interrupt-exits`), which a cancel must not surface as errors.
 fn interrupted() {
     if std::env::var("FAKE_CLAUDE_MODE").as_deref() == Ok("interrupt-exits") {
         emit(
@@ -149,7 +144,6 @@ fn interrupted() {
     result("interrupted");
 }
 
-/// The real CLI echoes a message when it takes it (`--replay-user-messages`).
 fn replay() {
     emit(
         r#"{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"."}]}}"#,

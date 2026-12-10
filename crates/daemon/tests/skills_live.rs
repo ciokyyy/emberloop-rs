@@ -124,7 +124,6 @@ async fn a_claude_turn_searches_a_skill_and_writes_one_through_the_daemon() {
     let spill = base.join("spill");
     let wiring = HarnessWiring {
         proxy_url: format!("http://{addr}/proxy/{}", daemon.token_for(&session_id)),
-        mcp_url: None,
         mcp_command: Some(vec![
             env!("CARGO_BIN_EXE_emberloop-daemon").to_string(),
             "--config-root".into(),

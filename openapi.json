@@ -2030,7 +2030,6 @@
           {
             "name": "project",
             "in": "query",
-            "description": "Project id; omit for the global skill root alone.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2039,7 +2038,6 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Search text; with it the list is ranked and `limit` applies.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2048,7 +2046,6 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "Hits to keep, default 20, cap 50.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -2270,7 +2267,7 @@
           {
             "name": "name",
             "in": "path",
-            "description": "brave, exa or jina",
+            "description": "brave, exa, jina, firecrawl, parallel or github",
             "required": true,
             "schema": {
               "type": "string"
@@ -2428,7 +2425,6 @@
       },
       "BuildDetail": {
         "type": "object",
-        "description": "What the spec page shows: the sidebar line plus the tickets, state and log tail.",
         "required": [
           "sessionId",
           "projectId",
@@ -2500,7 +2496,6 @@
         "properties": {
           "end": {
             "type": "boolean",
-            "description": "End the existing link for `spec` instead of making one.",
             "default": false
           },
           "spec": {
@@ -2511,7 +2506,6 @@
       },
       "BuildSummary": {
         "type": "object",
-        "description": "One live build's line in the sidebar.",
         "required": [
           "sessionId",
           "projectId",
@@ -2637,16 +2631,13 @@
         ],
         "properties": {
           "installed": {
-            "type": "boolean",
-            "description": "Whether the app's CLI is on the daemon's `PATH`."
+            "type": "boolean"
           },
           "label": {
-            "type": "string",
-            "description": "Display name in the drawer."
+            "type": "string"
           },
           "name": {
-            "type": "string",
-            "description": "`mcp.json` key and the name a Project tool entry carries."
+            "type": "string"
           },
           "summary": {
             "type": "string"
@@ -2778,7 +2769,6 @@
       },
       "ExternalBinaryDto": {
         "type": "object",
-        "description": "One external binary the daemon runs or recommends, with its version state.",
         "required": [
           "id",
           "name",
@@ -2816,7 +2806,6 @@
       },
       "ExternalBinaryState": {
         "type": "string",
-        "description": "Where an external binary sits relative to its latest upstream release.",
         "enum": [
           "upToDate",
           "outdated",
@@ -3191,7 +3180,6 @@
       },
       "PersonaSummary": {
         "type": "object",
-        "description": "One installable goldfish persona.",
         "required": [
           "name",
           "description",
@@ -3454,7 +3442,6 @@
       },
       "PushEndpoint": {
         "type": "object",
-        "description": "One browser endpoint to forget.",
         "required": [
           "endpoint"
         ],
@@ -3498,7 +3485,6 @@
       },
       "PushVisibleRequest": {
         "type": "object",
-        "description": "A page's heartbeat: the Session it holds open right now.",
         "required": [
           "sessionId"
         ],
@@ -3617,10 +3603,6 @@
           "default_model",
           "proxy_compression",
           "ponytail_default_level",
-          "todo_reminders",
-          "todo_reminders_max",
-          "todo_auto_expand",
-          "todo_hide_when_done",
           "max_context_limit",
           "min_pressure_benefit_tokens",
           "emergency_threshold_percent",
@@ -3630,7 +3612,6 @@
           "inject_nudge",
           "tier2_trigger",
           "tier3_trigger",
-          "ctx_spill_enabled",
           "base_url",
           "allowed_roots"
         ],
@@ -3645,17 +3626,12 @@
             "type": "string",
             "description": "Origin a browser reaches the daemon at; empty means unset."
           },
-          "ctx_spill_enabled": {
-            "type": "boolean",
-            "description": "Whether oversized tool output spills to `ctx:` handles and CCR replacement runs."
-          },
           "default_model": {
             "type": "string"
           },
           "emergency_threshold_percent": {
             "type": "integer",
             "format": "int32",
-            "description": "Reference `compress.emergencyThresholdPercent`.",
             "minimum": 0
           },
           "goldfish_tiers": {
@@ -3663,17 +3639,14 @@
             "description": "A goldfish's per-tier ladders; an empty tier ladder inherits `subagent_tiers`."
           },
           "inject_nudge": {
-            "type": "boolean",
-            "description": "Reference `compress.injectNudge`."
+            "type": "boolean"
           },
           "inject_tool": {
-            "type": "boolean",
-            "description": "Reference `compress.injectTool`."
+            "type": "boolean"
           },
           "max_context_limit": {
             "type": "integer",
             "format": "int32",
-            "description": "Reference `compress.maxContextLimit`, a percent of the window.",
             "minimum": 0
           },
           "min_pressure_benefit_tokens": {
@@ -3688,7 +3661,6 @@
           "preserve_recent_messages": {
             "type": "integer",
             "format": "int32",
-            "description": "Reference `compress.preserveRecentMessages`.",
             "minimum": 0
           },
           "protected_tools": {
@@ -3696,7 +3668,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Reference `compress.protectedTools`; results of these tools never fold."
+            "description": "Results of these tools never fold."
           },
           "proxy_compression": {
             "type": "boolean"
@@ -3713,13 +3685,11 @@
           "tier2_trigger": {
             "type": "integer",
             "format": "int32",
-            "description": "Reference `compress.tiers.tier2Trigger`.",
             "minimum": 0
           },
           "tier3_trigger": {
             "type": "integer",
             "format": "int32",
-            "description": "Reference `compress.tiers.tier3Trigger`.",
             "minimum": 0
           },
           "title_generation": {
@@ -3727,20 +3697,6 @@
           },
           "title_model": {
             "type": "string"
-          },
-          "todo_auto_expand": {
-            "type": "boolean"
-          },
-          "todo_hide_when_done": {
-            "type": "boolean"
-          },
-          "todo_reminders": {
-            "type": "boolean"
-          },
-          "todo_reminders_max": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
           }
         }
       },
@@ -3785,8 +3741,7 @@
                 }
               },
               "text": {
-                "type": "string",
-                "description": "The full SKILL.md text, frontmatter included."
+                "type": "string"
               }
             }
           }
@@ -3994,15 +3949,13 @@
                 "type": [
                   "string",
                   "null"
-                ],
-                "description": "Groups sibling spawns behind one barrier."
+                ]
               },
               "persona": {
                 "type": [
                   "string",
                   "null"
-                ],
-                "description": "Persona id, required for the `goldfish` role."
+                ]
               },
               "role": {
                 "type": "string"
@@ -4488,14 +4441,13 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "Settings key name: `brave`, `exa` or `jina`."
+            "description": "Settings key name: `brave`, `exa`, `jina`, `firecrawl`, `parallel` or `github`."
           },
           "set": {
             "type": "boolean"
           },
           "variable": {
-            "type": "string",
-            "description": "The stored key name the tools read."
+            "type": "string"
           }
         }
       },
@@ -4512,7 +4464,6 @@
       },
       "Transcript": {
         "type": "object",
-        "description": "The transcript a voice recording produced.",
         "required": [
           "text"
         ],
@@ -4615,7 +4566,6 @@
           "at": {
             "type": "integer",
             "format": "int64",
-            "description": "Epoch milliseconds when the event was recorded.",
             "minimum": 0
           },
           "cacheCreationTokens": {

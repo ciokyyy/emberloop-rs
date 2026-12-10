@@ -22,3 +22,13 @@ it('renders a login flow inside its provider card instead of a new card', async 
   expect(screen.getAllByText('ChatGPT')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
 });
+
+it('refreshes the model list from its button', async () => {
+  vi.spyOn(api, 'listProviders').mockResolvedValue([]);
+  const refresh = vi.spyOn(api, 'refreshModels').mockResolvedValue([]);
+  const onmodels = vi.fn();
+  render(Providers, { onmodels });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Refresh models' }));
+  await vi.waitFor(() => expect(onmodels).toHaveBeenCalledWith([]));
+  expect(refresh).toHaveBeenCalledOnce();
+});

@@ -26,7 +26,6 @@ impl Project {
     }
 }
 
-/// One MCP server a Project's Sessions may use, matched to `mcp.json` by `name`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ProjectTool {
     pub name: String,

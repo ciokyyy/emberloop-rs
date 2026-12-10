@@ -1,6 +1,5 @@
 import type { BuildSummary } from './api/types';
 
-/** Loads the build list now and every five seconds while the tab is visible; returns a stop function. */
 export function pollBuilds(
   load: () => Promise<BuildSummary[]>,
   apply: (builds: Map<string, BuildSummary>) => void

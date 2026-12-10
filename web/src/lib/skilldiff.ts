@@ -1,4 +1,3 @@
-/** lineDiff compares two texts line by line: `same`, `add` (only in `next`) or `del` (only in `prev`). */
 export function lineDiff(prev: string, next: string): { kind: 'same' | 'add' | 'del'; text: string }[] {
   const a = prev.split('\n');
   const b = next.split('\n');

@@ -113,7 +113,6 @@ export function markBox({ width, height, data }: Image) {
   return { x: (left + right + 1) / 2 - side / 2, y: (top + bottom + 1) / 2 - side / 2, side };
 }
 
-/** Draws the mark, fitted to the maskable safe circle and centred, over the full-bleed background. */
 export function render(art: Image, size: number): Image {
   const data = new Uint8Array(size * size * 4);
   const box = markBox(art);

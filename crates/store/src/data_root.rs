@@ -43,9 +43,6 @@ impl DataRoot {
         self.root.join("models").join("catalogue.json")
     }
 
-    pub fn blobs_dir(&self) -> PathBuf {
-        self.root.join("blobs")
-    }
     pub fn session_events_file(&self, session_id: &str) -> PathBuf {
         self.session_dir(session_id).join("events.jsonl")
     }

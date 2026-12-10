@@ -1,0 +1,458 @@
+<script lang="ts">
+  import type { BuildSummary, Model, Project, Session, SessionStatus } from '$lib/api/types';
+  import { fade } from 'svelte/transition';
+  import { flip, flipAnimation, flipReady, motionParams, rowEnter, slide } from '$lib/motion';
+  import { marqueeShift } from '$lib/marquee';
+  import { cn } from '$lib/utils';
+  import BuildLine from './BuildLine.svelte';
+  import { specPath } from '$lib/route';
+  import { holdToLift } from '$lib/hold';
+  import * as AlertDialog from './ui/alert-dialog';
+
+  let {
+    projects,
+    projectId = null,
+    models = [],
+    sessions,
+    statuses,
+    builds = new Map<string, BuildSummary>(),
+    onselect,
+    onrename,
+    ondelete,
+    compact = false,
+    selectedId = null
+  }: {
+    projects: Project[];
+    projectId?: string | null;
+    models?: Model[];
+    sessions: Session[];
+    statuses: Record<string, SessionStatus>;
+    builds?: Map<string, BuildSummary>;
+    onselect: (id: string) => void;
+    onrename: (session: Session, title: string) => void;
+    ondelete: (session: Session) => void;
+    compact?: boolean;
+    selectedId?: string | null;
+  } = $props();
+
+  const statusWord: Record<SessionStatus, string> = {
+    idle: 'Idle',
+    working: 'Working',
+    failed: 'Failed',
+    paused: 'Paused'
+  };
+  const statusOf = (id: string): SessionStatus => statuses[id] ?? 'idle';
+  const works = (session: Session) =>
+    statusOf(session.id) === 'working' ||
+    sessions.some((child) => child.parentId === session.id && statusOf(child.id) === 'working');
+  const harnessOf = (model: string) =>
+    models.find((entry) => entry.id === model)?.source ?? (model.includes('/') ? 'pi' : 'agy');
+  const harnessName = (harness: string) =>
+    harness === 'claude' ? 'Claude' : harness === 'pi' ? 'pi-rs' : 'Antigravity';
+  const harnessColor = (harness: string) =>
+    harness === 'claude' ? '#d6a87b' : harness === 'pi' ? '#8b7cf6' : '#5b9ac6';
+  type Family = {
+    id: string;
+    parent: Session;
+    children: Session[];
+    working: boolean;
+    updatedAt: number;
+  };
+  type Row = { session: Session; parent: boolean };
+  type ProjectGroup = {
+    project: Project;
+    families: Family[];
+  };
+  type Band = {
+    key: string;
+    label: string | null;
+    groups: ProjectGroup[];
+  };
+
+  const ordered = $derived.by(() => {
+    const groups: ProjectGroup[] = [];
+    for (const project of projects) {
+      const projSessions = sessions
+        .filter((session) => session.projectId === project.id)
+        .sort((a, b) => {
+          const aWorking = statusOf(a.id) === 'working';
+          const bWorking = statusOf(b.id) === 'working';
+          if (aWorking !== bWorking) return aWorking ? -1 : 1;
+          return b.updatedAt - a.updatedAt;
+        });
+      if (projSessions.length === 0) continue;
+      const ids = new Set(projSessions.map((session) => session.id));
+      const kids = new Map<string, Session[]>();
+      for (const session of projSessions) {
+        if (!session.parentId || !ids.has(session.parentId)) continue;
+        const siblings = kids.get(session.parentId);
+        if (siblings) siblings.push(session);
+        else kids.set(session.parentId, [session]);
+      }
+      const families = projSessions.filter((session) => !session.parentId || !ids.has(session.parentId)).map((parent) => {
+        const children = kids.get(parent.id) ?? [];
+        return {
+          id: parent.id,
+          parent,
+          children,
+          working: [parent, ...children].some((session) => statusOf(session.id) === 'working'),
+          updatedAt: Math.max(parent.updatedAt, ...children.map((child) => child.updatedAt))
+        };
+      });
+      families.sort((a, b) =>
+        a.working !== b.working ? (a.working ? -1 : 1) : b.updatedAt - a.updatedAt
+      );
+      groups.push({ project, families });
+    }
+    return groups.sort((a, b) => {
+      const aWorking = a.families.some((family) => family.working);
+      const bWorking = b.families.some((family) => family.working);
+      if (aWorking !== bWorking) return aWorking ? -1 : 1;
+      if (projectId && a.project.id === projectId) return -1;
+      if (projectId && b.project.id === projectId) return 1;
+      return a.project.name.localeCompare(b.project.name);
+    });
+  });
+
+  const RECENT_MS = 10 * 60 * 1000;
+  const bands = $derived.by(() => {
+    const now = Date.now();
+    const claimed = new Set<string>();
+    const take = (key: string, label: string | null, claim: (family: Family) => boolean): Band => ({
+      key,
+      label,
+      groups: ordered
+        .map((group) => ({
+          project: group.project,
+          families: group.families.filter((family) => {
+            if (claimed.has(family.id) || !claim(family)) return false;
+            claimed.add(family.id);
+            return true;
+          })
+        }))
+        .filter((group) => group.families.length > 0)
+    });
+    return [
+      take('active', 'Active', (family) => family.working),
+      take('recent', 'Recent', (family) => now - family.updatedAt < RECENT_MS),
+      take('current', null, (family) => !projectId || family.parent.projectId === projectId)
+    ].filter((band) => band.groups.length > 0);
+  });
+
+  const rowsOf = (family: Family, open: boolean): Row[] =>
+    open
+      ? [
+          { session: family.parent, parent: true },
+          ...family.children.map((session) => ({ session, parent: false }))
+        ]
+      : [{ session: family.parent, parent: true }];
+
+  function marquee(node: HTMLElement) {
+    const box = node.parentElement;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const fit = marqueeShift(box.clientWidth, node.scrollWidth);
+      node.classList.toggle('marquee', fit !== null);
+      node.style.setProperty('--marquee-shift', `${fit?.shift ?? 0}px`);
+      node.style.setProperty('--marquee-dur', `${fit?.seconds ?? 6}s`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return { destroy: () => observer.disconnect() };
+  }
+
+  let editing = $state<string | null>(null);
+  let draft = $state('');
+  let holding = $state<string | null>(null);
+  let dragging = $state<Session | null>(null);
+  let overTrash = $state(false);
+  let pending = $state<Session | null>(null);
+  let trashEl: HTMLElement | undefined = $state();
+  let moreOpen = $state(false);
+  let moreBox: HTMLElement | undefined = $state();
+
+  const COLLAPSED_KEY = 'emberloop-rs:collapsed-families';
+  const readCollapsed = (): Set<string> => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]');
+      return new Set(
+        Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : []
+      );
+    } catch {
+      return new Set();
+    }
+  };
+  let collapsed = $state(readCollapsed());
+  function toggleFamily(id: string) {
+    const next = new Set(collapsed);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    collapsed = next;
+    try {
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
+    } catch {
+    }
+  }
+
+  $effect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (moreBox && event.target instanceof Node && !moreBox.contains(event.target)) {
+        moreOpen = false;
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') moreOpen = false;
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  });
+  const HOLD_MS = 450;
+
+  function focusAll(node: HTMLInputElement) {
+    node.focus();
+    node.select();
+  }
+  function startRename(session: Session) {
+    editing = session.id;
+    draft = session.title;
+  }
+  function commitRename(session: Session) {
+    if (editing !== session.id) return;
+    editing = null;
+    const title = draft.trim();
+    if (title && title !== session.title) onrename(session, title);
+  }
+  function cancelRename() {
+    editing = null;
+  }
+
+  const inside = (el: HTMLElement | undefined, event: PointerEvent) => {
+    if (!el) return false;
+    const box = el.getBoundingClientRect();
+    return event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+  };
+  function holdStart(event: PointerEvent, session: Session) {
+    if (event.button !== 0 || editing === session.id) return;
+    holding = session.id;
+    holdToLift(event, HOLD_MS, {
+      lift: () => {
+        holding = null;
+        dragging = session;
+      },
+      move: (move) => {
+        overTrash = inside(trashEl, move);
+      },
+      drop: (up, lifted) => {
+        holding = null;
+        if (lifted && inside(trashEl, up)) pending = session;
+        dragging = null;
+        overTrash = false;
+      }
+    });
+  }
+  function onRowKey(event: KeyboardEvent, session: Session) {
+    if (event.key !== 'Delete') return;
+    event.preventDefault();
+    pending = session;
+  }
+  function confirmDelete() {
+    if (pending) ondelete(pending);
+    pending = null;
+  }
+
+  const ago = (ms: number) => {
+    const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (s < 60) return 'now';
+    const m = Math.round(s / 60);
+    if (m < 60) return `${m}m ago`;
+    const h = Math.round(m / 60);
+    if (h < 24) return `${h}h ago`;
+    const d = Math.round(h / 24);
+    return d === 1 ? 'yesterday' : `${d}d ago`;
+  };
+</script>
+
+<nav class={cn('flex w-full flex-col gap-1.5', compact ? 'px-2 py-2' : 'mx-auto max-w-[720px] px-6 py-6')} aria-label="Sessions">
+  {#if dragging}
+    <div
+      bind:this={trashEl}
+      class={cn(
+        'mb-2 flex items-center justify-center gap-2 rounded-lg border border-dashed border-border py-3 text-[13px] text-fg-2',
+        overTrash && 'border-status-failed text-status-failed'
+      )}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 24 24" class="h-4 w-4 fill-none stroke-current stroke-[1.75]"><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
+      Drop to delete
+    </div>
+  {/if}
+  {#each bands as band (band.key)}
+    {@render sessionBand(band)}
+  {/each}
+  {#if sessions.length === 0}
+    <p class="py-2 text-[13px] text-fg-3">No Sessions yet. Start one with New session.</p>
+  {/if}
+</nav>
+
+<AlertDialog.Root open={pending !== null} onOpenChange={(open) => { if (!open) pending = null; }}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Delete session?</AlertDialog.Title>
+      <AlertDialog.Description>“{pending?.title}” will be deleted. This cannot be undone.</AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action onclick={confirmDelete}>Delete</AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
+{#snippet sessionRow(row: Row, family: Family, open: boolean)}
+  {@const session = row.session}
+  {@const status = statusOf(session.id)}
+  {@const build = builds.get(session.id)}
+  <div
+    class={cn(
+      'row group flex h-[52px] items-center rounded-lg px-3',
+      !row.parent && 'ml-6 border-l border-border',
+      holding === session.id && 'holding',
+      session.id === selectedId && 'bg-surface-3',
+      dragging?.id === session.id && 'lifted'
+    )}
+  >
+    {#if editing === session.id}
+      {@render renameRow(session)}
+    {:else}
+      {@render sessionButton(session, status)}
+    {/if}
+    {#if row.parent && family.children.length > 0}
+      {@render familyToggle(family, open)}
+    {/if}
+  </div>
+  {#if build}
+    <BuildLine {build} working={works(session)} href={specPath(session.projectId, session.id)} />
+  {/if}
+{/snippet}
+{#snippet renameRow(session: Session)}
+  <span class="mr-3 h-7 w-[3px] shrink-0 rounded-full" style:background={harnessColor(harnessOf(session.model))}></span>
+  <input
+    class="min-w-0 flex-1 bg-transparent text-[14px] outline-none"
+    aria-label="Session title"
+    bind:value={draft}
+    use:focusAll
+    onkeydown={(event) => {
+      if (event.key === 'Enter') commitRename(session);
+      else if (event.key === 'Escape') cancelRename();
+    }}
+    onblur={() => commitRename(session)}
+  />
+{/snippet}
+
+{#snippet sessionButton(session: Session, status: SessionStatus)}
+  {@const harness = harnessOf(session.model)}
+  <button
+    class="flex h-full min-w-0 flex-1 items-center gap-3 text-left"
+    aria-current={session.id === selectedId ? 'true' : undefined}
+    onpointerdown={(event) => holdStart(event, session)}
+    onclick={(event) => {
+      onselect(session.id);
+      if (event.detail === 2) startRename(session);
+    }}
+    onkeydown={(event) => onRowKey(event, session)}
+  >
+    <span
+      class={cn('h-7 w-[3px] shrink-0 rounded-full', status === 'working' && 'pulse')}
+      style:background={harnessColor(harness)}
+      title={`${harnessName(harness)} · ${statusWord[status]}`}
+    ></span>
+    <span class="grid min-w-0 flex-1">
+      <span class="overflow-hidden whitespace-nowrap [mask-image:linear-gradient(to_right,#000_calc(100%-14px),transparent)]">
+        <span class="inline-block text-[14px] text-fg-1" use:marquee>{session.title}</span>
+      </span>
+      <span class="truncate text-[12px] text-fg-3">{ago(session.updatedAt)} · {session.model}</span>
+    </span>
+    {#if session.reviewerRole === 'goldfish'}
+      <span class="shrink-0 rounded-md bg-surface-2 px-1.5 text-[10px] font-medium text-fg-3">Goldfish</span>
+    {/if}
+    {@render sessionStatus(status)}
+  </button>
+{/snippet}
+
+{#snippet sessionStatus(status: SessionStatus)}
+  {#if status === 'working'}
+    <span class="flex shrink-0 items-center gap-2 text-[12px] text-status-working">
+      <span class="running-dot h-2 w-2 rounded-full bg-[var(--status-working)]" aria-label="Working"></span><span class={compact ? 'sr-only' : ''}>Working</span>
+    </span>
+  {:else if status === 'failed'}
+    <span class="flex shrink-0 items-center gap-2 text-[12px] text-status-failed">
+      <span class="h-2 w-2 rounded-full bg-[var(--status-failed)]" aria-hidden="true"></span><span class={compact ? 'sr-only' : ''}>Failed</span>
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet familyToggle(family: Family, open: boolean)}
+  <button
+    type="button"
+    class={cn(
+      'ml-1 grid h-6 w-6 shrink-0 place-items-center rounded-md text-fg-3 hover:text-fg-1',
+      !open && family.working && 'text-status-working'
+    )}
+    aria-expanded={open}
+    aria-label={open ? 'Collapse subagents' : 'Expand subagents'}
+    onclick={() => toggleFamily(family.id)}
+  >
+    <svg viewBox="0 0 24 24" class={cn('h-3.5 w-3.5 fill-none stroke-current stroke-2 transition-transform', !open && '-rotate-90')} aria-hidden="true">
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  </button>
+{/snippet}
+
+{#snippet sessionBand(band: (typeof bands)[number])}
+  {#if band.label}
+    <div data-testid="section-header" class="pt-3 pb-1 text-[12px] font-medium text-fg-3">{band.label}</div>
+  {/if}
+  {#each band.groups as group (group.project.id)}
+    <div
+      data-testid="project-header"
+      class={band.label ? 'pb-1 text-[12px] text-fg-3' : 'pt-2 pb-1 text-[12px] font-medium text-fg-3'}
+    >
+      {group.project.name}
+    </div>
+    {#each group.families as family (family.id)}
+      {@const open = !collapsed.has(family.id)}
+      {#each rowsOf(family, open) as row (row.session.id)}
+        <div
+          class="flex flex-col"
+          use:flipReady
+          animate:flip={flipAnimation()}
+          in:slide={rowEnter}
+          out:fade={motionParams()}
+        >
+          {@render sessionRow(row, family, open)}
+        </div>
+      {/each}
+    {/each}
+  {/each}
+{/snippet}
+
+<style>
+  .holding {
+    background: linear-gradient(to right, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.1)) no-repeat;
+    background-size: 0% 100%;
+    animation: hold 450ms linear forwards;
+  }
+  .lifted {
+    opacity: 0.6;
+  }
+  @keyframes hold {
+    to {
+      background-size: 100% 100%;
+    }
+  }
+</style>

@@ -6,7 +6,6 @@
 
   let { name, path = $bindable(''), onback }: {
     name: string;
-    /** The shell's header subtitle shows the SKILL.md path, which only the loaded Skill knows. */
     path?: string;
     onback: () => void;
   } = $props();

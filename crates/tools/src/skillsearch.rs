@@ -125,7 +125,6 @@ mod tests {
         fs::write(folder.join("SKILL.md"), text).unwrap();
     }
 
-    /// Returns the tempdir (kept alive by the caller), the global skills root and the project root.
     fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let base = fs::canonicalize(dir.path()).unwrap();

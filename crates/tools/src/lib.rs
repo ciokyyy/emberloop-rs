@@ -5,7 +5,6 @@ mod bm25;
 pub mod browser;
 pub mod build;
 pub mod craft;
-pub mod ctxsearch;
 pub mod docs;
 pub mod edit;
 pub mod execute;
@@ -13,13 +12,13 @@ pub mod failedcalls;
 pub mod figcraft;
 pub mod find;
 pub mod grep;
+pub mod greprewrite;
 pub mod intercept;
 pub mod jail;
 pub mod mcp;
 pub mod mcp_config;
 pub mod mcp_host;
 pub mod mcpclient;
-pub mod overflow;
 pub mod personas;
 pub mod read;
 pub mod readurl;
@@ -31,7 +30,6 @@ pub mod skillstore;
 pub mod skillview;
 pub mod subagents;
 pub mod tag;
-pub mod todo;
 pub mod websearch;
 pub mod write;
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,7 +47,6 @@ tokio::task_local! {
 pub use jail::ProjectJail;
 pub use mcp::McpServer;
 pub use mcpclient::{McpListing, McpTool, Unlisted};
-pub use overflow::OverflowStore;
 pub use seen::SeenLines;
 
 #[derive(Debug, thiserror::Error)]
@@ -77,21 +74,15 @@ const GRAPH_COOLDOWN_SECS: u64 = 60;
 pub struct ToolConfig {
     pub root: PathBuf,
     pub spill_dir: PathBuf,
-    /// Rendered tool output above this many bytes spills to `spill_dir`.
-    pub overflow_threshold: usize,
-    /// `read` refuses files larger than this.
     pub max_read_bytes: usize,
-    /// Foreground `bash` output is truncated at this many bytes.
     pub max_output_bytes: usize,
     /// Sourced by every shell, so a new `PATH` entry applies to the next command without a
     /// rebuild or a daemon restart. Tool keys do not live here.
     pub env_file: Option<PathBuf>,
     pub project_env: BTreeMap<String, String>,
-    /// The JSON file Settings writes tool keys into; the tools read it on every call.
     pub tool_keys_file: Option<PathBuf>,
     /// `<config root>/mcp.json`: the MCP servers `execute` can reach.
     pub mcp_file: Option<PathBuf>,
-    /// This Project's enabled tool names; `None` lets every server through, gated or not.
     pub project_tools: Option<Vec<String>>,
     /// The global skills root (`~/.agents/skills`), readable beyond the project root.
     pub global_skills: Option<PathBuf>,
@@ -106,8 +97,6 @@ pub struct ToolConfig {
     /// A harness cuts an MCP call that blocks longer (Antigravity: 3 minutes) and then dies, so
     /// every blocking tool wait is clamped to this many seconds. `None` keeps each tool's own cap.
     pub max_call_secs: Option<u64>,
-    /// Whether oversized tool output spills to `ctx:` handles and `ctx_search` is available.
-    pub ctx_spill_enabled: bool,
     /// Record MCP tool results into `spill_dir/mcp_outputs/` for harnesses (like agy) that drop
     /// live tool outputs on the wire.
     pub capture_mcp_output: bool,
@@ -121,7 +110,6 @@ impl ToolConfig {
         Self {
             root: root.into(),
             spill_dir: spill_dir.into(),
-            overflow_threshold: 10 * 1024,
             max_read_bytes: 2 * 1024 * 1024,
             max_output_bytes: 1024 * 1024,
             env_file: default_env_file(),
@@ -137,7 +125,6 @@ impl ToolConfig {
             subagent_role: None,
             max_call_secs: None,
             image_input: true,
-            ctx_spill_enabled: false,
             capture_mcp_output: false,
             retry_allowlist: ["spawn", "steer", "write", "edit"]
                 .into_iter()
@@ -163,13 +150,11 @@ pub struct Toolbox {
     config: ToolConfig,
     jail: ProjectJail,
     seen: Arc<SeenLines>,
-    overflow: Arc<OverflowStore>,
     background: Arc<background::BackgroundManager>,
     mcp: Arc<mcpclient::McpRegistry>,
     failed_calls: failedcalls::FailedCallStore,
     /// A graph RPC failure spends the rest of the 60s cooldown, so `find` goes local first.
     graph_unhealthy_until: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
-    /// One interpreter per Session, shared by every clone of this Toolbox.
     repl: Option<Arc<execute::ReplRuntime>>,
 }
 
@@ -204,10 +189,6 @@ impl Toolbox {
             .parent()
             .map(|session| session.join("seen"))
             .unwrap_or_else(|| spill_dir.join("seen"));
-        let overflow = Arc::new(OverflowStore::new(
-            spill_dir.clone(),
-            config.overflow_threshold,
-        ));
         let mut jail = ProjectJail::new(&config.root)?;
         if let Some(global) = &config.global_skills {
             jail = jail.with_extra_root(global);
@@ -229,7 +210,6 @@ impl Toolbox {
             config,
             jail,
             seen: Arc::new(SeenLines::open(seen_dir)),
-            overflow,
             mcp,
             failed_calls,
             graph_unhealthy_until: Arc::new(std::sync::Mutex::new(None)),
@@ -307,7 +287,6 @@ impl Toolbox {
         }
     }
 
-    /// The Session's own environment, shared by bash, the REPL and background jobs.
     pub(crate) fn apply_session_env(&self, cmd: &mut tokio::process::Command) {
         if let Some(session_dir) = self.config.spill_dir.parent() {
             cmd.env("EMBERLOOP_SESSION_DIR", session_dir);
@@ -488,9 +467,6 @@ impl Toolbox {
     }
 
     fn denied_reason(&self, name: &str) -> Option<String> {
-        if emberloop_core::toolset::disabled(name) {
-            return Some(format!("{name} is disabled"));
-        }
         let kind = self.subagent_kind();
         if emberloop_core::toolset::allows(name, kind.role()) {
             return None;
@@ -508,13 +484,24 @@ impl Toolbox {
     fn availability(&self) -> emberloop_core::toolset::Availability {
         emberloop_core::toolset::Availability {
             role: self.subagent_kind().role(),
-            ctx_spill: self.config.ctx_spill_enabled,
             session: self.config.session_url.is_some(),
         }
     }
 
     pub(crate) fn tool_available(&self, name: &str) -> bool {
         emberloop_core::toolset::available(name, self.availability())
+    }
+
+    pub(crate) fn execute_only(&self) -> bool {
+        self.config
+            .project_env
+            .get("EL_EXECUTE_ONLY")
+            .is_some_and(|v| v == "1")
+            && self.tool_available("execute")
+    }
+
+    pub(crate) fn is_subagent(&self) -> bool {
+        self.subagent_kind() != SubagentKind::None
     }
 
     pub async fn call_inner(&self, name: &str, args: &Value) -> ToolResult<String> {
@@ -538,14 +525,7 @@ impl Toolbox {
                     read::run(self, args)
                 }
             }
-            "todo" => todo::run(self, args),
             "grep" => grep::run(self, args),
-            "ctx_search" => {
-                if !self.config.ctx_spill_enabled {
-                    return Err(ToolError::msg("ctx_search is currently disabled"));
-                }
-                ctxsearch::run(self, args)
-            }
             "skill_search" => skillsearch::run(self, args),
             "find" => find::run(self, args).await,
             "edit" => edit::run(self, args),
@@ -564,8 +544,7 @@ impl Toolbox {
                     .session_url
                     .as_deref()
                     .ok_or_else(|| ToolError::msg("build requires a daemon Session"))?;
-                let text = build::run(url, args).await?;
-                self.maybe_spill(text, name)
+                build::run(url, args).await
             }
             "spawn" | "steer" | "stop" | "result" | "submit" => {
                 let url = self
@@ -573,12 +552,15 @@ impl Toolbox {
                     .session_url
                     .as_deref()
                     .ok_or_else(|| ToolError::msg("Subagent tools require a daemon Session"))?;
-                let text = subagents::run(url, name, args).await?;
-                self.maybe_spill(text, name)
+                subagents::run(url, name, args).await
             }
             other if other.contains('.') => self.mcp.call(other, args).await,
             other => Err(ToolError::msg(format!("unknown tool {other:?}"))),
         }
+    }
+    fn offers_retry(&self, name: &str) -> bool {
+        let in_script_fix = IN_SCRIPT.try_with(|_| ()).is_ok() && matches!(name, "edit" | "write");
+        name != "retry_call" && self.config.retry_allowlist.contains(name) && !in_script_fix
     }
     fn wrap_retry_error<T>(
         &self,
@@ -589,7 +571,7 @@ impl Toolbox {
         let Err(error) = result else {
             return result;
         };
-        if name == "retry_call" || !self.config.retry_allowlist.contains(name) {
+        if !self.offers_retry(name) {
             return Err(error);
         }
         match self.failed_calls.record(name, args) {
@@ -608,14 +590,5 @@ impl Toolbox {
                 Err(error)
             }
         }
-    }
-    pub(crate) fn maybe_spill(&self, content: String, origin: &str) -> ToolResult<String> {
-        if !self.config.ctx_spill_enabled {
-            return Ok(content);
-        }
-        if IN_SCRIPT.try_with(|_| ()).is_ok() {
-            return Ok(content);
-        }
-        Ok(self.overflow.maybe_spill(content, origin)?)
     }
 }

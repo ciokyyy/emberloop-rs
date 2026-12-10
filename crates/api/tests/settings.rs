@@ -369,7 +369,7 @@ async fn settings_put_rejects_a_partial_body_and_keeps_the_stored_settings() {
     let root = DataRoot::new(dir.path());
     let app = build_router(state(&root).await);
     let stored = Settings {
-        ctx_spill_enabled: true,
+        proxy_compression: false,
         ..Default::default()
     };
     let response = app.clone().oneshot(put(&stored)).await.unwrap();
@@ -381,7 +381,7 @@ async fn settings_put_rejects_a_partial_body_and_keeps_the_stored_settings() {
                 .method("PUT")
                 .uri("/api/settings")
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"ctx_spill_enabled": false}"#))
+                .body(Body::from(r#"{"proxy_compression": true}"#))
                 .unwrap(),
         )
         .await
@@ -389,30 +389,9 @@ async fn settings_put_rejects_a_partial_body_and_keeps_the_stored_settings() {
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
 
     let reloaded = state(&root).await.settings.read().await.clone();
-    assert!(reloaded.ctx_spill_enabled);
+    assert!(!reloaded.proxy_compression);
     assert_eq!(reloaded.title_model, stored.title_model);
 }
-
-#[tokio::test]
-async fn a_stored_ctx_spill_enabled_survives_a_restart() {
-    let dir = tempdir().unwrap();
-    let root = DataRoot::new(dir.path());
-    let stored = Settings {
-        ctx_spill_enabled: true,
-        ..Default::default()
-    };
-    let response = build_router(state(&root).await)
-        .oneshot(put(&stored))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-
-    let reloaded = state(&root).await.settings.read().await.clone();
-    assert!(reloaded.ctx_spill_enabled);
-    let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
-    assert!(written.contains("\"ctx_spill_enabled\": true"), "{written}");
-}
-
 #[tokio::test]
 async fn a_settings_put_cannot_widen_allowed_roots() {
     let dir = tempdir().unwrap();

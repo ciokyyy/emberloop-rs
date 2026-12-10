@@ -19,10 +19,8 @@ use sha2::{Digest, Sha256};
 
 pub const PONYTAIL: &str = "ponytail";
 pub const VOICE: &str = "voice";
-/// The Superpowers bootstrap: a pointer at the installed skill, not a copy of it.
 pub const SUPERPOWERS: &str = "superpowers";
 pub const POLICY: &str = "policy";
-/// The tool-workflow policy a goldfish gets instead of `POLICY`: seven read-only tools, no folds.
 pub const POLICY_GOLDFISH: &str = "policy.goldfish";
 
 /// The frozen skill catalog's heading and instruction; the daemon appends the skill lines.
@@ -33,8 +31,6 @@ pub const SEARCH_CONTEXT: &str = "search_context";
 pub const ACP_STATUS_DESCRIPTION: &str = "acp_status.description";
 /// The `acp_status` report: a Session-pinned template filled per request.
 pub const ACP_STATUS_REPORT: &str = "acp_status.report";
-/// The turn-end todo reminder steer: a Session-pinned template filled per reminder.
-pub const TODO_REMINDER: &str = "todo.reminder";
 pub const COMPRESS_PROMPT: &str = "compress.prompt";
 pub const TOOL_READ: &str = "tool.read.description";
 pub const TOOL_EDIT: &str = "tool.edit.description";
@@ -45,8 +41,6 @@ pub const TOOL_WRITE: &str = "tool.write.description";
 pub const TOOL_FIND: &str = "tool.find.description";
 pub const TOOL_WEBSEARCH: &str = "tool.websearch.description";
 pub const TOOL_EXECUTE: &str = "tool.execute.description";
-pub const TOOL_TODO: &str = "tool.todo.description";
-pub const TOOL_CTX_SEARCH: &str = "tool.ctx_search.description";
 pub const TOOL_SKILL_SEARCH: &str = "tool.skill_search.description";
 pub const TOOL_SPAWN: &str = "tool.spawn.description";
 pub const TOOL_STEER: &str = "tool.steer.description";
@@ -84,8 +78,6 @@ pub const PROMPT_IDS: &[&str] = &[
     TOOL_FIND,
     TOOL_WEBSEARCH,
     TOOL_EXECUTE,
-    TOOL_TODO,
-    TOOL_CTX_SEARCH,
     TOOL_SKILL_SEARCH,
     TOOL_SPAWN,
     TOOL_STEER,
@@ -97,7 +89,6 @@ pub const PROMPT_IDS: &[&str] = &[
     REVIEWER_STANDARDS,
     SKILL_CATALOG,
     ACP_STATUS_REPORT,
-    TODO_REMINDER,
     NUDGE_FIRST,
     NUDGE_PRESSURE,
     NUDGE_EMERGENCY,
@@ -124,12 +115,8 @@ pub const ALLOWED_PLACEHOLDERS: &[&str] = &[
     "status_restored",
     "status_unoffered",
     "status_ranges",
-    "reminder_sent",
-    "reminder_max",
-    "open_todos",
 ];
 
-/// The tool a `tool.<name>.description` id describes.
 pub fn tool_name(id: &str) -> Option<&str> {
     id.strip_prefix("tool.")?.strip_suffix(".description")
 }
@@ -155,8 +142,6 @@ pub fn default_text(id: &str) -> &'static str {
         TOOL_FIND => defaults::TOOL_FIND,
         TOOL_WEBSEARCH => defaults::TOOL_WEBSEARCH,
         TOOL_EXECUTE => defaults::TOOL_EXECUTE,
-        TOOL_TODO => defaults::TOOL_TODO,
-        TOOL_CTX_SEARCH => defaults::TOOL_CTX_SEARCH,
         SKILL_CATALOG => defaults::SKILL_CATALOG,
         TOOL_SKILL_SEARCH => defaults::TOOL_SKILL_SEARCH,
         TOOL_SPAWN => defaults::TOOL_SPAWN,
@@ -169,7 +154,6 @@ pub fn default_text(id: &str) -> &'static str {
         REVIEWER_STANDARDS => defaults::REVIEWER_STANDARDS,
 
         ACP_STATUS_REPORT => defaults::ACP_STATUS_REPORT,
-        TODO_REMINDER => defaults::TODO_REMINDER,
         NUDGE_FIRST => defaults::NUDGE_FIRST,
         NUDGE_PRESSURE => defaults::NUDGE_PRESSURE,
         NUDGE_EMERGENCY => defaults::NUDGE_EMERGENCY,
@@ -237,11 +221,6 @@ pub struct PromptVars {
     pub status_unoffered: String,
     /// `acp_status.report`: the compressible range block, header included.
     pub status_ranges: String,
-    /// `todo.reminder`: the reminder's sequence number and cap.
-    pub reminder_sent: String,
-    pub reminder_max: String,
-    /// `todo.reminder`: each open item as `id status "content"`, comma-separated.
-    pub open_todos: String,
 }
 
 impl PromptVars {
@@ -265,9 +244,6 @@ impl PromptVars {
             "status_restored" => Some(&self.status_restored),
             "status_unoffered" => Some(&self.status_unoffered),
             "status_ranges" => Some(&self.status_ranges),
-            "reminder_sent" => Some(&self.reminder_sent),
-            "reminder_max" => Some(&self.reminder_max),
-            "open_todos" => Some(&self.open_todos),
             _ => None,
         }
     }
@@ -621,7 +597,7 @@ impl PinnedPrompts {
             let text = match *id {
                 PONYTAIL => ponytail_text(store, &vars.level, vars)?,
                 NUDGE_FIRST | NUDGE_PRESSURE | NUDGE_EMERGENCY | NUDGE_TIER2 | NUDGE_TIER3
-                | ACP_STATUS_REPORT | TODO_REMINDER => {
+                | ACP_STATUS_REPORT => {
                     let raw = store.text(id).unwrap_or_default();
                     validate(id, &raw)?;
                     raw

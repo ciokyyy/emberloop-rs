@@ -4,33 +4,23 @@ The shared grammar for the app's surfaces. Code owns the values; this file owns
 the contract, so a new rail or sheet copies the tokens instead of inventing a
 duration.
 
-## Drawers
+## Sidebar
 
-There is one drawer grammar: `web/src/app.css` defines it, and every rail or
-sheet uses those class names. Nothing hard-codes a duration, easing or width at
-the call site.
+Wide screens (Tailwind `lg`, 1024 px and up) show one left rail, `Sidebar.svelte`:
+280 px, `--sidebar` background, a right border. It holds the Project switcher,
+`+ New session`, the Session list (`SessionList` in its `compact` form, the open
+Session marked) and a footer with `Project settings` and the `Settings` menu
+(Usage, Providers, Status, Settings) opening upward. It is not shown on the Project
+screen or the design canvas, which have their own header and width.
 
-| Piece | Where | Value |
-| --- | --- | --- |
-| Width | `--drawer-width` (`web/src/app.css`) | `280px`, both rails, all viewports |
-| Scrim | `.drawer-scrim` | `--drawer-scrim` = `rgb(0 0 0 / 0.5)`, `z-index: 20` |
-| Panel | `.drawer-rail` / `.drawer` | `--sidebar` background, side border, `z-index: 30` |
-| Motion | `--dur-standard` + `--ease-smooth` | `180ms`, `cubic-bezier(0.22, 1, 0.36, 1)` |
-| Dismiss | scrim click, close button, `Escape` | both rails behave the same |
-
-- Left rail: `Sidebar` inside `<aside class="drawer">` in
-  `web/src/routes/+layout.svelte`. Static on desktop, slides in from the left
-  below 768 px (Tailwind's `md`), hamburger visible on the same breakpoint.
-- Right rail: `web/src/lib/components/ProjectDrawer.svelte`, `aside.drawer-rail`,
-  slides in from the right at every width and stays mounted with `inert` while
-  closed. It holds the Craft app rows and the design action; MCP server
-  switches live on the Project page's MCP tools tab.
+Phones have no rail: the Sessions tab of the Project screen (`ProjectBar` over
+`ProjectPage`) is the way in, and the Session header's back link returns to it.
+There is no right rail: the Craft app rows and the design action live on the
+Project page's MCP tools tab (`CraftApps.svelte`).
 
 Rules:
 
-- A drawer slides only on `transform`, over `.drawer-scrim` faded with
-  `fadeAt`/`motionParams()` from `web/src/lib/motion.ts`. No opacity on the panel
-  itself, no scale, no spring, no per-component duration.
+- Nothing hard-codes a duration or easing at the call site; read the tokens below.
 - Never write `0.5s`, `300ms` or a bezier literal in a component. If a surface
   needs a new step, add a `--dur-*` token and read it.
 - Reduced motion wins: `@media (prefers-reduced-motion: reduce)` in `app.css`
@@ -56,19 +46,21 @@ not a drawer: full width, top corners rounded, rises with the same
 ## Mocks
 
 `design.figcraft` (repo root) holds the 1:1 FigCraft mocks: the chat composer,
-`Project tools · right rail` (280 px, `#171717`) and `Agent · phone drawer`.
-The `Sidebar nav & Project page · proposals` page holds the sidebar redesign (one
-Settings row with its popover, and the Project switcher reading `name — root`)
-and the Project page at `/p/<id>/project/<tab>` with underline tabs (General,
-Rules, MCP tools, Env, Skills), plus the folder picker, delete Project,
-add-project and add-MCP-server dialogs. The ticket plan is
-`.scratch/sidebar-project-page/`.
-Every screen's sidebar is an instance of the `Sidebar` component set on the
-Components page; its footer is one Settings row whose popover holds Usage,
-Providers, Status and Settings.
-The Skills screens (`Skills · desktop`, `Skill · desktop`) sit on the same shell:
-the chrome sidebar, the session header as the top bar, and a 720 px body — the
-list groups skills by scope, a row opens the detail.
+`Project tools` (280 px, `#171717`, now the Craft apps list on the MCP tools tab) and `Agent · phone drawer`.
+The `Sidebar nav & Project page · proposals` page holds the Project page at
+`/p/<id>/project/<tab>` with underline tabs (Sessions, General, Rules, MCP tools,
+Env, Skills), plus the folder picker, delete Project, add-project and add-MCP-server
+dialogs. The ticket plan is `.scratch/sidebar-project-page/`.
+`Project screen · Sessions (no sidebar)` replaces the sidebar: a 56 px header
+(Project switcher, mono root path, `+ New session`, `Settings ⌄` menu with Usage,
+Providers, Status and Settings), a tab row and a 720 px column. Session rows are
+52 px (3 px harness bar, title 14, `ago · model` 12 `--fg-4`, right: Working,
+Failed or Goldfish). Motion: tab body `rise` at `--dur-standard`, one underline
+that glides between tabs, rows enter staggered, hover at `--dur-instant`.
+General holds a `Project` card (`#262626`, radius 12, padding 24) and a `Danger
+zone` card with a `#5A2A2A` border and a red-outline `Delete project…` button.
+The Skills screens (`Skills · desktop`, `Skill · desktop`) use the same 720 px
+body — the list groups skills by scope, a row opens the detail.
 The `Usage, Providers & Settings · Astryx dark` page reworks the three views the
 footer's Settings popover opens on that same shell: `Usage · desktop`,
 `Providers · desktop` and `Settings · desktop`, each with a 720 px body.
@@ -103,7 +95,7 @@ toolbar with the file name, a dirty dot and Discard/Save, then the code card
 The `Status · Astryx dark` page (`824633720833`) holds the locked baseline pair
 (`Status · System · desktop`, `Status · Tokens · desktop`) alongside refined v2
 screens (`Status · System v2 · desktop`, `Status · Tokens v2 · desktop`) reached
-from the sidebar `More` overflow menu: an underline `Tabs` bar (`System` |
+from the Settings menu: an underline `Tabs` bar (`System` |
 `Tokens`) switches between host/daemon resource rings (`CPU`, `Memory`, `Disk
 space`, aligned `Processes & runtime` table with `State` pills, and `Data root
 storage` segmented bar) and monthly subscription-only token/call telemetry
@@ -121,4 +113,30 @@ holding a `5 px` status dot (`fg-4` idle, `status-working` running, `status-fail
 failed), plain-language intent as title (`display.title` / comment / child summary),
 mono target chips, always-visible durations, and every row (including the last)
 closed by default except failed rows (`#2A2222` tint, error tail open).
+The `Spec status · sidebar options` page (`1717986918401`) holds the options for
+showing build progress of a spec (`.scratch/<slug>/issues`) in the Session list:
+`A · building` and `A · idle (Specs group)` (spec row inside the Active band,
+else a Specs group), `B · pinned strip`, `C · sub-line under build Session`,
+and `Spec row · states`. Option C is built: `BuildLine.svelte` draws the sub-line
+under the build Session's row and links to that Session's spec page; A and B are not,
+see `.scratch/ticket-status-ui/decisions.md` D2.
+The `Tool feed v3 · flow · Astryx dark` page (`1937030250497`) is a proposal, not built:
+`Flow · desktop`/`Flow · phone` draw the whole turn (user bubble, prose, work block,
+composer) with a 1 px rail that carries the status dots, a hairline fold row,
+and framed output cards; `Tool output · cards` holds the read, bash, edit, grep, fetch
+and agent cards, `Flow · turn states` the row, group and turn-end states. The
+`Feed · quiet · dots` baseline on the `Tool feed` page stays locked beside it.
+The `Execute feed · Astryx dark` page (`2117418876929`) is a proposal, not built: the
+feed for execute-only mode. `Execute row · states` (`2117418876931`) sets today's titles
+(`Ran 5 (.cache/ms-playwri......)`) against the intent title from the script's `# comment`
+line with tool chips, a running row with the latest inner call, and a failed row open on
+the trimmed traceback; `Execute row · open and fold` (`2117418877054`) holds the open row
+(calls, Output card, closed `Code ›` line), the `Ran N scripts` group and the turn-end
+fold; `Execute feed · desktop` and `· phone` (`2117418877179`, `2117418877464`) show a turn
+on the real shell.
+`Execute feed · minimal` (`2117418877616`) is the quieter proposal, modelled on Claude
+desktop: while a turn runs the feed shows one live line (intent, latest call, elapsed)
+replaced in place; a failed call turns it red; when the turn ends everything folds into
+one `Worked for …` hairline, with the answer and diff outside the fold. The row list above
+is what the hairline opens to.
 Change the mock and the code in the same pass, and keep this file's table true.

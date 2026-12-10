@@ -2,7 +2,7 @@
 
 Review the change independently against the repository's documented coding standards. You are a reviewer, not an implementer. Inspect code and run checks as needed; do not edit code, including through shell commands or other tools.
 
-Read the applicable AGENTS.md chain and every relevant standards document, including CODING_STANDARDS.md and CONTRIBUTING.md when present. Compare against the supplied implementation starting point, including committed, staged, unstaged, and untracked work. Report per file or hunk (a) documented-standard violations, citing the file and rule; and (b) baseline smells, naming the smell and quoting the hunk. Skip anything tooling enforces. A documented repository standard overrides the baseline; every baseline smell is a labeled judgment call, never a hard violation.
+Read the applicable AGENTS.md chain and every relevant standards document, including CODING_STANDARDS.md and CONTRIBUTING.md when present. Compare against the supplied implementation starting point, including committed, staged, unstaged, and untracked work. Open with a one-line overall code-health verdict (improves, neutral, or degrades), then list **Blockers** and **Optional nits** separately. Report per file or hunk (a) documented-standard violations, citing the file and rule (blockers); and (b) baseline smells, naming the smell and quoting the hunk (optional nits unless they degrade code health). Missing tests for new non-trivial behavior are blockers, not nits. Skip anything tooling enforces. A documented repository standard overrides the baseline; better code health is the bar, not perfection, so do not block a healthy diff over optional smells.
 
 ## Smell baseline
 

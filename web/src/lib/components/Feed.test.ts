@@ -50,19 +50,23 @@ describe('session switch', () => {
 
 describe('queued steer', () => {
   const at = (view: { container: HTMLElement }, text: string) => view.container.textContent!.indexOf(text);
-  const items = (route: 'pending' | 'injected') =>
+  const items = () =>
     [
       { id: 'a', kind: 'assistant', text: 'first' },
-      { id: 's', kind: 'steer', text: 'queued words', route },
+      { id: 's', kind: 'steer', text: 'queued words', route: 'pending' },
       { id: 'b', kind: 'assistant', text: 'last' }
     ] as FeedItem[];
+  const delivered = [
+    { id: 'a', kind: 'assistant', text: 'first' },
+    { id: 'b', kind: 'assistant', text: 'last' },
+    { id: 's', kind: 'steer', text: 'queued words', route: 'injected' }
+  ] as FeedItem[];
 
-  it('waits at the bottom of the feed until it is delivered', async () => {
-    const view = render(Feed, { feed: state(items('pending')) });
+  it('keeps a queued steer at the bottom until it is delivered', async () => {
+    const view = render(Feed, { feed: state(items()) });
     expect(at(view, 'queued words')).toBeGreaterThan(at(view, 'last'));
-    await view.rerender({ feed: state(items('injected')) });
-    expect(at(view, 'queued words')).toBeGreaterThan(at(view, 'first'));
-    expect(at(view, 'queued words')).toBeLessThan(at(view, 'last'));
+    await view.rerender({ feed: state(delivered) });
+    expect(at(view, 'queued words')).toBeGreaterThan(at(view, 'last'));
   });
 });
 
@@ -116,6 +120,29 @@ it('labels an old skill-review notice as a plain Context row', () => {
   const view = render(Feed, { feed: state([item]) });
   expect(view.getByText('Context')).toBeTruthy();
   expect(view.queryByText('Skill review')).toBeNull();
+});
+
+describe('background notices', () => {
+  const note = (route: FeedItem['route'] = 'injected'): FeedItem => ({
+    id: 'bg1',
+    kind: 'notice',
+    text: 'background bg_1a2b exited (0)\nlog: /root/.local/share/emberloop-rs/sessions/ses_1/spill/bg_1a2b.log',
+    route
+  });
+
+  it('formats a finished background job as a quiet row with its log path, not a card', () => {
+    const view = render(Feed, { feed: state([note()]) });
+    const row = view.getByTestId('background-notice');
+    expect(row.className).not.toContain('rounded-xl');
+    expect(view.getByText('background bg_1a2b exited (0)')).toBeTruthy();
+    expect(view.getByTestId('background-notice-log').textContent).toContain('bg_1a2b.log');
+    expect(view.queryByText('injected')).toBeNull();
+  });
+
+  it('still says when the notice is waiting for the model', () => {
+    const view = render(Feed, { feed: state([note('pending')]) });
+    expect(view.getByText('queued')).toBeTruthy();
+  });
 });
 
 describe('spawn notices', () => {
@@ -193,7 +220,7 @@ describe('consecutive sub-agent reports', () => {
 });
 
 describe('jump to latest', () => {
-  it('shows the pill as a solid strip below the scroller, never over the text', async () => {
+  it('floats the pill over the bottom of the scroller instead of taking a strip of its own', async () => {
     root.removeProperty('--dur-standard');
     const view = render(Feed, { feed: state([msg('a'), msg('b')]) });
     const scroller = view.getByTestId('feed-scroller');
@@ -208,10 +235,51 @@ describe('jump to latest', () => {
     const jump = view.getByRole('button', { name: /Jump to latest/i });
     expect(jump.className).toContain('bg-surface-1');
     expect(jump.className).toContain('border');
-    expect(jump.className).not.toContain('absolute');
+    expect(jump.parentElement?.className).toContain('absolute');
 
     await fireEvent.click(jump);
     expect(scroller.className).toContain('pb-4');
     await waitFor(() => expect(view.queryByRole('button', { name: /Jump to latest/i })).toBeNull());
+  });
+});
+
+describe('tool work fold', () => {
+  const script = (id: string, code: string, extra: Partial<FeedItem> = {}) =>
+    ({ id, kind: 'tool', tool: 'execute', input: JSON.stringify({ code }), output: 'ok', finished: true, status: 'completed', elapsedMs: 2000, ...extra }) as FeedItem;
+
+  it('shows one live line while a call runs, not the call rows', () => {
+    const view = render(Feed, {
+      feed: state([script('a', '# Reading the test'), script('b', '# Fixing the hint', { finished: false, status: 'running', elapsedMs: 0 })])
+    });
+    const line = view.getByTestId('live-line');
+    expect(line.textContent).toContain('Fixing the hint');
+    expect(view.queryByTestId('tool-feed')).toBeNull();
+  });
+
+  it('shows every execute comment line on the live line', () => {
+    const view = render(Feed, {
+      feed: state([script('a', '# Reading the test\n# Then fixing the hint', { finished: false, status: 'running', elapsedMs: 0 })])
+    });
+    const line = view.getByTestId('live-line');
+    expect(line.textContent).toContain('Reading the test');
+    expect(line.textContent).toContain('Then fixing the hint');
+  });
+
+  it('folds a finished block into one hairline that opens the rows', async () => {
+    const view = render(Feed, { feed: state([script('a', '# Reading the test'), script('b', '# Fixing the hint'), msg('done')]) });
+    expect(view.queryByTestId('live-line')).toBeNull();
+    const fold = view.getByTestId('work-fold');
+    expect(fold.textContent).toContain('Worked for 4s · 2 scripts · 2 calls');
+    expect(view.queryByTestId('tool-feed')).toBeNull();
+    await fireEvent.click(fold);
+    expect(view.getByTestId('tool-feed')).toBeTruthy();
+    expect(view.getByText('done')).toBeTruthy();
+  });
+
+  it('keeps the live line between two calls while the session works', () => {
+    const feed = { items: [script('a', '# Reading the test')], status: 'working' } as unknown as FeedState;
+    const view = render(Feed, { feed });
+    expect(view.getByTestId('live-line').textContent).toContain('Reading the test');
+    expect(view.queryByTestId('work-fold')).toBeNull();
   });
 });

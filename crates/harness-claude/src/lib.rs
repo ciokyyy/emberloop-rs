@@ -1,6 +1,4 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
-//! The real `claude` binary over newline-delimited JSON on its stdin and stdout:
-//! no ACP adapter, no Node, no SDK crate between the daemon and `claude`.
 pub mod parser;
 
 use async_trait::async_trait;
@@ -18,14 +16,9 @@ use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{mpsc, oneshot, Mutex};
 use tokio::time::{timeout, Duration};
 
-/// A CLI that never reaches `system/init` is a broken launch, not a slow one.
 const INIT_TIMEOUT: Duration = Duration::from_secs(30);
-/// A killed CLI stops writing to stderr within moments; its readers never delay a turn for long.
 const STDERR_DRAIN: Duration = Duration::from_millis(500);
-/// The thinking levels `--effort` accepts; `off` and anything else means no flag.
 const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
-/// Every built-in the recorded `system/init` lists, plus the ones older CLIs had.
-/// `--tools ""` already disables them; the deny list keeps a CLI that ignores it honest.
 const DENIED_TOOLS: &[&str] = &[
     "Bash",
     "CronCreate",
@@ -55,12 +48,7 @@ const DENIED_TOOLS: &[&str] = &[
     "Write",
 ];
 
-/// Inline settings passed with `--settings`; the CLI applies them above the user file.
-/// The away recap is a background model call, so it stays off.
 const CLI_INLINE_SETTINGS: &str = r#"{"awaySummaryEnabled":false}"#;
-/// Every variable the child env carries besides the paths, proxy and credentials.
-/// Each one stops a feature that adds text to the model context, makes an extra model
-/// call, or sends background traffic; the proxy owns the context, so none of them may run.
 const CLI_DISABLING_ENV: &[(&str, &str)] = &[
     ("ENABLE_TOOL_SEARCH", "false"),
     ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"),
@@ -88,15 +76,11 @@ const CLI_DISABLING_ENV: &[(&str, &str)] = &[
     ("ENABLE_CLAUDEAI_MCP_SERVERS", "false"),
 ];
 
-/// The hosts the CLI must reach without a proxy: the daemon's own loopback.
 const LOOPBACK: &str = "127.0.0.1,localhost";
 const DEFAULT_MODEL: &str = "sonnet";
 const MCP_SERVER: &str = "el";
-/// The Account home the sign-in writes; every Session copies its credential from it.
 pub const ACCOUNT_HOME: &str = "default";
 
-/// The real `claude` CLI. Each Session owns one `CLAUDE_CONFIG_DIR` under `homes`,
-/// so its login and transcripts stay out of the User's own `~/.claude`.
 pub struct ClaudeHarness {
     bin: PathBuf,
     homes: PathBuf,
@@ -112,12 +96,6 @@ impl ClaudeHarness {
         }
     }
 
-    pub fn with_model(mut self, model: impl Into<String>) -> Self {
-        self.default_model = model.into();
-        self
-    }
-
-    /// The catalogue id carries the harness (`claude/opus`); the CLI wants the alias.
     fn model_for(&self, wiring: &HarnessWiring) -> String {
         wiring
             .model
@@ -128,7 +106,6 @@ impl ClaudeHarness {
             .to_string()
     }
 
-    /// The complete argument list; one builder serves a new and a resumed Session.
     fn launch(&self, session_id: &str, wiring: &HarnessWiring) -> Result<Launch, HarnessError> {
         let config_dir = self.homes.join(session_id);
         std::fs::create_dir_all(&config_dir)?;
@@ -222,9 +199,8 @@ impl ClaudeHarness {
             cwd,
             sync: Syncer {
                 account_home: self.homes.join(ACCOUNT_HOME),
-                config_dir: config_dir.clone(),
+                config_dir,
             },
-            config_dir,
         })
     }
 }
@@ -234,11 +210,9 @@ struct Launch {
     args: Vec<String>,
     env: Vec<(String, String)>,
     cwd: PathBuf,
-    config_dir: PathBuf,
     sync: Syncer,
 }
 
-/// The Account home and one Session home, whose credentials are kept in step.
 #[derive(Clone)]
 struct Syncer {
     account_home: PathBuf,
@@ -246,7 +220,6 @@ struct Syncer {
 }
 
 impl Syncer {
-    /// The file work is blocking, so it runs off the async workers.
     async fn run(&self) {
         let syncer = self.clone();
         let _ = tokio::task::spawn_blocking(move || {
@@ -259,9 +232,6 @@ impl Syncer {
 const CREDENTIALS: &str = ".credentials.json";
 const CLAUDE_JSON: &str = ".claude.json";
 
-/// Keeps the Account's credential and this Session's in step. The CLI rotates OAuth refresh
-/// tokens, so the copy that expires later is the live one and is copied over the other.
-/// `.claude.json` is only seeded. Best effort: a failure leaves the files as they were.
 pub fn sync_account(account_home: &Path, config_dir: &Path) {
     sync_credentials(
         &account_home.join(CREDENTIALS),
@@ -282,7 +252,6 @@ fn sync_credentials(account: &Path, session: &Path) {
     }
 }
 
-/// The `claudeAiOauth.expiresAt` of a credential file in ms; 0 when it holds no usable credential.
 fn expires_at(path: &Path) -> f64 {
     std::fs::read_to_string(path)
         .ok()
@@ -292,8 +261,6 @@ fn expires_at(path: &Path) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// Copies `from` over `to` through a private temp file beside it, renamed into place, so a
-/// reader never sees a half-written credential.
 fn install(from: &Path, to: &Path) -> std::io::Result<()> {
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir)?;
@@ -311,7 +278,6 @@ fn install(from: &Path, to: &Path) -> std::io::Result<()> {
     written
 }
 
-/// Created 0600 from the start, so the token is never readable by others, not even briefly.
 fn copy_private(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let mut out = std::fs::OpenOptions::new()
@@ -324,17 +290,11 @@ fn copy_private(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 fn mcp_config(wiring: &HarnessWiring) -> Option<String> {
-    let server = match (&wiring.mcp_url, &wiring.mcp_command) {
-        (Some(url), _) => json!({"type": "http", "url": url, "alwaysLoad": true}),
-        (None, Some(command)) if !command.is_empty() => {
-            json!({"command": command[0], "args": &command[1..], "alwaysLoad": true})
-        }
-        _ => return None,
-    };
+    let command = wiring.mcp_command.as_ref().filter(|c| !c.is_empty())?;
+    let server = json!({"command": command[0], "args": &command[1..], "alwaysLoad": true});
     Some(json!({"mcpServers": {MCP_SERVER: server}}).to_string())
 }
 
-/// One user turn: text parts, then image parts, both native to the CLI.
 fn user_message(prompt: &str, images: &[PromptImage]) -> String {
     let mut content = vec![json!({"type": "text", "text": prompt})];
     for image in images {
@@ -356,11 +316,7 @@ struct Process {
     stdin: Option<ChildStdin>,
     resume: Option<String>,
     init: Option<oneshot::Receiver<Result<(), String>>>,
-    /// Set by this process's stdout reader at EOF, which comes before `try_wait` sees the exit.
     gone: Arc<AtomicBool>,
-    /// Set by `cancel` on this process: the CLI may report the interrupted turn as an error and
-    /// exit, and the user asked for that. The next message starts a new process (resumed), so the
-    /// old one's late error or EOF is still silenced.
     cancelled: Arc<AtomicBool>,
     stderr: Option<tokio::task::JoinHandle<()>>,
 }
@@ -368,13 +324,8 @@ struct Process {
 pub struct ClaudeSession {
     launch: Launch,
     state: Mutex<Process>,
-    /// The CLI's own id for this conversation, filled by `system/init`.
     session_id: Arc<StdMutex<Option<String>>>,
-    /// The last thing the CLI wrote to stderr: the only place it says why a start failed.
     tail: Arc<StdMutex<String>>,
-    /// Messages written that the CLI has not taken yet. One sent mid-turn is folded into the turn
-    /// at a tool boundary (one `result`) or waits and runs as a second turn (two), so a `result`
-    /// is the end of the work only when nothing is waiting.
     waiting: Arc<AtomicUsize>,
     resumed: AtomicBool,
     tx: mpsc::UnboundedSender<harness::HarnessEvent>,
@@ -557,7 +508,6 @@ impl ClaudeSession {
     }
 }
 
-/// What the reader shares with its Session and Process, and the credential sync it runs at each turn end.
 struct Reader {
     session_id: Arc<StdMutex<Option<String>>>,
     tx: mpsc::UnboundedSender<harness::HarnessEvent>,
@@ -568,7 +518,6 @@ struct Reader {
     sync: Syncer,
 }
 
-/// Every line the CLI prints; `system/init` answers the spawn, the rest becomes events.
 async fn read_stream(stdout: tokio::process::ChildStdout, mut reader: Reader) {
     let mut lines = BufReader::new(stdout).lines();
     while let Ok(Some(line)) = lines.next_line().await {
@@ -600,7 +549,6 @@ impl Reader {
         }
     }
 
-    /// The stream ended: the process is gone, and a start still waiting for init fails.
     fn finish(mut self) {
         if let Some(tx) = self.init.take() {
             let _ = tx.send(Err("claude exited before init".into()));
@@ -612,7 +560,6 @@ impl Reader {
     }
 }
 
-/// Keep the last thing the CLI complained about: a failed start has no other witness.
 async fn read_tail(stderr: tokio::process::ChildStderr, tail: Arc<StdMutex<String>>) {
     let mut lines = BufReader::new(stderr).lines();
     while let Ok(Some(line)) = lines.next_line().await {
@@ -624,7 +571,6 @@ async fn read_tail(stderr: tokio::process::ChildStderr, tail: Arc<StdMutex<Strin
     }
 }
 
-/// `system/init` answers the spawn and carries the token a crash resumes with.
 fn accept_init(
     found: parser::Init,
     init: &mut Option<oneshot::Sender<Result<(), String>>>,
@@ -675,7 +621,6 @@ impl HarnessSession for ClaudeSession {
         Box::pin(tokio_stream::wrappers::UnboundedReceiverStream::new(rx))
     }
 
-    /// SIGINT ends the turn (documented) and leaves the process usable.
     async fn cancel(&self) -> Result<(), HarnessError> {
         self.waiting.store(0, Ordering::SeqCst);
         let mut state = self.state.lock().await;
@@ -689,7 +634,6 @@ impl HarnessSession for ClaudeSession {
         Ok(())
     }
 
-    /// Kills the CLI and waits for it to exit, so no zombie is left behind.
     async fn close(&self) -> Result<(), HarnessError> {
         let mut state = self.state.lock().await;
         state.stdin = None;
@@ -699,17 +643,6 @@ impl HarnessSession for ClaudeSession {
         Ok(())
     }
 
-    async fn resume(&self, token: &str) -> Result<(), HarnessError> {
-        let mut state = self.state.lock().await;
-        state.resume = Some(token.to_string());
-        if let Some(mut child) = state.child.take() {
-            let _ = child.kill().await;
-        }
-        state.stdin = None;
-        Ok(())
-    }
-
-    /// The same stdin write as `send`: the CLI queues it into the running turn.
     async fn wake(&self, text: &str, images: Vec<PromptImage>) -> Result<(), HarnessError> {
         self.write(user_message(text, &images)).await
     }
@@ -721,27 +654,6 @@ impl HarnessSession for ClaudeSession {
     fn resumed(&self) -> bool {
         self.resumed.load(Ordering::SeqCst)
     }
-
-    /// Drop the transcript the CLI wrote for this conversation in the owned config dir.
-    async fn forget(&self, resume_token: &str) -> Result<(), HarnessError> {
-        let projects = self.launch.config_dir.join("projects");
-        remove_transcript(&projects, resume_token);
-        Ok(())
-    }
-}
-
-fn remove_transcript(dir: &Path, token: &str) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            remove_transcript(&path, token);
-        } else if path.file_stem().and_then(|stem| stem.to_str()) == Some(token) {
-            let _ = std::fs::remove_file(path);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -751,7 +663,6 @@ mod tests {
     fn wiring() -> HarnessWiring {
         HarnessWiring {
             proxy_url: "http://127.0.0.1:9/proxy/tok".into(),
-            mcp_url: None,
             mcp_command: Some(vec!["emberloop".into(), "mcp".into()]),
             env: Vec::new(),
             model: Some("claude/opus".into()),
@@ -1073,7 +984,6 @@ mod tests {
             .to_string()
     }
 
-    /// An Account home and a Session home, both existing, under one tempdir.
     fn homes() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let account = dir.path().join("default");

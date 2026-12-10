@@ -3,7 +3,7 @@ use emberloop_core::events::{EventKind, SessionEvent};
 use std::fs;
 use std::time::{Duration, Instant};
 use store::archive::ArchivalConfig;
-use store::{BlobStore, DataRoot, EventCoalescer, EventLog, SessionMeta, SessionsStore};
+use store::{DataRoot, EventCoalescer, EventLog, SessionMeta, SessionsStore};
 use tempfile::tempdir;
 
 fn event(seq: u64, text: &str) -> SessionEvent {
@@ -34,19 +34,6 @@ fn meta(id: &str, updated_at: u64) -> SessionMeta {
         prompt_hashes: Default::default(),
         ..SessionMeta::default()
     }
-}
-
-#[tokio::test]
-async fn blobs_are_content_addressed_and_deduplicated() {
-    let dir = tempdir().unwrap();
-    let blobs = BlobStore::new(dir.path().join("blobs"));
-    let first = blobs.put(b"same bytes").await.unwrap();
-    let second = blobs.put(b"same bytes").await.unwrap();
-
-    assert_eq!(first.hash, second.hash);
-    assert_eq!(first.size, 10);
-    assert_eq!(blobs.get(&first.hash).await.unwrap(), b"same bytes");
-    assert_eq!(fs::read_dir(dir.path().join("blobs")).unwrap().count(), 1);
 }
 
 #[tokio::test]

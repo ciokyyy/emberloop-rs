@@ -7,7 +7,6 @@
 
   let { open = $bindable(false), start = '', onchoose = () => {} }: {
     open?: boolean;
-    /** The folder the field already holds; the picker opens there. */
     start?: string;
     onchoose?: (path: string) => void;
   } = $props();

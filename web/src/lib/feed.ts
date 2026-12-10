@@ -6,14 +6,11 @@ type ToolStatus = 'running' | 'completed' | 'failed';
 export interface FeedItem {
   id: string;
   kind: 'user' | 'assistant' | 'thinking' | 'tool' | 'compression' | 'steer' | 'notice' | 'error';
-  /** Proxy compression action: `compress`, `decompress`, `nudge` or `preflight`. */
   action?: string;
   text?: string;
   live?: boolean;
   imagesCount?: number;
-  /** Short tool name without the MCP prefix (`read`, `bash`). */
   tool?: string;
-  /** Raw tool name as the harness sent it; the tool feed derives its family from it. */
   name?: string;
   input?: string;
   output?: string;
@@ -31,18 +28,9 @@ export interface FeedItem {
   optimistic?: boolean;
 }
 
-export type TodoStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
-
-export interface TodoItem {
-  id: string;
-  content: string;
-  status: TodoStatus;
-}
-
 export interface FeedState {
   items: FeedItem[];
   status: SessionStatus;
-  /** `cachedTokens` and `cacheCreationTokens` are present only when the provider reported them. */
   usage: {
     used: number;
     window: number;
@@ -50,11 +38,10 @@ export interface FeedState {
     cacheCreationTokens?: number;
     breakdown?: ContextBreakdown | null;
   } | null;
-  todos: TodoItem[];
 }
 
 export function emptyFeedState(): FeedState {
-  return { items: [], status: 'idle', usage: null, todos: [] };
+  return { items: [], status: 'idle', usage: null };
 }
 
 let counter = 0;
@@ -67,12 +54,16 @@ const route = (value: unknown): SteerRoute | undefined =>
     ? value
     : undefined;
 const isLive = (item?: FeedItem) => !!item && (item.kind === 'assistant' || item.kind === 'thinking') && !!item.live;
+const lastUnpinned = (items: FeedItem[]) => items.findLastIndex((item) => item.route !== 'pending');
 
 function closeLive(items: FeedItem[], at?: number): FeedItem[] {
-  const last = items.at(-1);
+  const index = lastUnpinned(items);
+  const last = items[index];
   if (!last || !isLive(last)) return items;
   const elapsedMs = last.startedAt && at ? Math.max(0, at - last.startedAt) : last.elapsedMs;
-  return [...items.slice(0, -1), { ...last, live: false, ...(elapsedMs !== undefined ? { elapsedMs } : {}) }];
+  const next = [...items];
+  next[index] = { ...last, live: false, ...(elapsedMs !== undefined ? { elapsedMs } : {}) };
+  return next;
 }
 
 export function statusOf(value: unknown): SessionStatus {
@@ -82,7 +73,6 @@ export function statusOf(value: unknown): SessionStatus {
   return 'idle';
 }
 
-/** agy reports MCP tools as `el_<name>`, pi as `mcp__el__<name>`; the feed knows them by `<name>`. */
 function toolName(data: Record<string, unknown>): string {
   return text(data.name ?? data.tool).replace(/^(?:mcp__)?el_+/, '');
 }
@@ -93,7 +83,6 @@ function toolInputText(value: unknown): string {
   return '';
 }
 
-/** A tool result arrives as plain text (pi), `{ text, content[] }` (agy) or Claude's `[{ type, text }]` blocks. */
 function outputText(value: unknown): string {
   if (typeof value === 'string') return value;
   if (!value || typeof value !== 'object') return '';
@@ -129,6 +118,14 @@ function subagentReport(value: unknown): SubagentReport | undefined {
   if (!data || !text(data.sessionId) || !SUBAGENT_REPORT_ROLES.has(text(data.role))) return;
   return { sessionId: text(data.sessionId), role: text(data.role), ticketPath: text(data.ticketPath),
     status: text(data.status), summary: text(data.summary), report: text(data.report) };
+}
+
+const REPORT_HEADER = /^Sub-agent report from (\w+)(?: reviewer)? \(([^)]+)\)(?: for (.+?))? \[([^\]]+)\]\n([^\n]*)(?:\n\n([\s\S]*))?$/;
+
+function reportFromText(value: string): SubagentReport | undefined {
+  const m = REPORT_HEADER.exec(value);
+  if (!m || !SUBAGENT_REPORT_ROLES.has(m[1])) return;
+  return { sessionId: m[2], role: m[1], ticketPath: m[3] ?? '', status: m[4], summary: m[5], report: m[6] ?? '' };
 }
 
 function statusFromFinish(data: Record<string, unknown>): ToolStatus {
@@ -182,7 +179,6 @@ function finishTool(items: FeedItem[], event: SessionEvent): FeedItem[] {
   );
   const tool = named || (index === -1 ? '' : (items[index].tool ?? ''));
   const raw = outputText(event.data.output ?? event.data.body ?? event.data.diff);
-  const output = tool === 'todo' ? (raw.split('\n')[0] ?? '') : raw;
   const meta = text(event.data.meta);
   const status = statusFromFinish(event.data);
   const display = displayOf(event.data.display);
@@ -198,8 +194,8 @@ function finishTool(items: FeedItem[], event: SessionEvent): FeedItem[] {
         input,
         summary: toolSummary(event.data) || tool,
         meta,
-        body: output,
-        output,
+        body: raw,
+        output: raw,
         display,
         status,
         finished: true
@@ -215,8 +211,8 @@ function finishTool(items: FeedItem[], event: SessionEvent): FeedItem[] {
     input: input || row.input,
     summary: row.summary || toolSummary(event.data),
     meta: meta || row.meta,
-    body: output || row.body,
-    output: output || row.output,
+    body: raw || row.body,
+    output: raw || row.output,
     display: display ? { ...(row.display ?? {}), ...display } : row.display,
     status,
     elapsedMs: row.startedAt && event.at ? Math.max(0, event.at - row.startedAt) : row.elapsedMs,
@@ -238,12 +234,19 @@ function deliver(items: FeedItem[], event: SessionEvent, kind: 'steer' | 'notice
         id: id || nextId(kind),
         kind,
         text: text(event.data.text),
+        report: kind === 'steer' ? reportFromText(text(event.data.text)) : undefined,
         route: routeValue
       }
     ];
   }
   const next = [...items];
-  next[index] = { ...next[index], route: routeValue };
+  const row = { ...next[index], route: routeValue };
+  if (kind === 'steer') {
+    // A steer reaches the model only after the turn ends, so keep it out of the turn it was queued in.
+    next.splice(index, 1);
+    return [...next, row];
+  }
+  next[index] = row;
   return next;
 }
 
@@ -263,12 +266,12 @@ function retryRow(state: FeedState, data: Record<string, unknown>): FeedState {
 }
 
 function appendChunk(state: FeedState, kind: 'assistant' | 'thinking', chunk: string, at?: number): FeedState {
-  const last = state.items.at(-1);
+  const index = lastUnpinned(state.items);
+  const last = state.items[index];
   if (last?.kind === kind && last.live) {
-    return {
-      ...state,
-      items: [...state.items.slice(0, -1), { ...last, text: (last.text ?? '') + chunk }]
-    };
+    const items = [...state.items];
+    items[index] = { ...last, text: (last.text ?? '') + chunk };
+    return { ...state, items };
   }
   return {
     ...state,
@@ -286,13 +289,11 @@ function cacheCounts(data: Record<string, unknown>): { cachedTokens?: number; ca
   };
 }
 
-/** The server's view of a Session at open: its latest status and usage. A first load shows only a
- *  tail window, and a long Session's last status or usage event can sit far behind it, so without
- *  this a working Session opens as idle with a stale context ring. It touches no feed row. */
+/** The server's view at open: a tail window's status or usage event can sit far behind, so without
+ *  this a working Session opens as idle with a stale ring. It touches no feed row. */
 interface Snapshot {
   status?: Record<string, unknown> | null;
   usage?: Record<string, unknown> | null;
-  todos?: { items?: unknown } | null;
 }
 
 export function applySnapshot(state: FeedState, snapshot: Snapshot): FeedState {
@@ -309,24 +310,9 @@ export function applySnapshot(state: FeedState, snapshot: Snapshot): FeedState {
       }
     };
   }
-  if (snapshot.todos) next = { ...next, todos: todosOf(snapshot.todos) };
   return next;
 }
 
-const statuses: TodoStatus[] = ['pending', 'in_progress', 'completed', 'cancelled'];
-
-function todosOf(value: unknown): TodoItem[] {
-  const items = (value as { items?: unknown } | null)?.items;
-  if (!Array.isArray(items)) return [];
-  return items
-    .map((item) => item as Record<string, unknown>)
-    .filter((item) => typeof item?.id === 'string' && typeof item?.content === 'string')
-    .map((item) => ({
-      id: text(item.id),
-      content: text(item.content),
-      status: statuses.includes(item.status as TodoStatus) ? (item.status as TodoStatus) : 'pending'
-    }));
-}
 function samePromptText(server: string, local: string | undefined): boolean {
   return server === local || (!!local && server.startsWith(`${local}\n`));
 }
@@ -338,9 +324,6 @@ export function applyEvent(state: FeedState, event: SessionEvent): FeedState {
       const status = statusOf(data.state ?? data.status);
       return { ...state, status, items: status === 'working' ? state.items : closeLive(state.items, event.at) };
     }
-
-    case 'todos':
-      return { ...state, todos: todosOf(data) };
 
     case 'prompt': {
       const promptText = text(data.text);
@@ -381,6 +364,10 @@ export function applyEvent(state: FeedState, event: SessionEvent): FeedState {
     case 'steer_queued': {
       const steerText = text(data.text);
       const imagesCount = number(data.imagesCount) || undefined;
+      if (data.kind === 'notice') {
+        const row: FeedItem = { id: toolId(data) || nextId('notice'), kind: 'notice', text: steerText, route: 'pending' };
+        return { ...state, items: [...state.items, row] };
+      }
       const optIndex = state.items.findIndex(
         (item) => item.optimistic && item.kind === 'steer' && samePromptText(steerText, item.text)
       );
@@ -391,7 +378,7 @@ export function applyEvent(state: FeedState, event: SessionEvent): FeedState {
           id: toolId(data) || next[optIndex].id,
           text: steerText,
           imagesCount,
-          report: subagentReport(data.report),
+          report: subagentReport(data.report) ?? reportFromText(steerText),
           route: 'pending',
           optimistic: false
         };
@@ -406,7 +393,7 @@ export function applyEvent(state: FeedState, event: SessionEvent): FeedState {
             kind: 'steer',
             text: steerText,
             imagesCount,
-            report: subagentReport(data.report),
+            report: subagentReport(data.report) ?? reportFromText(steerText),
             route: 'pending'
           }
         ]
@@ -414,7 +401,7 @@ export function applyEvent(state: FeedState, event: SessionEvent): FeedState {
     }
 
     case 'steer_delivered':
-      return { ...state, items: deliver(state.items, event, 'steer') };
+      return { ...state, items: deliver(state.items, event, data.kind === 'notice' ? 'notice' : 'steer') };
 
     case 'notice':
       if (data.route === 'retry') return retryRow(state, data);

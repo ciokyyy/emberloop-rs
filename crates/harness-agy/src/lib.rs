@@ -21,18 +21,12 @@ impl AgyHarness {
         }
     }
 
-    /// The model a Session runs: its own choice, else the harness default.
     fn model_for(&self, wiring: &HarnessWiring) -> String {
         wiring
             .model
             .clone()
             .filter(|model| !model.is_empty())
             .unwrap_or_else(|| self.default_model.clone())
-    }
-
-    pub fn with_model(mut self, model: impl Into<String>) -> Self {
-        self.default_model = model.into();
-        self
     }
 
     fn launch(&self, wiring: &HarnessWiring, cwd: PathBuf) -> AcpLaunch {
@@ -65,7 +59,6 @@ impl AgyHarness {
     }
 }
 
-/// One model the agent advertises; the catalogue maps it to a model entry.
 #[derive(Debug)]
 pub struct ModelDetails {
     pub id: String,
@@ -76,8 +69,6 @@ pub struct ModelDetails {
 }
 
 impl AgyHarness {
-    /// Reads the models agy discovers from Google at `session/new`, then selects each
-    /// one to learn the efforts it accepts.
     pub async fn models(&self) -> Result<Vec<ModelDetails>, HarnessError> {
         let cwd = tempfile::tempdir().map_err(HarnessError::Io)?;
         let launch = AcpLaunch {
@@ -222,8 +213,7 @@ impl Harness for AgyHarness {
     }
 }
 
-/// Antigravity cuts an MCP tool call after 3 minutes and then exits its process, which ends the
-/// turn. The `el` server clamps every blocking wait below that.
+// See docs/adr/0080-harnesses-sync-acp-and-pi.md
 const MAX_CALL_SECS: &str = "170";
 
 fn mcp_servers(command: Option<Vec<String>>) -> Vec<McpServer> {
@@ -263,7 +253,6 @@ mod tests {
         let harness = AgyHarness::new("/bin/agy", "/tmp/agy-home");
         let mut wiring = HarnessWiring {
             proxy_url: String::new(),
-            mcp_url: None,
             mcp_command: None,
             env: Vec::new(),
             model: Some("gemini-4-argon".into()),
@@ -281,7 +270,6 @@ mod tests {
         let harness = AgyHarness::new("/bin/agy", "/tmp/agy-home");
         let wiring = HarnessWiring {
             proxy_url: String::new(),
-            mcp_url: None,
             mcp_command: None,
             env: Vec::new(),
             model: None,
@@ -299,7 +287,6 @@ mod tests {
         let harness = AgyHarness::new("/bin/agy", "/tmp/agy-home");
         let wiring = HarnessWiring {
             proxy_url: "http://127.0.0.1:9000/p/token".into(),
-            mcp_url: None,
             mcp_command: Some(vec!["emberloop-mcp".into(), "--root".into(), "/p".into()]),
             env: vec![("EXTRA".into(), "1".into())],
             model: None,

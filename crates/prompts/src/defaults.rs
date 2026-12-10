@@ -23,7 +23,6 @@ pub const TOOL_FIND: &str = include_str!("../prompts/tool.find.md");
 pub const TOOL_WEBSEARCH: &str = include_str!("../prompts/tool.websearch.md");
 pub const NUDGE_FIRST: &str = include_str!("../prompts/nudge.first.md");
 pub const NUDGE_PRESSURE: &str = include_str!("../prompts/nudge.pressure.md");
-/// The emergency header, then the pressure body it shares.
 pub const NUDGE_EMERGENCY: &str = concat!(
     include_str!("../prompts/nudge.emergency.md"),
     "\n\n",
@@ -32,10 +31,7 @@ pub const NUDGE_EMERGENCY: &str = concat!(
 pub const NUDGE_TIER2: &str = include_str!("../prompts/nudge.tier2.md");
 pub const NUDGE_TIER3: &str = include_str!("../prompts/nudge.tier3.md");
 pub const TOOL_EXECUTE: &str = include_str!("../prompts/tool.execute.md");
-pub const TOOL_TODO: &str = include_str!("../prompts/tool.todo.md");
-pub const TOOL_CTX_SEARCH: &str = include_str!("../prompts/tool.ctx_search.md");
 pub const TOOL_SKILL_SEARCH: &str = include_str!("../prompts/tool.skill_search.md");
-pub const TODO_REMINDER: &str = include_str!("../prompts/todo.reminder.md");
 pub const ACP_STATUS_REPORT: &str = include_str!("../prompts/acp_status.report.md");
 pub const TOOL_SPAWN: &str = include_str!("../prompts/tool.spawn.md");
 pub const TOOL_STEER: &str = include_str!("../prompts/tool.steer.md");

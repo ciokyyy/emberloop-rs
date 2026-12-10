@@ -1,7 +1,3 @@
-//! FigCraft interface design system integration.
-//!
-//! Provides the baked-in FigCraft MCP definition and a starter project snapshot.
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -11,9 +7,7 @@ pub const SERVER: &str = "figcraft";
 
 pub const DESIGN_FILE: &str = "design.figcraft";
 
-/// Human-readable summary for `tools.servers()` and MCP registration.
 pub const SUMMARY: &str = "FigCraft interface design tool: create, inspect, modify Figma-grade vector frames, pages, components and design tokens in design.figcraft";
-/// The app's CLI, which serves MCP on its `mcp` subcommand.
 pub const CLI: &str = "figcraft-cli";
 /// Minimal valid zip package containing an initial empty FigCraft document.
 pub const STARTER_BYTES: &[u8] = &[

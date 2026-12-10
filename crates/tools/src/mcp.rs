@@ -12,7 +12,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::Toolbox;
 
-/// MCP server over rmcp: advertises the workspace tools and dispatches calls.
 pub struct McpServer {
     toolbox: Arc<Toolbox>,
     descriptions: Arc<HashMap<String, String>>,
@@ -30,7 +29,6 @@ impl Clone for McpServer {
 }
 
 impl McpServer {
-    /// A server that advertises the embedded Prompt Store texts.
     pub fn new(toolbox: Arc<Toolbox>) -> Self {
         Self {
             toolbox,
@@ -50,11 +48,14 @@ impl McpServer {
         emberloop_core::toolset::mcp()
             .filter(|entry| self.advertises(entry))
             .filter_map(|entry| {
-                let description = self
+                let mut description = self
                     .descriptions
                     .get(entry.name)
                     .cloned()
                     .unwrap_or_default();
+                if entry.name == "execute" && self.toolbox.execute_only() {
+                    description.push_str(&self.execute_only_stubs());
+                }
                 let schema = emberloop_core::toolset::schema_json(entry.name)?
                     .as_object()?
                     .clone();
@@ -67,6 +68,10 @@ impl McpServer {
         if !self.toolbox.tool_available(entry.name) {
             return false;
         }
+        if self.toolbox.execute_only() {
+            return entry.name == "execute"
+                || (entry.name == "submit" && self.toolbox.is_subagent());
+        }
         match entry.advertise {
             emberloop_core::toolset::Advertise::Always => true,
             emberloop_core::toolset::Advertise::Never => false,
@@ -74,6 +79,24 @@ impl McpServer {
                 !self.toolbox.tool_available(other)
             }
         }
+    }
+
+    fn execute_only_stubs(&self) -> String {
+        let stubs: Vec<String> = emberloop_core::toolset::mcp()
+            .filter(|entry| self.toolbox.tool_available(entry.name) && !self.advertises(entry))
+            .filter(|entry| !matches!(entry.advertise, emberloop_core::toolset::Advertise::Never))
+            .map(|entry| {
+                let params = emberloop_core::toolset::schema_json(entry.name)
+                    .and_then(|schema| schema.get("properties")?.as_object())
+                    .map(|props| props.keys().cloned().collect::<Vec<_>>().join(", "))
+                    .unwrap_or_default();
+                format!("tools.{}({params})", entry.name)
+            })
+            .collect();
+        format!(
+            "\n\nExecute-only mode: this is the only declared tool. Every other tool the policy names is called inside a script as tools.<name>(...); tools.help('<name>') prints one tool's full description. Stubs: {}",
+            stubs.join("; ")
+        )
     }
 
     pub async fn call(&self, name: &str, arguments: Option<Map<String, Value>>) -> CallToolResult {
@@ -175,7 +198,6 @@ impl ServerHandler for McpServer {
     }
 }
 
-/// Embedded Prompt Store texts for every tool, keyed by tool name.
 fn default_descriptions() -> HashMap<String, String> {
     prompts::PROMPT_IDS
         .iter()

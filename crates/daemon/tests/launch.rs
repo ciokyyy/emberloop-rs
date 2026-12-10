@@ -52,7 +52,6 @@ fn fixture() -> Fixture {
         project: &project,
         meta: &meta,
         image_input: false,
-        ctx_spill_enabled: true,
         config_root: Some(&config_root),
         global_skills: Some(&global_skills),
         base_url: "http://127.0.0.1:3000/",
@@ -86,14 +85,12 @@ fn assert_wiring(fixture: &Fixture, wiring: &harness::HarnessWiring) {
     let env: Vec<(String, String)> = [
         ("EMBERLOOP_SESSION_URL", SESSION_URL),
         ("EMBERLOOP_IMAGE_INPUT", "0"),
-        ("EMBERLOOP_CTX_SPILL", "1"),
         ("EMBERLOOP_REVIEWER", "0"),
         ("EMBERLOOP_SUBAGENT_ROLE", ""),
     ]
     .map(|(key, value)| (key.to_string(), value.to_string()))
     .to_vec();
     assert_eq!(wiring.proxy_url, "http://127.0.0.1:3000/proxy/tok-session");
-    assert_eq!(wiring.mcp_url, None);
     assert_eq!(wiring.env, env);
     assert_eq!(wiring.model.as_deref(), Some("claude-opus-5"));
     assert_eq!(wiring.thought_level.as_deref(), Some("high"));
@@ -112,7 +109,6 @@ fn assert_toolbox(fixture: &Fixture) {
     );
     assert_eq!(config.session_url.as_deref(), Some(SESSION_URL));
     assert!(!config.image_input);
-    assert!(config.ctx_spill_enabled);
     assert!(!config.reviewer);
     assert_eq!(config.subagent_role, None);
     assert_eq!(config.root, fixture.project.root);
@@ -172,7 +168,6 @@ fn a_launch_without_a_config_root_names_no_config_files() {
         project: &project,
         meta: &meta,
         image_input: true,
-        ctx_spill_enabled: false,
         config_root: None,
         global_skills: None,
         base_url: "http://localhost:8080",

@@ -426,7 +426,7 @@
     {/if}
 
     <div
-      class={cn('rounded-2xl border border-input bg-surface-1 p-2', dragging && 'border-brand')}
+      class={cn('relative rounded-2xl border border-input bg-surface-1 p-2', dragging && 'border-brand')}
       role="group"
       ondragover={(event) => {
         event.preventDefault();
@@ -435,6 +435,9 @@
       ondragleave={() => (dragging = false)}
       {ondrop}
     >
+      {#if working}
+        <div data-testid="composer-glow" aria-hidden="true" class="composer-glow pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-t-2xl" transition:fadeAt></div>
+      {/if}
       {#if voice !== 'idle'}
         <div class="flex min-w-0 items-center gap-2 px-2 pb-1 pt-2 text-[12px]" role="status" aria-live="polite">
           <span class={cn('dot animate-pulse', voice === 'transcribing' ? 'bg-status-working' : 'bg-status-failed')}></span>

@@ -43,7 +43,6 @@ type CallOptions<P extends ApiPath, M extends ApiMethod<P>> = PathProp<P, M> & {
 
 export const base = String(import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
 
-/** The daemon route that serves a file of the Session's Project, for `renderMarkdown`. */
 export const sessionFileBase = (sessionId: string) =>
   `${base}/api/sessions/${encodeURIComponent(sessionId)}/file`;
 

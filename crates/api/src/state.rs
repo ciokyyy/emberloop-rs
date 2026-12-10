@@ -25,30 +25,17 @@ pub struct Settings {
     pub default_model: String,
     pub proxy_compression: bool,
     pub ponytail_default_level: String,
-    pub todo_reminders: bool,
-    pub todo_reminders_max: u32,
-    pub todo_auto_expand: bool,
-    pub todo_hide_when_done: bool,
-    /// Reference `compress.maxContextLimit`, a percent of the window.
     pub max_context_limit: u32,
     /// Reference `compress.minPressureBenefitTokens`; 0 means `max(5000, window / 100)`.
     pub min_pressure_benefit_tokens: u32,
-    /// Reference `compress.emergencyThresholdPercent`.
     pub emergency_threshold_percent: u32,
-    /// Reference `compress.preserveRecentMessages`.
     pub preserve_recent_messages: u32,
-    /// Reference `compress.protectedTools`; results of these tools never fold.
+    /// Results of these tools never fold.
     pub protected_tools: Vec<String>,
-    /// Reference `compress.injectTool`.
     pub inject_tool: bool,
-    /// Reference `compress.injectNudge`.
     pub inject_nudge: bool,
-    /// Reference `compress.tiers.tier2Trigger`.
     pub tier2_trigger: u32,
-    /// Reference `compress.tiers.tier3Trigger`.
     pub tier3_trigger: u32,
-    /// Whether oversized tool output spills to `ctx:` handles and CCR replacement runs.
-    pub ctx_spill_enabled: bool,
     /// Origin a browser reaches the daemon at; empty means unset.
     pub base_url: String,
     pub allowed_roots: Vec<String>,
@@ -66,10 +53,6 @@ impl Default for Settings {
             goldfish_tiers: SubagentTiers::empty(),
             proxy_compression: true,
             ponytail_default_level: "full".to_string(),
-            todo_reminders: true,
-            todo_reminders_max: 3,
-            todo_auto_expand: true,
-            todo_hide_when_done: true,
             max_context_limit: 20,
             min_pressure_benefit_tokens: 0,
             emergency_threshold_percent: 25,
@@ -79,7 +62,6 @@ impl Default for Settings {
             inject_nudge: true,
             tier2_trigger: 1000,
             tier3_trigger: 2000,
-            ctx_spill_enabled: false,
             base_url: String::new(),
             allowed_roots: vec!["~/projects".into(), "/srv".into()],
         }
@@ -262,9 +244,7 @@ pub struct AppState {
     /// The daemon's external binary checker; `None` answers 503 on `/api/status/binaries`.
     pub binaries: Option<Arc<dyn crate::status::BinaryChecker>>,
     pub designs: Arc<crate::design::Designs>,
-    /// Subagent supervision: runs, submit obligations, the ladder backoffs and the one watcher.
     pub supervisor: crate::supervision::Supervisor,
-    /// Web Push: the VAPID keypair and the browsers that subscribed.
     pub push: Arc<crate::push::Push>,
     pub mcp_host: Arc<McpHost>,
 }

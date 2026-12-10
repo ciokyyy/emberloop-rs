@@ -126,7 +126,6 @@ fn units_with_heredocs(command: &str) -> Vec<String> {
         .collect()
 }
 
-/// words splits one unit into words with quotes dropped.
 fn words(unit: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
@@ -243,7 +242,6 @@ fn redirects_to_file(unit: &str) -> bool {
     false
 }
 
-/// runs_in_background reports nohup and a trailing `&` that is not `&&`.
 fn runs_in_background(command: &str) -> bool {
     if word_is(command, "nohup") {
         return true;

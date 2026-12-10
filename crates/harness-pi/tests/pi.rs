@@ -8,7 +8,6 @@ use std::path::Path;
 fn wiring() -> HarnessWiring {
     HarnessWiring {
         proxy_url: "http://127.0.0.1:9/p/tok".into(),
-        mcp_url: None,
         mcp_command: Some(vec![
             "emberloop".into(),
             "mcp".into(),
@@ -114,26 +113,6 @@ async fn the_session_home_points_pi_at_the_proxy_and_the_tools() {
 }
 
 #[tokio::test]
-async fn an_http_mcp_url_wins_over_the_stdio_command() {
-    let dir = tempfile::tempdir().unwrap();
-    let harness = harness(dir.path(), true);
-    let mut wiring = wiring();
-    wiring.mcp_url = Some("http://127.0.0.1:9/mcp".into());
-    let session = harness.spawn("s1", wiring).await.unwrap();
-    drop(session);
-    let mcp: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(dir.path().join("pi/s1/.pi/agent/mcp.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(mcp["mcpServers"]["el"]["url"], "http://127.0.0.1:9/mcp");
-    assert!(mcp["mcpServers"]["el"]["command"].is_null());
-    assert_eq!(
-        mcp["mcpServers"]["el"]["timeout"], 600,
-        "same as pig's own el entry; pi's 60 s default would kill a long tool call"
-    );
-}
-
-#[tokio::test]
 async fn a_missing_key_is_refused_before_pi_starts() {
     let dir = tempfile::tempdir().unwrap();
     let error = harness(dir.path(), false)
@@ -232,46 +211,36 @@ async fn every_saved_key_provider_gets_a_proxied_entry_and_its_models_need_its_k
 }
 
 #[tokio::test]
-async fn forget_deletes_the_session_in_pi() {
+async fn extra_models_land_only_on_providers_with_a_saved_key() {
     let dir = tempfile::tempdir().unwrap();
-    let harness = harness(dir.path(), true);
-    let session = harness.spawn("s1", wiring()).await.unwrap();
-    let mut events = session.events();
-    session.forget("pi-1").await.unwrap();
-    while let Some(event) = events.next().await {
-        if matches!(event, HarnessEvent::AssistantChunk(text) if text == "deleted pi-1") {
-            return;
-        }
-    }
-    panic!("pi never saw session/delete");
-}
-
-#[tokio::test]
-async fn the_catalogue_is_the_model_option_pi_returns_from_session_new() {
-    let dir = tempfile::tempdir().unwrap();
-    let models = harness(dir.path(), true).models().await.unwrap();
+    std::fs::write(dir.path().join("keys.json"), r#"{"openrouter":"sk-or"}"#).unwrap();
+    std::fs::write(
+        dir.path().join("extra.json"),
+        r#"{"openrouter":[{"id":"a/new"}],"groq":[{"id":"b/c"}],"openai-codex":[{"id":"d/e"}]}"#,
+    )
+    .unwrap();
+    let harness = PiHarness::new(
+        env!("CARGO_BIN_EXE_fake-pi"),
+        dir.path().join("pi"),
+        dir.path().join("keys.json"),
+    )
+    .with_extra_models(dir.path().join("extra.json"));
+    let mut or = wiring();
+    or.model = Some("openrouter/a/new".into());
+    let _session = harness.spawn("s1", or).await.unwrap();
+    let models: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.path().join("pi/s1/.pi/agent/models.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(
-        models,
-        [
-            ("opencode-go/glm-5".to_string(), "GLM-5".to_string()),
-            ("opencode-go/kimi-k2".to_string(), "KIMI-K2".to_string()),
-        ]
+        models["providers"]["openrouter"]["models"][0]["id"],
+        "a/new"
     );
-}
-
-#[test]
-fn grouped_options_flatten_and_other_options_are_ignored() {
-    let options = serde_json::json!([
-        {"id": "mode", "name": "Mode", "type": "select", "currentValue": "auto",
-         "options": [{"value": "auto", "name": "Auto"}]},
-        {"id": "model", "name": "Model", "type": "select", "currentValue": "a/x",
-         "options": [{"group": "g", "name": "G", "options": [{"value": "a/x", "name": "X"}]}]},
-    ]);
+    assert!(models["providers"].get("groq").is_none());
     assert_eq!(
-        harness_pi::model_options(&options),
-        [("a/x".to_string(), "X".to_string())]
+        models["providers"]["openai-codex"]["models"][0]["id"],
+        "d/e"
     );
-    assert!(harness_pi::model_options(&serde_json::Value::Null).is_empty());
 }
 
 #[tokio::test]

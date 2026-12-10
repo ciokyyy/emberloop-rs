@@ -279,7 +279,6 @@ async fn acceptance_8_background_process_is_adopted_after_restart() {
         .to_string();
     drop(toolbox);
 
-    // Tool descriptions come from the Prompt Store, not the hardcoded specs.
     let config = env.daemon.config().clone();
     std::fs::create_dir_all(config.config_root.join("prompts")).unwrap();
     std::fs::write(

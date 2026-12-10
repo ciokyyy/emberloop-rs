@@ -87,14 +87,12 @@ pub(super) struct SubagentRun {
 }
 
 impl SubagentRun {
-    /// Marks the run terminal and wakes any in-flight backoff wait.
     pub(super) fn mark_terminal(&mut self) {
         self.generation += 1;
         self.phase = RunPhase::Terminal;
         self.wake_cancel.notify_waiters();
     }
 
-    /// Wakes a backoff wait when the run is pruned instead of finished.
     pub(super) fn stop_waiting(&self) {
         self.wake_cancel.notify_waiters();
     }

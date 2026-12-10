@@ -1403,9 +1403,8 @@ pub async fn update_settings(
 #[derive(Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolKeyDto {
-    /// Settings key name: `brave`, `exa` or `jina`.
+    /// Settings key name: `brave`, `exa`, `jina`, `firecrawl`, `parallel` or `github`.
     pub name: String,
-    /// The stored key name the tools read.
     pub variable: String,
     pub set: bool,
 }
@@ -1455,7 +1454,7 @@ pub async fn list_tool_keys(
     put,
     path = "/api/tool-keys/{name}",
     request_body = ToolKeyRequest,
-    params(("name" = String, Path, description = "brave, exa or jina")),
+    params(("name" = String, Path, description = "brave, exa, jina, firecrawl, parallel or github")),
     responses(
         (status = 200, description = "Key saved; the next tool call uses it", body = ToolKeyDto),
         (status = 400, description = "Value too long"),
@@ -1636,16 +1635,13 @@ pub async fn refresh_models(
 /// One Craft app the Project drawer can switch on for a Project.
 #[derive(Serialize, ToSchema)]
 pub struct CraftAppDto {
-    /// `mcp.json` key and the name a Project tool entry carries.
     pub name: String,
-    /// Display name in the drawer.
     pub label: String,
     pub summary: String,
     /// The app's page on getartcraft.com, for when its editor is not installed.
     pub url: String,
     /// The app's web editor under the daemon, empty when its bundle is not installed.
     pub web: String,
-    /// Whether the app's CLI is on the daemon's `PATH`.
     pub installed: bool,
 }
 
@@ -1939,7 +1935,7 @@ mod prompt_routes_tests {
             .unwrap();
         assert_eq!(listed.status(), StatusCode::OK);
         let listed = json(listed).await;
-        assert_eq!(listed.as_array().unwrap().len(), 3, "{listed}");
+        assert_eq!(listed.as_array().unwrap().len(), 6, "{listed}");
         assert!(listed
             .as_array()
             .unwrap()
@@ -2504,7 +2500,7 @@ mod openapi_tests {
     use utoipa::OpenApi;
 
     /// Every JSON route the web calls lives in the spec, so the generated client cannot drift.
-    /// `/api/sessions/{id}/history` stays out on purpose (D8): the web hand-writes that one.
+    /// `/api/sessions/{id}/history` stays out on purpose: the web hand-writes that one.
     #[test]
     fn openapi_covers_every_json_route() {
         let doc = ApiDoc::openapi();

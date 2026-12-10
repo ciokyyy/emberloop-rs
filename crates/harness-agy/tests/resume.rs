@@ -6,8 +6,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-/// A fake ACP server: `sess-old` loads and replays one old message, any other
-/// id is unknown, `session/new` answers `sess-new`, and a prompt answers NEW.
 fn fake_server(path: &Path) {
     let script = r#"#!/bin/sh
 while IFS= read -r line; do
@@ -43,7 +41,6 @@ done
 fn wiring(workdir: &Path, token: Option<&str>) -> HarnessWiring {
     HarnessWiring {
         proxy_url: "http://127.0.0.1:9/p/tok".into(),
-        mcp_url: None,
         mcp_command: None,
         env: Vec::new(),
         model: None,

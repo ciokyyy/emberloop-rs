@@ -1,5 +1,3 @@
-//! External binary version checker backing `update --check` and the Status page.
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -352,7 +350,6 @@ impl BinaryChecker for BinariesChecker {
     }
 }
 
-/// The `update --check` table: one line per binary with both versions and its state.
 pub fn table(status: &BinariesStatusDto) -> String {
     let mut out = String::from("external binaries:\n");
     for binary in &status.binaries {

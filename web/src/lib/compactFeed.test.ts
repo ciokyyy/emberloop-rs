@@ -30,6 +30,12 @@ describe('compactFeed helper parsers', () => {
     expect(parseErrorTail('[exit status 2]')).toBe('');
   });
 
+  it('ignores the execute footer lines in the exit code and the error tail', () => {
+    const out = 'exec #4 line 2: tools.read("a")\nToolError: no such file\n[exit status 1; saved exec #4]\n[vars: x:int]\n[repl rss: 600 MiB; pass reset=true to clear]';
+    expect(parseExitCode(out)).toBe(1);
+    expect(parseErrorTail(out)).toBe('exec #4 line 2: tools.read("a")\nToolError: no such file');
+  });
+
   it('parses diff stats', () => {
     const diff = `--- a/src/app.js
 +++ b/src/app.js
@@ -467,6 +473,22 @@ describe('dots feed intent, thinking, and submit classification', () => {
     expect(items[0].duration).toBe('1s');
     expect(items[1].title).toBe('Script: read, grep');
     expect(items[1].duration).toBeNull();
+  });
+
+  it('keeps a long intent whole and gathers the leading comment block as a note', () => {
+    const long = 'Compare the two release manifests and list every file that changed between them in detail';
+    const [item] = compactFeed({
+      runs: [
+        {
+          name: 'execute',
+          input: JSON.stringify({ code: `# ${long}\n# Reason: the update failed twice.\nimport tools\n# not part of the note\nprint(1)` }),
+          output: 'ok',
+          status: 'completed',
+        },
+      ],
+    });
+    expect(item.title).toBe(long);
+    expect(item.note).toBe(`${long}\nReason: the update failed twice.`);
   });
 
   it('skips finished empty thinking, keeps live empty pulse, and extracts first sentence', () => {

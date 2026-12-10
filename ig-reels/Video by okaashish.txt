@@ -1,0 +1,7 @@
+[00:00] Look at these two videos. One was made entirely using Fable 5.2 and here the used Fable as a boss
+[00:05] and a local Gwen 3.8 model as an employee. And the second one costed 1,000 person lesser tokens.
+[00:10] Here's how you can do it too. Open Cloud and paste this block. It will make it download Olaama
+[00:15] and Run Gwen model on it. Now Fable will make the decisions, lay down what to code and Gwen will follow
+[00:20] it blindly. Also, if you PC cannot run a local model like Gwen, you can make it use Hiku as a
+[00:25] secondary employee and the results will be same. You need to try it yourself. Comment
+[00:29] and animate and I'll show the entire guide along with the links and the prompts in your

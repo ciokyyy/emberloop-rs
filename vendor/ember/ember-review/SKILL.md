@@ -54,7 +54,7 @@ For each finding, check it against the current file before you act:
 5. "Implement it properly" for unused code added or touched by this ticket: grep for callers first. No callers means delete, not extend; if it is pre-existing dead code outside scope, note it instead of deleting unasked.
 6. A finding that names a class of mistake (a banned pattern, a wrong import direction, a repeated workaround) gets the question from `ember-build` "Corrections become checks": the fix is the lint rule, type or test plus the cleanup of existing violations, not one patch at the cited line.
 
-A non-blocking finding, such as a missing test for a coverage bullet the design lists, is closed in the same pass with its test; then move on. A re-review is for open blockers only, so do not spend a reviewer turn on nits you already closed.
+Missing tests for new non-trivial behaviour or ticket criteria are blockers, not nits. Optional nits (such as a minor naming or readability polish) are closed in the same pass or declined with a reason; then move on. A re-review is for open blockers only, so do not spend a reviewer turn on nits you already closed.
 
 No performative agreement and no thanks; state the fix or the reason. When your pushback turns out wrong, say so in one line and fix it.
 

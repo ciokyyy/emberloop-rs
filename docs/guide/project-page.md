@@ -1,15 +1,18 @@
 # Project page
 
-The Project page holds one Project's settings at `/p/<project>/project/<tab>`.
-The URL owns the tab, so a refresh, Back and a pasted link land on the same one.
+The Project screen is the home of one Project, at `/p/<project>/project/<tab>`.
+Phones have no sidebar: the header switches Projects and starts a New session, and
+the Sessions tab lists the Project's Sessions. From 1024 px up, every other screen
+also has a left sidebar with the same switcher, New session, the Session list, a
+Project settings button that opens this screen, and the Settings menu.
 
 ## Open it
 
-Pick a Project in the sidebar, then press the sliders button in the header, next
-to Project tools. The page opens on General.
+Pick a Project in the header's switcher. The screen opens on Sessions: rows show
+the title, how long ago it ran and its model, with Working, Failed or Goldfish on
+the right. Inside a Session, the back arrow in its header returns here.
 
-The sidebar footer is one Settings row. It opens a popover with Usage, Providers,
-Status and Settings.
+The header's Settings menu opens Usage, Providers, Status and Settings.
 
 ## Add a Project
 
@@ -22,9 +25,10 @@ a retry does not fail with `already exists`.
 
 ## Tabs
 
-The last URL segment is the tab: `general`, `rules`, `mcp`, `env` or `skills`.
+The last URL segment is the tab: `sessions`, `general`, `rules`, `mcp`, `env` or `skills`.
 
 - General edits the Project's name and root folder. The name shows in the switcher and the Session list and does not rename the folder. A root must be an existing folder (`~` expands to your home folder first); a missing one is refused with `400 Folder not found` under the field. Browse… opens a folder picker served by the daemon: it lists folders under `allowed_roots` in `settings.json` (default `~/projects` and `/srv`), creates a folder, and shows dot folders on request. Sessions keep their history, and the Project's rules and design file are read from the new root. Its Danger zone deletes the Project: the Sessions stay stored on disk but are no longer listed, files in the folder are never touched, and a Project with a running Session is refused with `409 Stop its running Sessions first`.
+- Sessions lists the Project's Sessions in bands (Active, Recent, the rest); double-click a title to rename, hold the trash to delete.
 - Skills lists the Project's skills and the global ones; a row opens the skill's page.
 - Rules holds the Project's standing instructions, sent with every turn (see [Rules](rules.md)).
 - MCP tools lists the servers in `mcp.json` with a switch per Project (see [MCP servers](mcp-servers.md)).

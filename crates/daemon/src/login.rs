@@ -1,4 +1,4 @@
-//! Providers and the agy login (spec decision P). The daemon spawns the real
+//! Providers and the agy login. The daemon spawns the real
 //! agy ACP server for the Account's own `GEMINI_HOME`, sends `authenticate`
 //! with `oauth-personal`, hands the sign-in URL from stderr to the panel, and
 //! completes the exchange by GETting the pasted loopback address. No token ever

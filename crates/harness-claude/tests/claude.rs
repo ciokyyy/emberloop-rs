@@ -1,4 +1,3 @@
-//! One Session against the fake CLI: the real process plumbing, no model.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 use harness::{EventStream, Harness, HarnessEvent, HarnessWiring};
@@ -12,7 +11,6 @@ const FAKE: &str = env!("CARGO_BIN_EXE_fake-claude");
 fn wiring(dir: &Path, mode: &str) -> HarnessWiring {
     HarnessWiring {
         proxy_url: "http://127.0.0.1:9/p/tok".into(),
-        mcp_url: None,
         mcp_command: Some(vec!["emberloop".into(), "mcp".into()]),
         env: vec![
             ("FAKE_CLAUDE_MODE".into(), mode.into()),
@@ -88,8 +86,6 @@ async fn a_turn_streams_text_and_finishes() {
     }
 }
 
-/// The real CLI answers a message sent mid-turn as a second turn after the first `result`, so
-/// the harness must not report the first result as the end of the work.
 #[tokio::test]
 async fn a_queued_message_keeps_the_turn_open_until_its_own_result() {
     let dir = tempfile::tempdir().unwrap();
@@ -352,7 +348,6 @@ fn expires_at(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// The CLI refreshes its own copy in the Session home; the turn end carries it back to the Account.
 #[tokio::test]
 async fn a_turn_end_pushes_a_fresher_session_credential_to_the_account() {
     let dir = tempfile::tempdir().unwrap();
@@ -382,7 +377,6 @@ async fn a_turn_end_pushes_a_fresher_session_credential_to_the_account() {
     assert_eq!(expires_at(&account.join(".credentials.json")), 2000);
 }
 
-/// A respawn starts from the Account's copy when that one is fresher than the Session's.
 #[tokio::test]
 async fn a_respawn_pulls_a_fresher_account_credential() {
     let dir = tempfile::tempdir().unwrap();

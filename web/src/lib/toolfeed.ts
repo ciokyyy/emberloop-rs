@@ -1,5 +1,3 @@
-export const CHIP_LIMIT = 3;
-const FEED_TAIL_LINES = 60;
 
 const FAMILIES = {
   bash: ['bash', 'sh', 'shell', 'terminal', 'execute_bash', 'killshell', 'kill_shell'],
@@ -10,9 +8,7 @@ const FAMILIES = {
   find: ['find', 'search_graph', 'trace_path', 'get_file_outline', 'get_architecture', 'get_code_snippet', 'outline'],
   git: ['git'],
   check: ['check', 'result', 'acp_status'],
-  todo: ['todo', 'todos', 'todo_write', 'todowrite'],
   background: ['background'],
-  ctx_search: ['ctx_search', 'ctxsearch', 'context'],
   websearch: ['websearch', 'web_search', 'websearch_deepseek'],
   fetch: ['fetch', 'webfetch', 'web_fetch'],
   spawn: ['spawn', 'task', 'agent'],
@@ -61,10 +57,6 @@ export function bareName(name: any = '') {
   return raw.replace(/^mcp__[a-z0-9_-]+__/i, '').replace(/^el_+/i, '') || raw;
 }
 
-export function shortTool(name: any = '', max = 14) {
-  const text = String(name ?? '').trim();
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
 
 export function family(name: any = '', input: any = '') {
   const bare = bareName(name).toLowerCase();
@@ -118,11 +110,6 @@ function primarySpawn(json: any) {
   return pick(json, ['name', 'description', 'label']) || firstLine(pick(json, ['prompt']), 60);
 }
 
-function primaryCtx(json: any, raw: any) {
-  const queries = json.queries ?? json.query;
-  const list = Array.isArray(queries) ? queries : queries ? [queries] : [];
-  return list.length ? list.map((q: any) => `"${q}"`).join(' · ') : firstLine(raw);
-}
 
 function patchPath(json: any): string {
   for (const key of ['input', 'patch', 'text']) {
@@ -145,7 +132,6 @@ const PRIMARY_HANDLERS: Record<string, any> = {
   },
   websearch: (json: any) => firstLine(pick(json, ['query', 'q']), 70),
   fetch: (json: any) => firstLine(pick(json, ['url', 'href']), 70),
-  ctx_search: primaryCtx,
   spawn: primarySpawn,
   background: (json: any) =>
     pick(json, ['command']) ||
@@ -157,7 +143,6 @@ const PRIMARY_HANDLERS: Record<string, any> = {
   check: (json: any) => pick(json, ['id', 'session_id', 'sessionId', 'pane', 'target']) || pick(json, ['action']),
   retry: (json: any) => (json.id !== undefined ? `#${json.id}` : ''),
   submit: (json: any) => firstLine(pick(json, ['summary', 'status', 'report']), 70),
-  todo: (json: any) => pick(json, ['action']),
   execute: (json: any) => firstLine(pick(json, ['desc', 'description', 'intent']) || pick(json, ['code']), 70),
   compress: (json: any, raw: any) => pick(json, ['summary', 'range', 'blockId']) || json.toolAction || firstLine(raw),
   decompress: (json: any, raw: any) => {
@@ -186,234 +171,6 @@ export function primaryArg(name: any = '', input: any = '') {
   );
 }
 
-const textVal = (value: any) => (value === undefined || value === null || value === '' ? '' : String(value).trim());
-
-function editBodyLabel(json: any, output: any) {
-  const path = textVal(pick(json, ['path', 'file_path', 'filePath']));
-  if (path) return { prefix: '', text: path };
-  const named = /^\[([^\]#]+)#/.exec(String(output ?? ''));
-  return named ? { prefix: '', text: named[1] } : null;
-}
-
-const BODY_HANDLERS: Record<string, any> = {
-  bash: (json: any) => {
-    const cmd = textVal(pick(json, ['command', 'cmd', 'script']));
-    return cmd ? { prefix: '$', text: cmd } : null;
-  },
-  git: (json: any) => {
-    const args = textVal(pick(json, ['args', 'arguments', 'command']));
-    return { prefix: '$', text: args ? `git ${args}` : 'git' };
-  },
-  background: (json: any) => {
-    const cmd = textVal(pick(json, ['command']));
-    return cmd ? { prefix: '$', text: cmd } : null;
-  },
-  read: (json: any, out: any) => editBodyLabel(json, out),
-  edit: (json: any, out: any) => editBodyLabel(json, out),
-  write: (json: any, out: any) => editBodyLabel(json, out),
-  grep: (json: any) => {
-    const pattern = textVal(pick(json, ['pattern', 'regex', 'query']));
-    return pattern ? { prefix: '', text: `/${pattern}/` } : null;
-  },
-  fetch: (json: any) => {
-    const url = textVal(pick(json, ['url', 'href']));
-    return url ? { prefix: '', text: url } : null;
-  },
-  websearch: (json: any) => {
-    const query = textVal(pick(json, ['query', 'q']));
-    return query ? { prefix: '', text: query } : null;
-  },
-};
-
-export function bodyLabel(name: any = '', input: any = '', output: any = '') {
-  const fam = family(name, input);
-  const { json, raw } = toolInput(input);
-  if (!json) return raw ? { prefix: '', text: raw } : null;
-  const handler = BODY_HANDLERS[fam];
-  return handler ? handler(json, output) : null;
-}
-
-const PARAM_HANDLERS: Record<string, any> = {
-  bash: (json: any, { add, yes }: any) => {
-    add('timeout', json.timeout, typeof json.timeout === 'number' ? 's' : '');
-    yes('background', json.background ?? json.run_in_background);
-    add('description', json.description);
-  },
-  read: (json: any, { add }: any) => {
-    add('offset', json.offset);
-    add('limit', json.limit);
-    add('glob', json.glob);
-  },
-  grep: (json: any, { add, chips }: any) => {
-    add('path', json.path);
-    add('glob', json.glob);
-    add('context', json.context);
-    add('max_results', json.max_results);
-    if (json.ignore_case === true) chips.push({ k: 'ignore_case', v: 'true', tone: 'ok' });
-    if (json.fixed === true) chips.push({ k: 'fixed', v: 'true', tone: 'ok' });
-  },
-  find: (json: any, { add }: any) => {
-    add('path', json.path);
-    add('mode', json.mode);
-    add('depth', json.depth);
-  },
-  websearch: (json: any, { add, chips }: any) => {
-    add('count', json.count);
-    add('freshness', json.freshness);
-    add('provider', json.provider);
-    if (Array.isArray(json.domains) && json.domains.length) {
-      chips.push({ k: 'domains', v: json.domains.slice(0, 2).join(', ') });
-    }
-  },
-  ctx_search: (json: any, { add, chips }: any) => {
-    const queries = json.queries;
-    if (Array.isArray(queries) && queries.length > 1) chips.push({ k: 'queries', v: String(queries.length) });
-    add('source', json.source);
-    add('limit', json.limit);
-  },
-  git: (json: any, { add }: any) => {
-    add('timeout', json.timeout, typeof json.timeout === 'number' ? 's' : '');
-  },
-  spawn: (json: any, { add }: any) => {
-    const agents = Array.isArray(json.agents) ? json.agents : [];
-    if (agents.length > 1) add('agents', agents.length);
-    add('type', json.type ?? pick(agents[0] ?? {}, ['type']));
-    add('model', json.model);
-    add('deliver', json.deliver);
-  },
-  steer: (json: any, { add, chips }: any) => {
-    add('state', json.state);
-    add('queue', json.queue);
-    if (json.kill === true) chips.push({ k: 'kill', v: 'true', tone: 'warn' });
-  },
-  cancel: (json: any, { add, chips }: any) => {
-    add('state', json.state);
-    add('queue', json.queue);
-    if (json.kill === true) chips.push({ k: 'kill', v: 'true', tone: 'warn' });
-  },
-  check: (json: any, { add }: any) => {
-    add('state', json.state);
-    add('queue', json.queue);
-  },
-  background: (json: any, { add }: any) => {
-    add('state', json.state);
-    add('queue', json.queue);
-  },
-  execute: (json: any, { add }: any) => {
-    add('timeout', json.timeout, typeof json.timeout === 'number' ? 's' : '');
-    if (pick(json, ['desc', 'description']) !== '') add('intent', json.intent);
-  },
-};
-
-export function paramChips(name: any = '', input: any = '') {
-  const fam = family(name, input);
-  const { json } = toolInput(input);
-  if (!json) return [];
-  const chips: any[] = [];
-  const add = (k: any, value: any, suffix: any = '') => {
-    if (value === undefined || value === null || value === '' || value === false || value === 0) return;
-    chips.push({ k, v: `${value}${suffix}` });
-  };
-  const yes = (k: any, value: any, label: any = 'true') => {
-    if (value === true) chips.push({ k, v: label, tone: 'ok' });
-  };
-  const handler = PARAM_HANDLERS[fam];
-  if (handler) handler(json, { add, yes, chips });
-  return chips;
-}
-
-function formatElapsed(elapsedMs: any) {
-  if (elapsedMs <= 0) return '';
-  if (elapsedMs >= 60000) {
-    return `${Math.floor(elapsedMs / 60000)}m${Math.round((elapsedMs % 60000) / 1000)}s`;
-  }
-  return `${(elapsedMs / 1000).toFixed(1)}s`;
-}
-
-function diffMeta(lines: any) {
-  let add = 0;
-  let del = 0;
-  for (const line of lines) {
-    if (line.startsWith('+')) add += 1;
-    else if (line.startsWith('-')) del += 1;
-  }
-  return add || del ? `+${add} −${del}` : null;
-}
-
-function readMeta(lines: any) {
-  const count = lines.filter((line: any, i: any) => line !== '' || i < lines.length - 1).length;
-  return count ? `${count} line${count === 1 ? '' : 's'}` : null;
-}
-
-function searchMeta(lines: any) {
-  const hits = lines.filter((line: any) => line.trim()).length;
-  return hits ? `${hits} hit${hits === 1 ? '' : 's'}` : null;
-}
-
-const META_FORMATTERS: Record<string, any> = {
-  edit: diffMeta,
-  write: diffMeta,
-  read: readMeta,
-  grep: searchMeta,
-  find: searchMeta,
-};
-
-function contentMeta(fam: any, lines: any) {
-  const fmt = META_FORMATTERS[fam];
-  return fmt ? fmt(lines) : null;
-}
-
-export function resultMeta({ name = '', status = '', output = '', elapsedMs = 0 }: any = {}) {
-  const fam = family(name);
-  const lines = String(output ?? '').split('\n');
-  const content = contentMeta(fam, lines);
-  if (content) return content;
-  const failed = String(status ?? '').toLowerCase() === 'failed';
-  const seconds = formatElapsed(elapsedMs);
-  const exit = failed ? 'failed · ' : '';
-  return `${exit}${seconds}`.trim();
-}
-
-function looksDiff(text: any = '') {
-  const body = String(text ?? '');
-  if (/^(?:diff --git |@@ )/m.test(body)) return true;
-  return /^\+/m.test(body) && /^-/m.test(body);
-}
-
-function numberedSource(text: any = '') {
-  return /^\s*\d+\s*→/m.test(String(text ?? ''));
-}
-
-export function bodyKind(name: any = '', output: any = '') {
-  const fam = family(name);
-  const text = String(output ?? '');
-  if (fam === 'edit' || fam === 'write') {
-    if (looksDiff(text)) return 'diff';
-    return numberedSource(text) ? 'file' : 'stream';
-  }
-  if (fam === 'grep') return 'grep';
-  if (fam === 'read') return 'file';
-  if (fam === 'bash' || fam === 'git' || fam === 'check') return 'stream';
-  if (fam === 'find' || fam === 'ctx_search' || fam === 'websearch') return 'stream';
-  const trimmed = text.trim();
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) return 'json';
-  return 'stream';
-}
-
-export function writtenContent(name: any = '', input: any = '') {
-  const { json } = toolInput(input);
-  if (!json) return '';
-  const fam = family(name, input);
-  if (fam !== 'write') return '';
-  const content = json.content ?? json.text ?? json.body;
-  return typeof content === 'string' ? content : '';
-}
-
-export function visibleChips(chips: any = [], expanded: any = false) {
-  if (expanded || chips.length <= CHIP_LIMIT) return { shown: chips, hidden: 0 };
-  return { shown: chips.slice(0, CHIP_LIMIT), hidden: chips.length - CHIP_LIMIT };
-}
-
 export function executeCode(input: any = '') {
   const { json } = toolInput(input);
   if (!json) return '';
@@ -421,10 +178,3 @@ export function executeCode(input: any = '') {
   return typeof code === 'string' ? code : '';
 }
 
-function bashSingleFileView(run: any = {}) {
-  const kind = run?.display?.kind;
-  if (kind !== 'read') return '';
-  const parts = run?.display?.parts;
-  if (!Array.isArray(parts) || parts.length !== 1) return '';
-  return typeof parts[0]?.target === 'string' ? parts[0].target : '';
-}

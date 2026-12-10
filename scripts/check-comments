@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Comment ratchet (see vendor/ember/ember-comments): a file may not gain whole-line `//` comments
-# beyond its budget in scripts/comment-budget.tsv. Files absent from the budget have budget 0.
-# `--update` lowers budgets to the current counts and never raises one.
-# shortcut: counts only whole-line `//` comments; `/* */` and `<!-- -->` are not counted, upgrade if they creep in.
+# Comment ratchet (see vendor/ember/ember-comments): a file may not gain whole-line `//`,
+# `/* ... */` or `<!-- -->` comment lines beyond its budget in scripts/comment-budget.tsv.
+# Files absent from the budget have budget 0. `--update` lowers budgets and never raises one.
 set -euo pipefail
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -13,8 +12,34 @@ update=0
 counts=$(git ls-files -z --cached --others --exclude-standard -- 'crates/*.rs' 'web/src/*.ts' 'web/src/*.svelte' 'scripts/*.ts' ':!:web/src/lib/api/schema.d.ts' |
     xargs -0 -I{} sh -c 'if test -e "$1"; then printf "%s\0" "$1"; fi' _ {} |
     xargs -0 awk '
-        FNR == 1 { file = FILENAME }
-        /^[[:space:]]*\/\// && !/eslint-disable|ts-expect-error|ts-ignore|biome-ignore|@ts-|\/\/\/ *<reference|Copyright|SPDX/ { n[FILENAME]++ }
+        FNR == 1 { in_block = 0; in_html = 0 }
+        {
+            skip = /eslint-disable|ts-expect-error|ts-ignore|biome-ignore|@ts-|\/\/\/ *<reference|Copyright|SPDX/
+            if (in_block) {
+                if (!skip) n[FILENAME]++
+                if (/\*\//) in_block = 0
+                next
+            }
+            if (in_html) {
+                if (!skip) n[FILENAME]++
+                if (/-->/) in_html = 0
+                next
+            }
+            if (/^[[:space:]]*\/\//) {
+                if (!skip) n[FILENAME]++
+                next
+            }
+            if (/^[[:space:]]*\/\*/) {
+                if (!skip) n[FILENAME]++
+                if (!/^[[:space:]]*\/\*.*\*\//) in_block = 1
+                next
+            }
+            if (/^[[:space:]]*<!--/) {
+                if (!skip) n[FILENAME]++
+                if (!/^[[:space:]]*<!--.*-->/) in_html = 1
+                next
+            }
+        }
         END { for (f in n) printf "%s\t%d\n", f, n[f] }' | sort)
 
 declare -A allowed

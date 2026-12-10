@@ -103,9 +103,7 @@ async fn token_status_aggregates_active_archived_latency_and_tool_sinks() {
         .await
         .unwrap();
 
-    // 2026-11-10T12:00:00Z
     let nov_ms: u64 = 1_794_312_000_000;
-    // 2026-10-10T12:00:00Z
     let oct_ms: u64 = 1_791_633_600_000;
 
     state

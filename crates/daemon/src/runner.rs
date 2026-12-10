@@ -2,11 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::idle::{self, Activity, Clock, SystemClock, DEFAULT_IDLE_TIMEOUT};
-use crate::todo_reminder::{self, Cycle};
 use crate::tooldisplay::ToolTracker;
 use api::driver::SessionDriver;
 use api::routes::PromptImageDto;
-use api::state::Settings;
 use emberloop_core::events::{EventBus, EventKind, SessionEvent};
 use emberloop_core::steer::{
     deliver_idle, SteerEntry, SteerImage, SteerKind, SteerQueue, SteerQueues, SteerWaker,
@@ -38,8 +36,6 @@ pub struct SessionRunner {
     logs: Arc<RwLock<HashMap<String, EventLog>>>,
     account_home: Option<std::path::PathBuf>,
     handles: Arc<Mutex<HashMap<String, Arc<Handle>>>>,
-    settings: Arc<RwLock<Settings>>,
-    reminders: Arc<Mutex<HashMap<String, Cycle>>>,
     watched_bg: Arc<Mutex<HashMap<String, HashSet<String>>>>,
     titles: Option<crate::titles::Titles>,
     models: Option<Arc<api::models::ModelCatalogue>>,
@@ -60,10 +56,8 @@ fn log_failure(error: Option<impl std::fmt::Display>, what: &str) {
 struct Handle {
     session: Arc<dyn HarnessSession>,
     queue: Arc<SteerQueue>,
-    /// Wakes the pump to drop the harness when the Session moves to another one.
     stop: tokio::sync::Notify,
     clock: Arc<dyn Clock>,
-    /// Set on every use and when a turn ends; the idle reaper counts from here.
     last_active: StdMutex<Instant>,
 }
 
@@ -97,7 +91,6 @@ impl Handle {
     }
 }
 
-/// Stop a Session's harness: the pump ends, then the harness is closed and its process waited for.
 async fn retire(handle: &Handle) {
     handle.stop.notify_one();
     if let Err(error) = handle.session.close().await {
@@ -118,7 +111,6 @@ impl SessionRunner {
         proxy_base: String,
         logs: Arc<RwLock<HashMap<String, EventLog>>>,
         account_home: Option<std::path::PathBuf>,
-        settings: Arc<RwLock<Settings>>,
     ) -> Self {
         Self {
             harness,
@@ -132,8 +124,6 @@ impl SessionRunner {
             logs,
             account_home,
             handles: Arc::new(Mutex::new(HashMap::new())),
-            settings,
-            reminders: Arc::new(Mutex::new(HashMap::new())),
             watched_bg: Arc::new(Mutex::new(HashMap::new())),
             titles: None,
             models: None,
@@ -204,7 +194,6 @@ impl SessionRunner {
         idle
     }
 
-    /// Release batches past their deadline and wake their idle parents once.
     pub async fn reap_expired_batches(&self, now_ms: u64) {
         for meta in self.sessions.list(None).await {
             let queue = self.steers.queue(&meta.id);
@@ -348,7 +337,6 @@ impl SessionRunner {
         self
     }
 
-    /// Starts the idle watcher for updates queued from a terminal.
     pub fn watch_updates(&self) -> tokio::task::JoinHandle<()> {
         watch_updates(
             self.data_root.clone(),
@@ -433,13 +421,11 @@ impl SessionRunner {
             Some(models) => models.image_input(&meta.model).await.unwrap_or(true),
             None => true,
         };
-        let ctx_spill_enabled = self.settings.read().await.ctx_spill_enabled;
         let launch = crate::SessionLaunch::build(crate::LaunchParams {
             data_root: &self.data_root,
             project: &project,
             meta: &meta,
             image_input,
-            ctx_spill_enabled,
             config_root: self.config_root.as_deref(),
             global_skills: self.global_skills.as_deref(),
             base_url: &self.proxy_base,
@@ -463,7 +449,6 @@ impl SessionRunner {
 
         let mut handles = self.handles.lock().await;
         if let Some(existing) = handles.get(session_id).cloned() {
-            // Another prompt spawned first; this harness is never used, so close it.
             drop(handles);
             retire(&handle).await;
             return Ok(existing);
@@ -481,9 +466,6 @@ impl SessionRunner {
             self.steers.clone(),
             project.root.clone(),
             Arc::clone(&self.handles),
-            Arc::clone(&self.settings),
-            Arc::clone(&self.reminders),
-            self.proxy.prompts(),
         ));
         Ok(handle)
     }
@@ -593,7 +575,6 @@ impl SessionDriver for SessionRunner {
             }
         }
         self.drain_notices(session_id).await;
-        self.reminders.lock().await.remove(session_id);
         let handle = match self.ensure(session_id).await {
             Ok(handle) => handle,
             Err(error) => return Err(self.fail_turn(session_id, error.to_string()).await),
@@ -617,7 +598,6 @@ impl SessionDriver for SessionRunner {
             }
             return Err(self.fail_turn(session_id, error.to_string()).await);
         }
-        // The CLI reports its conversation id only once the first message is out.
         if let Some(meta) = self.sessions.get(session_id).await {
             self.save_token(&meta, handle.session.as_ref()).await;
         }
@@ -693,7 +673,6 @@ impl SessionDriver for SessionRunner {
             return Err("Wait for the current turn to finish".into());
         }
         if crate::harness_kind(Some(&meta.model)) != crate::harness_kind(Some(model)) {
-            // The next prompt spawns the new harness; the proxy carries the history over.
             let removed = self.handles.lock().await.remove(session_id);
             if let Some(handle) = removed {
                 retire(&handle).await;
@@ -745,9 +724,6 @@ async fn pump(
     steers: SteerQueues,
     project_root: std::path::PathBuf,
     handles: Arc<Mutex<HashMap<String, Arc<Handle>>>>,
-    settings: Arc<RwLock<Settings>>,
-    reminders: Arc<Mutex<HashMap<String, Cycle>>>,
-    prompts: Arc<PromptStore>,
 ) {
     let mut stream = handle.session.events();
     let mut tracker = ToolTracker::with_spill_dir(data_root.session_spill_dir(&session_id));
@@ -760,7 +736,7 @@ async fn pump(
         let turn_over =
             note_turn_state(&handle, &session_id, &event, &events, &logs, &events_dir).await;
         if let Some(mapped) = map_event(&session_id, event, &mut tracker, &project_root) {
-            publish_mapped(&events, &logs, &events_dir, &session_id, &data_root, mapped).await;
+            publish_mapped(&events, &logs, &events_dir, &session_id, mapped).await;
         }
         if turn_over {
             finish_turn(
@@ -771,9 +747,6 @@ async fn pump(
                 &logs,
                 &events_dir,
                 &handles,
-                &settings,
-                &reminders,
-                &prompts,
                 &steers,
             )
             .await;
@@ -785,7 +758,7 @@ async fn pump(
     forget_handle(&handles, &session_id, &handle).await;
 }
 
-/// The settled turn-end path: notices, plan refresh, todo reminder and one idle wake.
+/// The settled turn-end path: notices, pending update, and one idle wake.
 #[allow(clippy::too_many_arguments)]
 async fn finish_turn(
     handle: &Arc<Handle>,
@@ -795,18 +768,11 @@ async fn finish_turn(
     logs: &Arc<RwLock<HashMap<String, EventLog>>>,
     events_dir: &std::path::Path,
     handles: &Arc<Mutex<HashMap<String, Arc<Handle>>>>,
-    settings: &Arc<RwLock<Settings>>,
-    reminders: &Arc<Mutex<HashMap<String, Cycle>>>,
-    prompts: &Arc<PromptStore>,
     steers: &SteerQueues,
 ) {
     handle.touch();
     drain_notices(data_root, steers, session_id).await;
     apply_pending_update(data_root, handles, events, Some(session_id)).await;
-    turn_end_todos(
-        handle, session_id, data_root, events, logs, events_dir, settings, reminders, prompts,
-    )
-    .await;
     wake_idle(handle, session_id, events, logs, events_dir).await;
 }
 
@@ -831,7 +797,6 @@ async fn note_turn_state(
     finished
 }
 
-/// Deliver whatever is pending now, so a released batch is not stranded.
 async fn wake_idle(
     handle: &Arc<Handle>,
     session_id: &str,
@@ -849,7 +814,6 @@ async fn wake_idle(
     let _ = deliver_idle(&handle.queue, &waker, events, session_id).await;
 }
 
-/// The harness ended or was closed: forget its handle so the next message spawns one.
 async fn forget_handle(
     handles: &Mutex<HashMap<String, Arc<Handle>>>,
     session_id: &str,
@@ -864,24 +828,13 @@ async fn forget_handle(
     }
 }
 
-/// Append one mapped event and publish it, then republish the plan when a `todo`
-/// call finished, so the plan card follows the model inside a turn.
 async fn publish_mapped(
     events: &EventBus,
     logs: &Arc<RwLock<HashMap<String, EventLog>>>,
     events_dir: &std::path::Path,
     session_id: &str,
-    data_root: &DataRoot,
     mapped: SessionEvent,
 ) {
-    // The harness sends the full MCP name (`mcp__el__todo`, `el_todo`); the plan
-    // follows the short one.
-    let todo_changed = mapped.kind == EventKind::ToolFinished
-        && mapped
-            .data
-            .get("name")
-            .and_then(|name| name.as_str())
-            .is_some_and(|name| crate::tooldisplay::short_tool_name(name) == "todo");
     // The proxy's thinking is numbered by the persister, a hop behind; this event
     // happened after them, so it takes its number after theirs.
     events.settled(PERSIST_BACKLOG_LIMIT).await;
@@ -898,121 +851,12 @@ async fn publish_mapped(
         }
     };
     events.publish(stored);
-    if todo_changed {
-        publish_todos(events, logs, events_dir, session_id, data_root).await;
-    }
-}
-
-/// Read the stored plan and publish it as one `todos` event. The daemon never
-/// writes the list; the tool process owns `todos.json`.
-async fn publish_todos(
-    events: &EventBus,
-    logs: &Arc<RwLock<HashMap<String, EventLog>>>,
-    events_dir: &std::path::Path,
-    session_id: &str,
-    data_root: &DataRoot,
-) {
-    let path = data_root.session_dir(session_id).join("todos.json");
-    let items = tools::todo::load_from(&path);
-    let event = SessionEvent::new(
-        session_id,
-        0,
-        EventKind::Todos,
-        serde_json::json!({ "items": items }),
-    );
-    if let Ok(stored) = append(logs, events_dir, &event).await {
-        events.publish(stored);
-    }
-}
-
-/// Turn-end reminder: publish the plan, then enqueue one `Notice` before the idle
-/// wake, so a queued steer and the reminder go out as one prompt.
-///
-/// A question pending for the user is not visible to the daemon: the harness
-/// exposes no such signal, so a queued steer or a running background job is the
-/// whole settled check. See `crates/daemon/AGENTS.md`.
-#[allow(clippy::too_many_arguments)]
-async fn turn_end_todos(
-    handle: &Handle,
-    session_id: &str,
-    data_root: &DataRoot,
-    events: &EventBus,
-    logs: &Arc<RwLock<HashMap<String, EventLog>>>,
-    events_dir: &std::path::Path,
-    settings: &Arc<RwLock<Settings>>,
-    reminders: &Arc<Mutex<HashMap<String, Cycle>>>,
-    prompts: &PromptStore,
-) {
-    publish_todos(events, logs, events_dir, session_id, data_root).await;
-    let settings = settings.read().await.clone();
-    let path = data_root.session_dir(session_id).join("todos.json");
-    let items = tools::todo::load_from(&path);
-    let spill = data_root.session_spill_dir(session_id);
-    if handle.queue.pending_len().await > 0
-        || handle.queue.has_open_batch().await
-        || tools::background::any_running(&spill)
-    {
-        return;
-    }
-    let mut cycles = reminders.lock().await;
-    let cycle = cycles.entry(session_id.to_string()).or_default();
-    if todo_reminder::should_send(&settings, cycle, &items) {
-        send_reminder(handle, cycle, &items, &settings, prompts).await;
-        return;
-    }
-    let open = todo_reminder::open_set(&items).len();
-    if todo_reminder::should_cap(&settings, cycle, open) {
-        cycle.capped = true;
-        drop(cycles);
-        let text = todo_reminder::cap_note(open, settings.todo_reminders_max);
-        publish_notice(events, logs, events_dir, session_id, text, "cap").await;
-    }
-}
-
-/// Enqueue one reminder and count it; a template that fails to render sends nothing and
-/// leaves the cycle unchanged, so the next settled turn end tries again.
-async fn send_reminder(
-    handle: &Handle,
-    cycle: &mut Cycle,
-    items: &[tools::todo::Todo],
-    settings: &Settings,
-    prompts: &PromptStore,
-) {
-    let sent = cycle.sent + 1;
-    match todo_reminder::text(prompts, items, sent, settings.todo_reminders_max) {
-        Ok(text) => {
-            cycle.sent = sent;
-            cycle.last_open = todo_reminder::open_set(items);
-            handle.queue.enqueue(SteerKind::Notice, text).await;
-        }
-        Err(error) => tracing::warn!(%error, "todo reminder not sent"),
-    }
 }
 
 fn wall_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
-}
-
-/// Store one feed notice and publish it.
-async fn publish_notice(
-    events: &EventBus,
-    logs: &Arc<RwLock<HashMap<String, EventLog>>>,
-    events_dir: &std::path::Path,
-    session_id: &str,
-    text: String,
-    route: &str,
-) {
-    let event = SessionEvent::new(
-        session_id,
-        0,
-        EventKind::Notice,
-        serde_json::json!({ "text": text, "route": route }),
-    );
-    if let Ok(stored) = append(logs, events_dir, &event).await {
-        events.publish(stored);
-    }
 }
 
 /// A released batch can carry several reports at once; each gets its own
@@ -1317,7 +1161,6 @@ mod tests {
         assert_eq!(finished.data["state"], "finished");
         assert_eq!(finished.data["text"], "Retry finished");
 
-        // Prose that only starts like the banner stays model text.
         let prose = banner("Retrying the shell command once more.", &mut tracker);
         assert_eq!(prose.kind, EventKind::AssistantChunk);
     }

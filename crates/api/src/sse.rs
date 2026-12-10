@@ -52,7 +52,8 @@ pub async fn session_events_handler(
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>> + Send> {
     // See docs/adr/0012-api-sse-replay-ordering-and-first-load-window.md
     let rx = state.event_bus.subscribe();
-    let mut initial_events = Vec::new();
+    let mut replayed_events = Vec::new();
+    let mut snapshot = None;
     let mut high_water = query.after;
     if let Ok(log) = state.get_event_log(&session_id).await {
         let replayed = match (query.after.filter(|after| *after > 0), query.limit) {
@@ -60,21 +61,25 @@ pub async fn session_events_handler(
             (cursor, _) => log.replay(cursor).await,
         };
         if let Ok(replayed) = replayed {
-            for ev in replayed {
+            for ev in &replayed {
                 high_water = high_water.max(Some(ev.seq));
-                if let Ok(json) = serde_json::to_string(&ev) {
-                    initial_events.push(Event::default().data(json));
-                }
             }
+            replayed_events = replayed;
         }
         if query.after.filter(|after| *after > 0).is_none() && query.limit.is_some() {
-            if let Some(snapshot) = snapshot_event(&log).await {
-                initial_events.push(snapshot);
-            }
+            snapshot = snapshot_event(&log).await;
         }
     }
 
-    let initial_stream = tokio_stream::iter(initial_events.into_iter().map(Ok));
+    let trim = replayed_events.len() >= TRIM_AFTER_EVENTS;
+    let initial_stream = tokio_stream::iter(replayed_events)
+        .filter_map(|ev| serde_json::to_string(&ev).ok())
+        .map(|json| Ok(Event::default().data(json)))
+        .chain(tokio_stream::iter(snapshot.into_iter().map(Ok)))
+        .chain(tokio_stream::iter(trim.then_some(())).filter_map(|()| {
+            release_freed_heap();
+            None
+        }));
 
     let target_session = session_id.clone();
     let live_stream = BroadcastStream::new(rx).filter_map(move |res| match res {
@@ -92,16 +97,23 @@ pub async fn session_events_handler(
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
+const TRIM_AFTER_EVENTS: usize = 2000;
+
+fn release_freed_heap() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unsafe {
+        libc::malloc_trim(0); // SAFETY: only returns free heap pages to the OS.
+    }
+}
+
 /// The Session's current status and context usage as one named SSE frame. It is not a log event
 /// and has no seq, so paging behind the window never sees it.
 async fn snapshot_event(log: &store::EventLog) -> Option<Event> {
     let status = log.latest(&EventKind::Status).await.ok().flatten();
     let usage = log.latest(&EventKind::Usage).await.ok().flatten();
-    let todos = log.latest(&EventKind::Todos).await.ok().flatten();
     let body = serde_json::json!({
         "status": status.map(|event| event.data),
         "usage": usage.map(|event| event.data),
-        "todos": todos.map(|event| event.data),
     });
     serde_json::to_string(&body)
         .ok()

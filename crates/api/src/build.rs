@@ -37,7 +37,6 @@ pub struct Link {
 pub struct BuildRequest {
     /// Spec slug under `<Project root>/.scratch/<spec>`.
     pub spec: String,
-    /// End the existing link for `spec` instead of making one.
     #[schema(default = false, required = false)]
     pub end: bool,
 }
@@ -148,10 +147,8 @@ pub async fn link(
 /// How long an idle build stays in the list, and the backstop for a stuck `working`.
 const DROP_MS: u64 = 30 * 60 * 1000;
 const HARD_DROP_MS: u64 = 6 * 60 * 60 * 1000;
-/// How much of `build-log.md` the spec page shows.
 const LOG_LINES: usize = 20;
 
-/// One live build's line in the sidebar.
 #[derive(Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildSummary {
@@ -165,7 +162,6 @@ pub struct BuildSummary {
     pub age_ms: u64,
 }
 
-/// A link read from disk, before the rules that decide whether the list shows it.
 struct Linked {
     summary: BuildSummary,
     started_at_ms: u64,
@@ -226,7 +222,6 @@ pub async fn list(State(state): State<AppState>) -> Json<Vec<BuildSummary>> {
     Json(live)
 }
 
-/// What the spec page shows: the sidebar line plus the tickets, state and log tail.
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildDetail {
@@ -434,7 +429,6 @@ async fn family_working(state: &AppState, metas: &[store::SessionMeta], id: &str
     false
 }
 
-/// Tickets and the newest mtime among them, `build-log.md` and the link file.
 fn spec_snapshot(root: &FsPath, spec: &str, link_file: &FsPath) -> (Vec<Ticket>, u64) {
     let base = root.join(".scratch").join(spec);
     let mut newest = mtime_ms(link_file).unwrap_or(0);

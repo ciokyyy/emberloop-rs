@@ -1,11 +1,13 @@
 ---
 name: figcraft-design
-description: Use when creating or editing frames in a project's FigCraft design file (design.figcraft) — recreating a screen, placing icons, inspecting layer geometry.
+description: Read the global figcraft skill first; this adds emberloop-rs-only rules. Use when creating or editing frames in the project's FigCraft design file (design.figcraft) — recreating a screen, placing icons, inspecting layer geometry.
 metadata:
   origin: agent
 ---
 
 # Design in the project's FigCraft file
+
+Tool access, call shapes, errors and generic build recipes live in the global `figcraft` skill (`el://skills/global/figcraft/SKILL.md`): read it first. This skill holds only emberloop-rs rules. Where it says to keep a `batch` to about a dozen steps, the global skill's measurement wins (100+ step batches succeed); keep batches per screen or tile.
 
 ## Order of work
 
@@ -141,7 +143,7 @@ A control already repeated on every board — a sidebar, a header — is compone
 - `node.find` is a command, not a tool (``unknown tool `node.find` ``): run it through `run_command {command:"node.find", params:{root, name, type, limit}}`.
 - Brand marks already in the document beat retyped glyphs: duplicate a locked 16x16 `Logo` frame, clear the lock, reparent the copy into a 20x20 placeholder of the new screen and `node.set` that size. The inner vector's `sizing:"fill"` scales it, so there is no path work and no distortion.
 - Measure the app's values from the component and `web/src/app.css` (box sizes, gaps, token colours) instead of guessing from the render; a composer row is padding + text + button height, not a round number.
-- `node.set` rejects `parent` (`unknown properties: parent`): create, `node.set` the position, then `node.reparent {ids, parent}`. A `$ref` in `batch` is the object `{"$ref": "stepName"}`, not the string `"$stepName"` (a string fails with `` `parent` must be a node id (got "$card") ``), and it resolves only to a step of that same call, so a ref reused in a later `batch` fails with `names no step`. Keep one `batch` to about a dozen steps: a hundred-step call can roll back wholesale, leaving stray frames and no failing entry to read, so build tile by tile and check every result for `ok:false`.
+- `node.set` rejects `parent` (`unknown properties: parent`): create, `node.set` the position, then `node.reparent {ids, parent}`. A `$ref` in `batch` is the object `{"$ref": "stepName"}`, not the string `"$stepName"`, and it resolves only to a step of that same call.
 - A `clip:true` frame hides any child placed outside its box: a 1 px divider created in a 30 px tab frame at `y:64` never draws. Put the hairline on the outer frame, or use parent-local `y`.
 - Layers draw in creation order: a full-width hairline created last covers the bottom row of a tab underline. Move it down with `node.reorder {id, index:1}` or `arrange.back {ids}` and re-sample the underline pixels.
 - A 1 px-high rectangle can vanish in a scale-2 export while drawing correctly at scale 1. Verify hairlines at scale 1 and trust the document, not that render.

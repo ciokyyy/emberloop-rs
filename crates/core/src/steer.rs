@@ -29,7 +29,6 @@ impl SteerKind {
 #[serde(rename_all = "snake_case")]
 pub enum SteerState {
     Pending,
-    /// A batched report waiting for its siblings or for the batch to seal.
     Held,
     InFlight,
     Delivered,
@@ -54,7 +53,6 @@ pub struct SubagentReport {
     pub report: String,
 }
 
-/// True when `role` identifies a persistent code-review Subagent (`spec` or `standards`).
 pub fn is_reviewer_role(role: &str) -> bool {
     matches!(role, "spec" | "standards")
 }
@@ -124,8 +122,6 @@ impl SteerQueue {
         Self::default()
     }
 
-    /// Load a queue persisted in the Session directory. An entry that was in
-    /// flight when the daemon stopped is requeued.
     pub async fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
         let state = load(&path);
@@ -374,8 +370,6 @@ impl SteerQueue {
         released
     }
 
-    /// Seal batches left open by a previous daemon and close members whose
-    /// process-local run was lost. Returns the entries released by that seal.
     pub async fn reconcile_on_startup(&self) -> Vec<SteerEntry> {
         let mut state = self.state.lock().await;
         if state.batches.is_empty() {
@@ -591,7 +585,7 @@ impl SteerQueue {
     }
 }
 
-/// Sealed batches with no pending member release together, each behind a notice.
+/// Sealed batches with no pending member release their reports together.
 fn release_ready(state: &mut QueueState) -> Vec<SteerEntry> {
     let ready: Vec<String> = state
         .batches
@@ -606,44 +600,12 @@ fn release_ready(state: &mut QueueState) -> Vec<SteerEntry> {
 }
 
 fn release_batch(state: &mut QueueState, name: &str) -> Vec<SteerEntry> {
-    let Some(batch) = state.batches.remove(name) else {
-        return Vec::new();
-    };
-    let ids: Vec<String> = state
-        .entries
-        .iter()
-        .filter(|entry| entry.batch.as_deref() == Some(name) && entry.state == SteerState::Held)
-        .map(|entry| entry.id.clone())
-        .collect();
-    if ids.is_empty() {
+    if state.batches.remove(name).is_none() {
         return Vec::new();
     }
-    let total = batch.completed_ids.len() + batch.pending_ids.len();
-    let notice = SteerEntry {
-        id: generate_id("batch"),
-        kind: SteerKind::Notice,
-        text: format!(
-            "Batch \"{name}\" completed ({}/{}):",
-            batch.completed_ids.len(),
-            total
-        ),
-        images: Vec::new(),
-        report: None,
-        state: SteerState::Pending,
-        queued_at: now_ms(),
-        delivered_at: None,
-        route: None,
-        batch: None,
-    };
-    let at = state
-        .entries
-        .iter()
-        .position(|entry| entry.batch.as_deref() == Some(name))
-        .unwrap_or(state.entries.len());
-    state.entries.insert(at, notice.clone());
-    let mut released = vec![notice];
+    let mut released = Vec::new();
     for entry in state.entries.iter_mut() {
-        if ids.contains(&entry.id) {
+        if entry.batch.as_deref() == Some(name) && entry.state == SteerState::Held {
             entry.state = SteerState::Pending;
             released.push(entry.clone());
         }
@@ -1163,11 +1125,10 @@ mod tests {
         assert!(queue.complete_batch_member("child1").await.is_empty());
         let released = queue.complete_batch_member("child2").await;
 
-        assert_eq!(released.len(), 3);
-        assert_eq!(released[0].text, "Batch \"b1\" completed (2/2):");
-        assert_eq!(released[1].report.as_ref().unwrap().session_id, "child1");
-        assert_eq!(released[2].report.as_ref().unwrap().session_id, "child2");
-        assert_eq!(queue.pending_len().await, 3);
+        assert_eq!(released.len(), 2);
+        assert_eq!(released[0].report.as_ref().unwrap().session_id, "child1");
+        assert_eq!(released[1].report.as_ref().unwrap().session_id, "child2");
+        assert_eq!(queue.pending_len().await, 2);
         assert!(!queue.has_open_batch().await);
     }
 
@@ -1255,10 +1216,9 @@ mod tests {
             .unwrap();
         queue.set_turn_active(false).await;
         let released = queue.unregister_batch_member("child2").await;
-        assert_eq!(released.len(), 2);
-        assert_eq!(released[0].text, "Batch \"b1\" completed (1/1):");
-        assert_eq!(released[1].report.as_ref().unwrap().session_id, "child1");
-        assert_eq!(queue.pending_len().await, 2);
+        assert_eq!(released.len(), 1);
+        assert_eq!(released[0].report.as_ref().unwrap().session_id, "child1");
+        assert_eq!(queue.pending_len().await, 1);
         assert!(!queue.has_open_batch().await);
     }
 
@@ -1285,17 +1245,16 @@ mod tests {
 
         let released = queue.expire_batches(u64::MAX).await;
 
-        assert_eq!(released.len(), 4);
+        assert_eq!(released.len(), 3);
         assert!(
             released[0].text.contains("timed out"),
             "{}",
             released[0].text
         );
-        assert_eq!(released[1].text, "Batch \"b1\" completed (2/2):");
-        assert_eq!(released[2].report.as_ref().unwrap().status, "done");
-        assert_eq!(released[3].report.as_ref().unwrap().session_id, "child2");
-        assert_eq!(released[3].report.as_ref().unwrap().status, "timed_out");
-        assert_eq!(queue.pending_len().await, 4);
+        assert_eq!(released[1].report.as_ref().unwrap().status, "done");
+        assert_eq!(released[2].report.as_ref().unwrap().session_id, "child2");
+        assert_eq!(released[2].report.as_ref().unwrap().status, "timed_out");
+        assert_eq!(queue.pending_len().await, 3);
         assert!(!queue.has_open_batch().await);
     }
 
@@ -1329,11 +1288,10 @@ mod tests {
             assert!(restored.has_open_batch().await);
             let released = restored.reconcile_on_startup().await;
 
-            assert_eq!(released.len(), 3, "sealed={sealed_before_restart}");
-            assert_eq!(released[0].text, "Batch \"b1\" completed (2/2):");
-            assert_eq!(released[1].report.as_ref().unwrap().status, "done");
-            assert_eq!(released[2].report.as_ref().unwrap().session_id, "child2");
-            assert_eq!(released[2].report.as_ref().unwrap().status, "errored");
+            assert_eq!(released.len(), 2, "sealed={sealed_before_restart}");
+            assert_eq!(released[0].report.as_ref().unwrap().status, "done");
+            assert_eq!(released[1].report.as_ref().unwrap().session_id, "child2");
+            assert_eq!(released[1].report.as_ref().unwrap().status, "errored");
             assert!(!restored.has_open_batch().await);
         }
     }

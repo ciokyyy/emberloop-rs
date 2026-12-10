@@ -23,10 +23,9 @@ use tempfile::tempdir;
 
 const SESSION: &str = "ses_corpus";
 const PROJECT_ROOT: &str = "/corpus/project";
-/// A result big enough for `ctx` to replace it with a handle (over `ctx::MIN_TOKENS`).
+/// A large tool result included in the `AfterReset` scenario.
 const OVERSIZED_CHARS: usize = 20_000;
-/// Two results just under `ctx::MIN_TOKENS`, so about 6 000 tokens survive for the gate: over the
-/// first nudge threshold and under the window.
+/// Two results keeping ~6 000 tokens in the history: over the first nudge threshold and under the window.
 const NUDGE_CHARS: usize = 12_000;
 
 #[derive(Debug, Clone, Copy)]
@@ -96,7 +95,6 @@ fn fixture_dir(case: Case) -> PathBuf {
 /// body would under the defaults; the window stays above the body so preflight never folds first.
 fn settings() -> Settings {
     Settings {
-        ctx_spill_enabled: true,
         preserve_recent_messages: 0,
         max_context_limit: 100,
         emergency_threshold_percent: 100,
@@ -332,22 +330,6 @@ fn read(path: &Path) -> Vec<u8> {
     std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-/// `ctx` names each spilled original after a wall-clock millisecond, so the handle, its
-/// placeholder and its `ctx.jsonl` line differ between two runs of the same code.
-fn masked(text: &str, ctx: &[u8]) -> String {
-    let mut out = text.to_string();
-    for (index, line) in String::from_utf8_lossy(ctx).lines().enumerate() {
-        let Ok(entry) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        let Some(handle) = entry.get("handle").and_then(Value::as_str) else {
-            continue;
-        };
-        out = out.replace(handle, &format!("HANDLE{index}"));
-    }
-    out
-}
-
 /// Object key order is not behaviour: `serde_json/preserve_order` arrives through the daemon's
 /// `pi-ai`, so a `-p proxy` build sorts keys and a `--workspace` build keeps them. Every value is
 /// compared with its keys sorted, so neither build decides what the corpus calls a change.
@@ -388,19 +370,10 @@ fn compare(case: Case, corpus: &PreparedCorpus) {
     let dir = fixture_dir(case);
     let request = serde_json::to_string(&corpus.request).unwrap();
     let expected_request = read(&dir.join("request.json"));
-    let expected_ctx = read(&dir.join("ctx.jsonl"));
     assert_eq!(
-        masked(&canonical_text(&request), &corpus.ctx),
-        masked(
-            &canonical_text(&String::from_utf8_lossy(&expected_request)),
-            &expected_ctx
-        ),
+        canonical_text(&request),
+        canonical_text(&String::from_utf8_lossy(&expected_request)),
         "request body for {case:?}; rerun the capture test only if the change is intended"
-    );
-    assert_eq!(
-        masked(&canonical_lines(&corpus.ctx), &corpus.ctx),
-        masked(&canonical_lines(&expected_ctx), &expected_ctx),
-        "ctx.jsonl for {case:?}"
     );
     assert_eq!(
         canonical_lines(&corpus.splices),
@@ -433,7 +406,6 @@ async fn capture_the_golden_corpus() {
         )
         .unwrap();
         std::fs::write(dir.join("splices.jsonl"), &corpus.splices).unwrap();
-        std::fs::write(dir.join("ctx.jsonl"), &corpus.ctx).unwrap();
         std::fs::write(dir.join("nudge.json"), &corpus.nudge).unwrap();
     }
 }

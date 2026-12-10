@@ -1,5 +1,3 @@
-//! `git clone` for the Add project dialog's "Clone from GitHub" tab.
-
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -28,7 +26,6 @@ pub fn repo_name(repo: &str) -> Option<String> {
     Some(name.to_string())
 }
 
-/// `~` and `~/...` are the daemon user's home.
 pub fn expand_home(location: &str) -> PathBuf {
     let location = location.trim();
     let home = std::env::var_os("HOME").map(PathBuf::from);

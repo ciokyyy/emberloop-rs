@@ -152,7 +152,7 @@ fn render_config(toolbox: &Toolbox) -> String {
 
 ### `settings.json`
 
-Stored at `<data root>/settings.json` beside the `sessions/` directory and `projects.json`; a save rewrites the whole file. Keys (snake_case) include `default_model`, `title_generation`, `title_model`, `spec_reviewer` and `standards_reviewer` (fallback ladders), `subagent_tiers` and `goldfish_tiers` (`smol`, `mid`, `top`, one fallback ladder each; an empty `goldfish_tiers` ladder inherits the matching `subagent_tiers` one), `proxy_compression`, the compression thresholds `max_context_limit`, `min_pressure_benefit_tokens`, `emergency_threshold_percent`, `preserve_recent_messages`, `protected_tools`, `inject_tool`, `inject_nudge`, `tier2_trigger` and `tier3_trigger`, `ctx_spill_enabled`, and the `todo_*` toggles.
+Stored at `<data root>/settings.json` beside the `sessions/` directory and `projects.json`; a save rewrites the whole file. Keys (snake_case) include `default_model`, `title_generation`, `title_model`, `spec_reviewer` and `standards_reviewer` (fallback ladders), `subagent_tiers` and `goldfish_tiers` (`smol`, `mid`, `top`, one fallback ladder each; an empty `goldfish_tiers` ladder inherits the matching `subagent_tiers` one), `proxy_compression`, the compression thresholds `max_context_limit`, `min_pressure_benefit_tokens`, `emergency_threshold_percent`, `preserve_recent_messages`, `protected_tools`, `inject_tool`, `inject_nudge`, `tier2_trigger` and `tier3_trigger`.
 
 ### Runtime `env`
 
@@ -160,7 +160,7 @@ Shell script sourced before every `bash` and `execute` command, including `backg
 
 ### `tool_keys`
 
-The `tool_keys` file (`tool-keys.json` by default) is a JSON object mapping key names such as `BRAVE_API_KEY`, `EXA_API_KEY` or `JINA_API_KEY` to secrets. `Toolbox::tool_key` reads it on demand for `websearch` and URL fetches. These docs expose only the file path and never read its contents or environment secret values.
+The `tool_keys` file (`tool-keys.json` by default) is a JSON object mapping key names such as `BRAVE_API_KEY`, `EXA_API_KEY`, `JINA_API_KEY`, `FIRECRAWL_API_KEY`, `PARALLEL_API_KEY` or `GITHUB_TOKEN` to secrets. `Toolbox::tool_key` reads it on demand for `websearch` and URL fetches. These docs expose only the file path and never read its contents or environment secret values.
 
 ### `prompts`
 

@@ -76,7 +76,7 @@ Running coding agents directly against providers fragments critical infrastructu
 ### 🔧 MCP Tool Server & Python REPL (`crates/tools`)
 
 - **Anchored file editing & project search** — Serves line-numbered `read` (range paging, `:raw`, images, `ctx:` handles, `el://skills/<name>`, `el://docs/<topic>`), hashline `edit` (including atomic multi-file patches), `write`, and project-jailed `grep` and `find`
-- **Shell, background jobs & stateful Python `execute` REPL** — Runs `bash` (with automatic `rtk` output compression when installed, sourced `$EMBERLOOP_ENV_FILE`, and browser discovery for `agent-browser`/`obscura`), `background` (`list`, `read`, `wait`, `stop`), and `execute` (persistent Python REPL bridging `tools.*`, `tools.parallel`, `tools.save`/`run`, `tools.store`/`load`, `tools.rerun`, plus configured `mcp.json` servers over stdio, Streamable HTTP or legacy SSE, such as `figcraft`)
+- **Shell, background jobs & stateful Python `execute` REPL** — Runs `bash` (with automatic `rtk` output compression when installed, sourced `$EMBERLOOP_ENV_FILE`, and browser discovery for `agent-browser`/`obscura`), `background` (`list`, `read`, `wait`, `stop`), and `execute` (persistent Python REPL bridging `tools.*`, `tools.parallel`, `tools.save`/`run`, `tools.store`/`load`, `tools.exec_path`, plus configured `mcp.json` servers over stdio, Streamable HTTP or legacy SSE, such as `figcraft`)
 - **Search & call recovery** — Provides BM25 `ctx_search` over spilled output, `websearch` (Brave, Exa, DeepSeek), BM25 `skill_search`, and `retry_call` to re-run failed tool calls with targeted patches
 
 ### 🤖 Pluggable Harnesses & Providers (`crates/harness*`, `crates/core`)
@@ -210,7 +210,7 @@ flowchart LR
   M --> TB["Toolbox"]
   TB --> FS["read / edit (hashline) / write / grep / find"]
   TB --> SH["bash (rtk + ENV) / background"]
-  TB --> PY["execute Python REPL<br/>tools.* / parallel / save / store / rerun"]
+  TB --> PY["execute Python REPL<br/>tools.* / parallel / save / store / exec_path"]
   PY -->|mcp.json stdio or http| EX["figcraft"]
   TB -->|output over cap| SP[("spill/: ctx handle")]
   SP --> CX["ctx_search (BM25) & read ctx:..."]
@@ -239,7 +239,7 @@ flowchart TD
   DG --> RT["/ember-retro<br/>updates skills on >= 3-session patterns"]
 ```
 
-Further internal notes live in [docs/architecture.md](docs/architecture.md) and [GLOSSARY.md](GLOSSARY.md).
+Further internal notes live in [docs/architecture.md](docs/architecture.md) and [GLOSSARY.md](GLOSSARY.md). Usage guides for agents and users in other projects are indexed in [docs/guide/README.md](docs/guide/README.md).
 
 ---
 
@@ -409,9 +409,9 @@ emberloop-daemon update [--check] [--rollback] [--manifest <URL>] [--file <PATH>
 
 Operator configuration lives under `--data-root` and `--config-root`, never in this repository.
 
-- **`<data-root>/settings.json`** — `default_model`, `title_generation`, `title_model`, `spec_reviewer` / `standards_reviewer` / `subagent_tiers` / `goldfish_tiers` fallback ladders, `ponytail_default_level` (`full`), `proxy_compression` (`true`), `max_context_limit` (`20`), `emergency_threshold_percent` (`25`), `preserve_recent_messages` (`4`), `min_pressure_benefit_tokens` (`0` = `max(5000, window / 100)`), `protected_tools`, `tier2_trigger` (`1000`), `tier3_trigger` (`2000`), `ctx_spill_enabled` (`false`), and `base_url` (empty means unset)
+- **`<data-root>/settings.json`** — `default_model`, `title_generation`, `title_model`, `spec_reviewer` / `standards_reviewer` / `subagent_tiers` / `goldfish_tiers` fallback ladders, `ponytail_default_level` (`full`), `proxy_compression` (`true`), `max_context_limit` (`20`), `emergency_threshold_percent` (`25`), `preserve_recent_messages` (`4`), `min_pressure_benefit_tokens` (`0` = `max(5000, window / 100)`), `protected_tools`, `tier2_trigger` (`1000`), `tier3_trigger` (`2000`), and `base_url` (empty means unset)
 - **`base_url`** — The origin this browser uses to reach the daemon (`https://box.tailnet.ts.net`), for share links and the design view's WebSocket origin. `--base-url` or `EMBERLOOP_BASE_URL` fills it once when `settings.json` holds none; the Settings screen edits it later, and a stored value always wins. Use a tailnet-only address: a public address, such as a Tailscale Funnel, lets anyone who reaches it drive the design view's loopback FigCraft server.
-- **`<config-root>/keys.json` & `tool-keys.json`** — Provider API keys and tool keys (`BRAVE_API_KEY`, `EXA_API_KEY`, `JINA_API_KEY`) saved with `0600` permissions
+- **`<config-root>/keys.json` & `tool-keys.json`** — Provider API keys and tool keys (`BRAVE_API_KEY`, `EXA_API_KEY`, `JINA_API_KEY`, `FIRECRAWL_API_KEY`, `PARALLEL_API_KEY`, `GITHUB_TOKEN`) saved with `0600` permissions
 - **`<config-root>/mcp.json`** — Extra MCP servers bridged into Python `execute` as `tools.<server>.<tool>(...)` (`figcraft` and every verified Craft app auto-register when absent). Each entry gives exactly one of `command` (stdio) or `url` (Streamable HTTP, or legacy HTTP+SSE with `"transport": "sse"`), plus optional `include`/`exclude`/`enabled`/`summary`/`project`/`transport`; a `url` entry may not carry `args` or `setup`, and its `headers` are sent on every request. An entry without `gated` is global; `"gated": true` hides it unless the Session's Project lists an enabled tool with the server's name, so a Craft app stays out of every other Project. The project drawer lists every app `GET /api/craft` returns under `Built-in` (FigCraft) and `Craft apps`, each row carrying the app's own mark, a `Switch` that adds or flips that Project's tool entry for the app, and a link to the app's own web editor at `/craft/<app>/`, which the daemon serves from `/usr/local/share/craft` (bundle per app installed by `scripts/install-craft-web`); an app without an installed bundle links to its getartcraft.com page instead:
 
   ```json
@@ -502,8 +502,7 @@ emberloop-rs/
 │   ├── harness-pi/      # pi-rust ACP harness and model catalogue reader
 │   ├── prompts/         # Embedded model-facing texts, overrides, Session pinning
 │   ├── proxy/           # 4-wire proxy, compression, nudge, carry, splices, usage meter
-│   ├── spike/           # Excluded prototype crate
-│   ├── store/           # Project/Session persistence, segmented event logs, blobs
+│   ├── store/           # Project/Session persistence and segmented event logs
 │   └── tools/           # rmcp server, Python execute bridge, jail, spill & persona stores
 ├── web/                 # SvelteKit 3 + Svelte 5 + Tailwind v4 + shadcn-svelte embedded PWA
 ├── docs/                # Architecture documentation and brand logo

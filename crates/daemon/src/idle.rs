@@ -19,7 +19,6 @@ impl Clock for SystemClock {
     }
 }
 
-/// A clock that only moves when a test advances it.
 #[derive(Debug)]
 pub struct ManualClock {
     now: Mutex<Instant>,
@@ -56,17 +55,14 @@ impl Clock for ManualClock {
     }
 }
 
-/// What the runner knows about one Session when it asks whether to close its harness.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Activity {
     pub turn_running: bool,
     pub steers_pending: bool,
     pub background_running: bool,
-    /// The last moment the Session was used or its turn ended.
     pub last_active: Instant,
 }
 
-/// True when the Session has nothing in flight and has been quiet for at least `threshold`.
 pub fn reapable(activity: Activity, now: Instant, threshold: Duration) -> bool {
     !activity.turn_running
         && !activity.steers_pending

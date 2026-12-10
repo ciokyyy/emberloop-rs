@@ -1,6 +1,5 @@
 import type { FeedItem } from './feed';
 
-/** One tool call (or thinking span) in the shape the Go tool feed model reads. */
 export interface ToolRun {
   name: string;
   input: string;
@@ -10,6 +9,7 @@ export interface ToolRun {
   display?: Record<string, unknown>;
   thinking?: boolean;
   live?: boolean;
+  startedAt?: number;
   target?: string;
   children?: ToolRun[];
 }
@@ -46,6 +46,7 @@ export function runOf(item: FeedItem): ToolRun {
       status: item.live ? 'running' : 'completed',
       elapsedMs: item.elapsedMs ?? 0,
       thinking: true,
+      startedAt: item.startedAt,
       live: item.live,
     };
   }
@@ -56,12 +57,12 @@ export function runOf(item: FeedItem): ToolRun {
     output: item.output ?? item.body ?? '',
     status: item.status ?? (item.finished ? 'completed' : 'running'),
     elapsedMs: item.elapsedMs ?? 0,
+    startedAt: item.startedAt,
     display: item.display,
     ...(children ? { children } : {}),
   };
 }
 
-/** Consecutive tool calls and thinking spans fold into one block; messages break it. */
 export function segments(items: FeedItem[]): Segment[] {
   const out: Segment[] = [];
   for (const item of items) {

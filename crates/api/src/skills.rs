@@ -1,5 +1,3 @@
-//! Read-only skill pages: every skill the daemon sees, one skill in full, and its change history.
-
 use std::path::PathBuf;
 
 use axum::extract::{Path, Query, State};
@@ -14,7 +12,6 @@ use crate::state::AppState;
 
 type Failure = (StatusCode, String);
 
-/// Search hits per request when `q` is set, and the hard cap.
 const DEFAULT_SEARCH_LIMIT: usize = 20;
 const MAX_SEARCH_LIMIT: usize = 50;
 
@@ -23,11 +20,8 @@ const MAX_SEARCH_LIMIT: usize = 50;
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct SkillsQuery {
-    /// Project id; omit for the global skill root alone.
     pub project: Option<String>,
-    /// Search text; with it the list is ranked and `limit` applies.
     pub q: Option<String>,
-    /// Hits to keep, default 20, cap 50.
     pub limit: Option<usize>,
 }
 

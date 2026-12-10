@@ -1,28 +1,22 @@
 
 export type View = 'session' | 'new' | 'settings' | 'providers' | 'usage' | 'status' | 'skills' | 'skill' | 'cache' | 'design' | 'spec' | 'project';
 
-/** A tab of the Project page; the URL owns which one shows. */
-export type ProjectTab = 'general' | 'rules' | 'mcp' | 'env' | 'skills';
+export type ProjectTab = 'sessions' | 'general' | 'rules' | 'mcp' | 'env' | 'skills';
 
-export const PROJECT_TABS: ProjectTab[] = ['general', 'rules', 'mcp', 'env', 'skills'];
+export const PROJECT_TABS: ProjectTab[] = ['sessions', 'general', 'rules', 'mcp', 'env', 'skills'];
 
-/** A page hung on a Project, as opposed to a Session, its cache page or the new-Session draft. */
 export type Page = Exclude<View, 'session' | 'new' | 'cache' | 'skill' | 'spec' | 'project'>;
 
 export const sessionPath = (projectId: string, sessionId: string) => `/p/${projectId}/s/${sessionId}`;
 
 export const cachePath = (projectId: string, sessionId: string) => `${sessionPath(projectId, sessionId)}/cache`;
 
-/** The spec page of a Session's build: tickets, parked questions and the log tail. */
 export const specPath = (projectId: string, sessionId: string) => `${sessionPath(projectId, sessionId)}/spec`;
 
-/** newPath is the draft: a Session that exists only once the first prompt is sent. */
 export const newPath = (projectId: string) => `/p/${projectId}/new`;
 
-/** One Skill's page, hung on the Project whose list it was opened from. */
 export const skillPath = (projectId: string, name: string) => `/p/${projectId}/skills/${name}`;
 
-/** Path to the project's FigCraft design system view; the Session it was opened from stays the agent. */
 export const designPath = (projectId: string, sessionId?: string | null) =>
   sessionId ? `/p/${projectId}/design?session=${sessionId}` : `/p/${projectId}/design`;
 export const viewPath = (projectId: string | null, view: Page) =>
@@ -31,16 +25,14 @@ export const viewPath = (projectId: string | null, view: Page) =>
 export const projectPath = (projectId: string, tab: ProjectTab) => `/p/${projectId}/project/${tab}`;
 
 export function projectTabOf(tab: string | null | undefined): ProjectTab {
-  return PROJECT_TABS.includes(tab as ProjectTab) ? (tab as ProjectTab) : 'general';
+  return PROJECT_TABS.includes(tab as ProjectTab) ? (tab as ProjectTab) : 'sessions';
 }
 
-/** projectTabRedirect sends a Project view that moved into the Project page to its tab. */
 export function projectTabRedirect(projectId: string, view: View): string | null {
   if (view === 'skills') return projectPath(projectId, 'skills');
   return null;
 }
 
-/** viewOf names the view the router matched; anything else is a Session. */
 export function viewOf(routeId: string | null | undefined): View {
   if (routeId?.endsWith('/new')) return 'new';
   if (routeId?.endsWith('/cache')) return 'cache';
@@ -56,14 +48,50 @@ export function viewOf(routeId: string | null | undefined): View {
   return 'session';
 }
 
-/** newSessionProjects is what the sidebar lists: one Project when the URL scopes one, every
- * Project otherwise. */
 export function newSessionProjects<T extends { id: string }>(scope: string | null, projects: T[]): T[] {
   return scope ? projects.filter((project) => project.id === scope) : projects;
 }
 
-/** afterProjectDelete is where the UI goes once a Project is gone: the next one, or the empty state. */
 export function afterProjectDelete(remaining: { id: string }[]): string {
   const next = remaining[0];
-  return next ? projectPath(next.id, 'general') : '/';
+  return next ? projectPath(next.id, 'sessions') : '/';
+}
+
+export function projectSwitchPath(
+  id: string,
+  sessions: { id: string; projectId: string; updatedAt: number }[],
+  view: View,
+  projectTab: ProjectTab
+): string {
+  if (view === 'project') return projectPath(id, projectTab);
+  const latest = sessions.filter((s) => s.projectId === id).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  if (latest) return sessionPath(id, latest.id);
+  const page: Page =
+    view === 'session' || view === 'new' || view === 'cache' || view === 'spec' ? 'settings' : view === 'skill' ? 'skills' : view;
+  return viewPath(id, page);
+}
+
+export function missingSessionPath(
+  sessions: { id: string; projectId: string; updatedAt: number }[],
+  view: View,
+  wanted: string | undefined
+): string | null {
+  if (view !== 'session' || sessions.some((s) => s.id === wanted)) return null;
+  const fallback = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  return fallback ? projectPath(fallback.projectId, 'sessions') : null;
+}
+
+export function afterSessionDeletePath(
+  remaining: { id: string; projectId: string }[],
+  deletedId: string,
+  selectedId: string | null,
+  projectId: string
+): string | null {
+  if (selectedId !== deletedId) return null;
+  const next = remaining.find((item) => item.projectId === projectId) ?? remaining[0];
+  return next ? sessionPath(next.projectId, next.id) : '/';
+}
+
+export function chosenDraftModel(models: { id: string }[], defaultModel: string): string {
+  return models.some((entry) => entry.id === defaultModel) ? defaultModel : (models[0]?.id ?? '');
 }

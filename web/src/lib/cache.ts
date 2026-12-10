@@ -1,16 +1,13 @@
 import type { UsageRecord } from './api/types';
 
-/** One request on the trend: its prompt-cache hit percent (0-100). */
 export interface CachePoint {
   seq: number;
   at: number;
   percent: number;
 }
 
-/** The prompt tokens of one request: cache reads, cache writes and the fresh remainder. */
 const promptOf = (row: UsageRecord): number => row.cachedTokens + row.cacheCreationTokens + row.freshInputTokens;
 
-/** The newest request's hit percent; null with no rows or when its prompt is empty. */
 export function latestHit(rows: UsageRecord[]): number | null {
   return rows.at(-1)?.hitPercent ?? null;
 }
@@ -40,7 +37,6 @@ export function coldStart(rows: UsageRecord[]): boolean {
   return first !== undefined && first.cachedTokens === 0 && first.cacheCreationTokens > 0;
 }
 
-/** A hit percent for display: a dash when there is none, `<1%` for a trace, else whole percents. */
 export function percentLabel(value: number | null): string {
   if (value === null) return '–';
   if (value > 0 && value < 1) return '<1%';

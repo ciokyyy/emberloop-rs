@@ -22,7 +22,6 @@ use web_push::{
 pub const GRACE: Duration = Duration::from_secs(30);
 const VAPID_FILE: &str = "push-vapid.json";
 const SUBSCRIPTIONS_FILE: &str = "push-subscriptions.json";
-/// The VAPID contact; Chrome refuses a signed request that names none.
 const CONTACT: &str = "mailto:emberloop@localhost";
 const PUSH_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -76,12 +75,10 @@ impl Push {
         }
     }
 
-    /// The base64url public key the browser passes to `pushManager.subscribe`.
     pub fn public_key(&self) -> &str {
         &self.keys.public
     }
 
-    /// A page reported this Session on screen just now.
     pub fn seen(&self, session_id: &str) {
         self.seen_at(session_id, Instant::now());
     }
@@ -106,7 +103,6 @@ impl Push {
             .is_none_or(|seen| now.duration_since(*seen) >= GRACE)
     }
 
-    /// Stores a browser's subscription once; the same endpoint replaces the one held.
     pub fn subscribe(&self, subscription: Subscription) {
         if let Ok(mut subscriptions) = self.subscriptions.lock() {
             subscriptions.retain(|held| held.endpoint != subscription.endpoint);
@@ -198,7 +194,6 @@ impl Push {
 }
 
 enum Outcome {
-    /// The push service forgot this browser: drop the subscription.
     Gone,
     Failed(String),
 }
@@ -248,7 +243,6 @@ pub async fn subscribe(
     StatusCode::NO_CONTENT
 }
 
-/// One browser endpoint to forget.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[schema(as = PushEndpoint)]
 pub struct Endpoint {
@@ -267,7 +261,6 @@ pub async fn unsubscribe(State(state): State<AppState>, Json(body): Json<Endpoin
     StatusCode::NO_CONTENT
 }
 
-/// A page's heartbeat: the Session it holds open right now.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[schema(as = PushVisibleRequest)]
 pub struct Seen {
@@ -373,7 +366,6 @@ async fn notify(state: &AppState, event: &SessionEvent) {
     state.push.send(&title, &body, &url).await;
 }
 
-/// What the page would have shown: a finished turn or an error, and nothing else.
 fn alert(event: &SessionEvent) -> Option<String> {
     match &event.kind {
         EventKind::Status if event.data["state"] == "idle" => Some("Turn finished".to_string()),

@@ -77,8 +77,7 @@ pub fn run(toolbox: &Toolbox, args: &Value) -> ToolResult<String> {
             hits.push(file_hits);
         }
     }
-    let rendered = render(&args, &hits)?;
-    toolbox.maybe_spill(rendered, &format!("grep {:?}", args.pattern))
+    render(&args, &hits)
 }
 
 fn content_context(args: &GrepArgs) -> usize {
@@ -326,37 +325,6 @@ mod tests {
                 .contains("unknown output_mode \"csv\"; use content, files, count or json"),
             "{error}"
         );
-    }
-
-    #[test]
-    fn json_grep_is_not_spilled_inside_execute() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut config = ToolConfig::new(dir.path().join("project"), dir.path().join("spill"));
-        config.ctx_spill_enabled = true;
-        config.overflow_threshold = 32;
-        fs::create_dir_all(&config.root).unwrap();
-        let toolbox = Toolbox::new(config).unwrap();
-        fs::write(dir.path().join("project/a.txt"), "needle\nneedle\nneedle\n").unwrap();
-
-        let spilled = run(
-            &toolbox,
-            &json!({"pattern": "needle", "output_mode": "json"}),
-        )
-        .unwrap();
-        assert!(
-            serde_json::from_str::<Vec<Value>>(&spilled).is_err(),
-            "spill replaced the array: {spilled}"
-        );
-
-        let unspilled = crate::IN_SCRIPT
-            .sync_scope((), || {
-                run(
-                    &toolbox,
-                    &json!({"pattern": "needle", "output_mode": "json"}),
-                )
-            })
-            .unwrap();
-        assert_eq!(parse(&unspilled).len(), 3, "{unspilled}");
     }
 
     #[test]

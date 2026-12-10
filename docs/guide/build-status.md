@@ -1,6 +1,6 @@
 # Build status
 
-A Session can announce the spec it builds. The sidebar then shows that spec's ticket progress under the Session row, and a click opens the spec page. The daemon reads the tickets from `<project root>/.scratch/<spec>/issues/`; nothing is stored twice.
+A Session can announce the spec it builds. The Session list then shows that spec's ticket progress under the Session row, and a click opens the spec page. The daemon reads the tickets from `<project root>/.scratch/<spec>/issues/`; nothing is stored twice.
 
 ## Link and end a build
 
@@ -10,7 +10,7 @@ From a build Session's `execute` tool, with the spec slug:
 print(tools.call("build", spec="demo"))
 ```
 
-The reply is the ticket table the daemon parsed. Call it once more when the first ticket becomes `in-progress`, so the sidebar starts at `0/N` before the first ticket moves, and end the build when every ticket is done or parked:
+The reply is the ticket table the daemon parsed. Call it once more when the first ticket becomes `in-progress`, so the Session list starts at `0/N` before the first ticket moves, and end the build when every ticket is done or parked:
 
 ```python
 print(tools.call("build", spec="demo", end=True))
@@ -18,7 +18,7 @@ print(tools.call("build", spec="demo", end=True))
 
 `end` writes `endedAtMs` and answers `ended demo`. A `400:` reply names the problem: a bad slug, no ticket with frontmatter (a typo or a legacy list), a ticket whose frontmatter does not parse, or a path that leaves the Project. The skill stops and reports it. Any other error is a daemon problem: record one line in `build-log.md` and keep building. Subagents cannot call the tool.
 
-## What the sidebar shows
+## What the Session list shows
 
 The row polls `GET /api/builds` every 5 seconds while the page is visible. Under the Session it shows a 3 px progress bar, `n/total` done, `building` (blue) or `idle` (grey), the parked count in amber when there is one, and the age in minutes once it passes five; the slug is only in the link's accessible name (`Spec <slug>: n of total done`). A build nobody works on (the Session or any of its subagents) dims after five quiet minutes.
 

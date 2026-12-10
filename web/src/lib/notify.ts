@@ -12,7 +12,6 @@ export function unlockSound() {
   void player.unlock().catch(() => {});
 }
 
-/** One sound per finished turn or error, from the same cue family that carries its notice. */
 export function playAlert(failed: boolean) {
   unlockSound();
   player?.play(failed ? 'error' : 'success');
@@ -33,7 +32,6 @@ function keyBytes(encoded: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** Asks for permission and stores this browser's subscription; must run from a user gesture. */
 async function enablePush(): Promise<'ok' | 'denied' | 'unsupported' | 'failed'> {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) return 'unsupported';
   void registerWorker();
@@ -58,7 +56,6 @@ async function enablePush(): Promise<'ok' | 'denied' | 'unsupported' | 'failed'>
   }
 }
 
-/** A browser that already subscribed, so Settings can show the state without asking again. */
 export async function pushSubscribed(): Promise<boolean> {
   if (!('serviceWorker' in navigator)) return false;
   const registration = await navigator.serviceWorker.getRegistration('/');
@@ -74,7 +71,6 @@ export async function disablePush() {
   await subscription.unsubscribe();
 }
 
-/** The Settings row's gesture: it subscribes when needed, then asks the daemon for one alert. */
 export async function sendTestPush(): Promise<'ok' | 'denied' | 'unsupported' | 'failed'> {
   if (!(await pushSubscribed())) {
     const enabled = await enablePush();
@@ -88,7 +84,6 @@ export async function sendTestPush(): Promise<'ok' | 'denied' | 'unsupported' | 
   }
 }
 
-/** Reports the Session this page shows while it is visible; the daemon needs no push for it then. */
 export function reportVisible(sessionId: string | null) {
   if (heartbeat) clearInterval(heartbeat);
   heartbeat = null;

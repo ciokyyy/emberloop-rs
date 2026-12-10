@@ -1,12 +1,12 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ClientCapabilities, ClientSessionCapabilities, ContentBlock,
-    DeleteSessionRequest, ImageContent, Implementation, InitializeRequest, LoadSessionRequest,
-    McpServer, NewSessionRequest, PermissionOptionKind, PromptRequest, RequestPermissionOutcome,
-    RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
-    SessionConfigOptionValue, SessionNotification, SessionUpdate, SetSessionConfigOptionRequest,
-    StopReason, TextContent, ToolCallStatus,
+    CancelNotification, ClientCapabilities, ClientSessionCapabilities, ContentBlock, ImageContent,
+    Implementation, InitializeRequest, LoadSessionRequest, McpServer, NewSessionRequest,
+    PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
+    RequestPermissionResponse, SelectedPermissionOutcome, SessionConfigOptionValue,
+    SessionNotification, SessionUpdate, SetSessionConfigOptionRequest, StopReason, TextContent,
+    ToolCallStatus,
 };
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client};
@@ -20,59 +20,42 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 use tracing::debug;
 
-/// Everything a harness decides about its ACP agent; the driver does the rest.
 pub struct AcpLaunch {
     pub config: AcpAgentConfig,
     pub cwd: PathBuf,
     pub mcp_servers: Vec<McpServer>,
     pub meta: Option<serde_json::Map<String, serde_json::Value>>,
-    /// Picked with `session/set_config_option`; the agent default applies when unset.
     pub model: Option<String>,
-    /// Picked with `session/set_config_option` (`thought_level`) when non-empty.
     pub thought_level: Option<String>,
-    /// The name sent in `initialize`; some servers gate models on it.
     pub client_name: &'static str,
-    /// Names the agent in error messages.
     pub label: &'static str,
-    /// False when the proxy already publishes the agent's reasoning from the model wire.
     pub forward_thoughts: bool,
-    /// The agent's id for a conversation from an earlier run. The driver loads
-    /// it, without replaying its history, and falls back to a new one.
     pub resume: Option<String>,
 }
 
 enum Command {
-    /// Ends the connection; the SDK stops the agent process and waits for it.
     Close,
     Prompt(Vec<ContentBlock>),
     Cancel,
-    Resume(String),
-    Forget(String),
     SetThoughtLevel(String),
     Configure(String, Option<String>, oneshot::Sender<Result<(), String>>),
     ModelOptions(String, oneshot::Sender<Result<serde_json::Value, String>>),
 }
 
-/// The event sender lives in a slot the driver clears when its connection task
-/// returns, so the pump's stream ends and the daemon respawns a dead harness.
 type EventSlot = Arc<std::sync::Mutex<Option<broadcast::Sender<HarnessEvent>>>>;
 
 pub struct AcpSession {
-    /// The `configOptions` the agent returned from `session/new` (a JSON array).
     pub config_options: serde_json::Value,
     token: String,
     resumed: bool,
     commands: mpsc::UnboundedSender<Command>,
     events: EventSlot,
-    /// The task that owns the connection and its agent process.
     driver: tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
-/// How long `close` waits for the agent to exit before the connection task is aborted.
 const CLOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// How long `session/new` may take. agy makes three Google calls (token refresh, onboarding,
-/// model list) on a cold start, 7s each on a slow network, so 10s was never enough.
+// See docs/adr/0080-harnesses-sync-acp-and-pi.md
 const SESSION_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
 fn event_stream(events: &EventSlot) -> EventStream {
@@ -89,7 +72,6 @@ fn end_event_stream(events: &EventSlot) {
     }
 }
 
-/// Spawn the agent, open one ACP session on it and return once it is ready.
 pub async fn start(launch: AcpLaunch, session_id: &str) -> Result<AcpSession, HarnessError> {
     let label = launch.label;
     let (sender, _) = broadcast::channel(256);
@@ -280,18 +262,6 @@ pub async fn start(launch: AcpLaunch, session_id: &str) -> Result<AcpSession, Ha
                                     session_id.clone(),
                                 ))?;
                             }
-                            Command::Resume(token) => {
-                                let mut request = LoadSessionRequest::new(token, &cwd)
-                                    .mcp_servers(mcp_servers.clone());
-                                request.meta = meta.clone();
-                                connection.send_request(request).block_task().await?;
-                            }
-                            Command::Forget(token) => {
-                                connection
-                                    .send_request(DeleteSessionRequest::new(token))
-                                    .block_task()
-                                    .await?;
-                            }
                             Command::Configure(model, effort, reply) => {
                                 let result = configure(
                                     &connection,
@@ -369,8 +339,6 @@ pub async fn start(launch: AcpLaunch, session_id: &str) -> Result<AcpSession, Ha
     })
 }
 
-/// Load a stored conversation. `None` means the agent does not have it any
-/// more, and the caller opens a new one.
 async fn try_load(
     connection: &ConnectionTo<Agent>,
     token: &str,
@@ -388,10 +356,7 @@ async fn try_load(
     Some(serde_json::to_value(&response.config_options).unwrap_or_default())
 }
 
-/// The config option an agent lists for thinking effort: agy names it
-/// `thinking_level`, the older ACP servers `thought_level`. `None` means the
-/// agent offers no such picker, so effort is left to it instead of sending an
-/// option id it would reject with "Unknown config option id".
+// See docs/adr/0080-harnesses-sync-acp-and-pi.md
 fn level_option(config_options: &serde_json::Value) -> Option<&str> {
     config_options
         .as_array()?
@@ -569,8 +534,6 @@ fn unwrap_raw_output(raw: &serde_json::Value) -> Option<String> {
     None
 }
 impl AcpSession {
-    /// Picks a model and returns the `configOptions` the agent now advertises,
-    /// which is how a catalogue learns the efforts that model supports.
     pub async fn select_model(&self, model: &str) -> Result<serde_json::Value, HarnessError> {
         let (reply, received) = oneshot::channel();
         self.commands
@@ -632,20 +595,8 @@ impl HarnessSession for AcpSession {
         self.resumed
     }
 
-    async fn resume(&self, token: &str) -> Result<(), HarnessError> {
-        self.commands
-            .send(Command::Resume(token.to_string()))
-            .map_err(|_| HarnessError::Process("ACP connection closed".into()))
-    }
-
     async fn wake(&self, text: &str, images: Vec<PromptImage>) -> Result<(), HarnessError> {
         self.send(text, images).await
-    }
-
-    async fn forget(&self, resume_token: &str) -> Result<(), HarnessError> {
-        self.commands
-            .send(Command::Forget(resume_token.to_string()))
-            .map_err(|_| HarnessError::Process("ACP connection closed".into()))
     }
 
     async fn configure_model(&self, model: &str, effort: Option<&str>) -> Result<(), HarnessError> {

@@ -37,6 +37,8 @@ Look for four kinds, and note each with its Session IDs and `seq` ranges:
 - the same multi-step procedure rebuilt by hand in several Sessions
 - skill misses: the catalog listed a skill that matched the task, and the Session did not read it (exposures without reads in the `index.md` skill stats)
 
+A repeated User correction or error-then-fix usually belongs in code, not in a skill. List it under "For the User" as a proposed lint rule, type or test (the check, where it would live, the Session evidence), and write a skill line only when no check can express it.
+
 Done when each candidate has a list of evidence Sessions. Count Sessions, not occurrences: one Session that hits an error ten times is one Session.
 
 ## 3. Gate every change

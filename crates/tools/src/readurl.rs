@@ -1,8 +1,9 @@
+use std::future::Future;
 use std::net::IpAddr;
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use regex::Regex;
+use omp_web::reader::{Options, Output, Page, Purpose, Reader, Request, Response, Retry, Step};
+use omp_web::remote::{Backend, Kind};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -10,9 +11,7 @@ use crate::tag::lines_of;
 use crate::{ToolError, ToolResult, Toolbox};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 20;
-const MAX_BODY_BYTES: usize = 5 * 1024 * 1024;
-const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-const DEFAULT_JINA_BASE: &str = "https://r.jina.ai/";
+const MAX_REDIRECTS: usize = 10;
 
 #[derive(Deserialize)]
 struct ReadUrlArgs {
@@ -48,16 +47,31 @@ pub async fn read_url(
     check_host_allowed(&normalized)?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
-        .user_agent(BROWSER_UA)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= MAX_REDIRECTS {
+                attempt.error("too many redirects")
+            } else if check_host_allowed(attempt.url().as_str()).is_err() {
+                attempt.error("refusing loopback url")
+            } else {
+                attempt.follow()
+            }
+        }))
         .build()
         .map_err(|e| ToolError::msg(format!("http client: {e}")))?;
-    let (body, content_type, tier, notes) = match fetch_direct(&client, &normalized, raw_mode).await
-    {
-        Ok(res) => res,
-        Err(direct_err) => fetch_jina(toolbox, &client, &normalized)
-            .await
-            .map_err(|_| direct_err)?,
+    let options = Options {
+        raw: raw_mode,
+        render: omp_web::render::Options {
+            images: false,
+            ..Default::default()
+        },
+        now_ms: now_ms(),
+        api_user_agent: "emberloop".to_string(),
+        site_credentials: github_credential(toolbox),
+        remote: backends(toolbox),
+        ..Options::default()
     };
+    let output = drive(options, &normalized, |request| send(&client, request)).await;
+    let (body, content_type, strategy, notes) = shape(output, &normalized)?;
     let limit = if raw_mode {
         limit
     } else if limit == 0 {
@@ -74,7 +88,7 @@ pub async fn read_url(
     };
     let selected = &lines[start..end];
     let mut out = format!(
-        "[{normalized}] {} lines via {tier} as {content_type}\n",
+        "[{normalized}] {} lines via {strategy} as {content_type}\n",
         selected.len()
     );
     if !notes.is_empty() {
@@ -127,133 +141,293 @@ fn check_host_allowed(url_str: &str) -> ToolResult<()> {
     Ok(())
 }
 
-async fn fetch_direct(
-    client: &reqwest::Client,
-    url: &str,
-    raw_mode: bool,
-) -> ToolResult<(String, String, &'static str, Vec<String>)> {
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| ToolError::msg(format!("fetch {url}: {e}")))?;
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(ToolError::msg(format!("fetch {url}: HTTP {status}")));
-    }
-    let ct = resp
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("text/plain")
-        .split(';')
-        .next()
-        .unwrap_or("text/plain")
-        .trim()
-        .to_ascii_lowercase();
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| ToolError::msg(format!("read {url}: {e}")))?;
-    let slice = &bytes[..bytes.len().min(MAX_BODY_BYTES)];
-    let raw_text = String::from_utf8_lossy(slice).into_owned();
-    let shaped = if raw_mode {
-        raw_text
-    } else if ct.contains("html") {
-        html_to_markdown(&raw_text)
-    } else if ct.contains("json") {
-        serde_json::from_str::<Value>(&raw_text)
-            .and_then(|v| serde_json::to_string_pretty(&v))
-            .unwrap_or(raw_text)
-    } else {
-        raw_text
-    };
-    Ok((shaped, ct, "tier1-direct", Vec::new()))
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
-async fn fetch_jina(
-    toolbox: &Toolbox,
-    client: &reqwest::Client,
-    url: &str,
-) -> ToolResult<(String, String, &'static str, Vec<String>)> {
-    let base = std::env::var("EL_JINA_ENDPOINT")
+fn github_credential(toolbox: &Toolbox) -> Vec<(String, String)> {
+    toolbox
+        .tool_key("GITHUB_TOKEN")
+        .map(|token| ("github".to_string(), token.trim().to_string()))
+        .into_iter()
+        .collect()
+}
+
+fn backends(toolbox: &Toolbox) -> Vec<Backend> {
+    let keyed = |kind: Kind, variable: &str, endpoint: &str| {
+        let api_key = toolbox
+            .tool_key(variable)
+            .filter(|k| !k.trim().is_empty())?;
+        Some(backend(kind, Some(api_key), endpoint))
+    };
+    [
+        keyed(
+            Kind::Firecrawl,
+            "FIRECRAWL_API_KEY",
+            "EL_FIRECRAWL_ENDPOINT",
+        ),
+        keyed(Kind::Parallel, "PARALLEL_API_KEY", "EL_PARALLEL_ENDPOINT"),
+        Some(backend(
+            Kind::Jina,
+            toolbox
+                .tool_key("JINA_API_KEY")
+                .filter(|k| !k.trim().is_empty()),
+            "EL_JINA_ENDPOINT",
+        )),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+fn backend(kind: Kind, api_key: Option<String>, endpoint: &str) -> Backend {
+    let base_url = std::env::var(endpoint)
         .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_JINA_BASE.to_string());
-    let jina_url = if base.ends_with('/') {
-        format!("{base}{url}")
-    } else {
-        format!("{base}/{url}")
+        .filter(|s| !s.trim().is_empty());
+    Backend {
+        kind,
+        api_key,
+        base_url,
+    }
+}
+
+async fn drive<F, Fut>(options: Options, url: &str, mut fetch: F) -> Output
+where
+    F: FnMut(Request) -> Fut,
+    Fut: Future<Output = Response>,
+{
+    let mut reader = Reader::new(options);
+    let mut step = reader.open(url);
+    loop {
+        step = match step {
+            Step::Done(output) => return output,
+            Step::Fetch(request) => reader.resolve(fetch(request).await),
+            Step::Browse { .. } => reader.resolve(Response {
+                error: Some("no browser".to_string()),
+                ..Response::default()
+            }),
+        };
+    }
+}
+
+#[allow(clippy::disallowed_methods)] // product backoff before one retry, not a test wait
+async fn send(client: &reqwest::Client, request: Request) -> Response {
+    let retry = request.retry;
+    let mut attempt = once(client, &request).await;
+    let after = header(&attempt.headers, "retry-after").map(str::to_owned);
+    if let Some(wait) = retry_delay(retry, attempt.status, after.as_deref()) {
+        tokio::time::sleep(wait).await;
+        attempt = once(client, &request).await;
+    }
+    attempt
+}
+
+fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.as_str())
+}
+
+fn retry_delay(retry: Retry, status: u16, retry_after: Option<&str>) -> Option<Duration> {
+    let wait = retry_after
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(1);
+    match retry {
+        Retry::None => None,
+        Retry::RateLimit => (status == 429).then(|| Duration::from_secs(wait.min(10))),
+        Retry::Transient => (matches!(status, 408 | 429) || (500..600).contains(&status))
+            .then_some(wait)
+            .filter(|wait| *wait <= 2)
+            .map(Duration::from_secs),
+    }
+}
+
+async fn once(client: &reqwest::Client, request: &Request) -> Response {
+    let failed = |error: String| Response {
+        error: Some(error),
+        ..Response::default()
     };
-    let mut req = client.get(&jina_url);
-    let mut notes = Vec::new();
-    let jina_key = toolbox.tool_key("JINA_API_KEY");
-    if let Some(key) = jina_key {
-        req = req.bearer_auth(key.trim());
-    } else {
-        notes.push("anonymous Jina reader".to_string());
-    }
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| ToolError::msg(format!("jina {url}: {e}")))?;
-    if !resp.status().is_success() {
-        return Err(ToolError::msg(format!(
-            "jina {url}: HTTP {}",
-            resp.status()
-        )));
-    }
-    let text = resp
-        .text()
-        .await
-        .map_err(|e| ToolError::msg(format!("jina body {url}: {e}")))?;
-    Ok((text, "text/markdown".to_string(), "tier2-jina", notes))
-}
-
-fn strip_regex() -> &'static (Regex, Regex) {
-    static RE: OnceLock<(Regex, Regex)> = OnceLock::new();
-    RE.get_or_init(|| {
-        let block = Regex::new(
-            r"(?is)<(script|style|noscript|svg|head)\b[^>]*>.*?</(script|style|noscript|svg|head)>",
-        )
-        .unwrap_or_else(|_| unreachable!());
-        let tags = Regex::new(r"(?is)<[^>]+>").unwrap_or_else(|_| unreachable!());
-        (block, tags)
-    })
-}
-
-pub fn html_to_markdown(html: &str) -> String {
-    let (block_re, tags_re) = strip_regex();
-    let without_blocks = block_re.replace_all(html, "\n");
-    let stripped = tags_re.replace_all(&without_blocks, " ");
-    let decoded = stripped
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'");
-    let mut out = Vec::new();
-    for line in decoded.lines() {
-        let collapsed = line.split_whitespace().collect::<Vec<_>>().join(" ");
-        if !collapsed.is_empty() {
-            out.push(collapsed);
+    if request.purpose != Purpose::Remote {
+        if let Err(error) = check_host_allowed(&request.url) {
+            return failed(error.to_string());
         }
     }
-    out.join("\n")
+    let Ok(method) = reqwest::Method::from_bytes(request.method.as_bytes()) else {
+        return failed(format!("bad method {}", request.method));
+    };
+    let mut builder = client.request(method, &request.url);
+    for (name, value) in &request.headers {
+        if !name.eq_ignore_ascii_case("accept-encoding") {
+            builder = builder.header(name, value);
+        }
+    }
+    if let Some(body) = &request.body {
+        builder = builder.body(body.clone());
+    }
+    let mut response = match builder.send().await {
+        Ok(response) => response,
+        Err(error) => return failed(error.to_string()),
+    };
+    let status = response.status().as_u16();
+    let url = response.url().to_string();
+    let headers = response
+        .headers()
+        .iter()
+        .filter_map(|(k, v)| Some((k.to_string(), v.to_str().ok()?.to_string())))
+        .collect();
+    let mut body = Vec::new();
+    let mut truncated = false;
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                body.extend_from_slice(&chunk);
+                if body.len() >= request.max_bytes {
+                    body.truncate(request.max_bytes);
+                    truncated = true;
+                    break;
+                }
+            }
+            Ok(None) => break,
+            Err(error) => return failed(error.to_string()),
+        }
+    }
+    Response {
+        status,
+        url,
+        headers,
+        body,
+        truncated,
+        error: None,
+    }
+}
+
+fn shape(output: Output, url: &str) -> ToolResult<(String, String, String, Vec<String>)> {
+    match output {
+        Output::Page(page) => Ok(page_text(page)),
+        Output::Blob { mime, .. } => Err(ToolError::msg(format!(
+            "fetch {url}: binary content ({mime}), not text"
+        ))),
+        Output::Failed {
+            status,
+            verdict,
+            wall,
+            notes,
+            ..
+        } => {
+            let wall = wall.map(|name| format!(" ({name})")).unwrap_or_default();
+            let notes = if notes.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", notes.join("; "))
+            };
+            Err(ToolError::msg(format!(
+                "fetch {url}: {verdict}{wall}, HTTP {status}{notes}"
+            )))
+        }
+    }
+}
+
+fn page_text(page: Page) -> (String, String, String, Vec<String>) {
+    let mut notes = page.notes;
+    if page.verdict != "ok" {
+        notes.push(format!("verdict: {}", page.verdict));
+    }
+    if page.truncated {
+        notes.push("source cut at the size limit".to_string());
+    }
+    let content = if page.format == "raw" && page.content_type.contains("json") {
+        serde_json::from_str::<Value>(&page.content)
+            .and_then(|v| serde_json::to_string_pretty(&v))
+            .unwrap_or(page.content)
+    } else {
+        page.content
+    };
+    (content, page.content_type, page.strategy, notes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn html_to_markdown_strips_scripts_and_tags() {
-        let raw = "<html><head><title>Ignored</title></head><body><script>evil()</script><h1>Hello &amp; World</h1><p>Paragraph text.</p></body></html>";
-        let md = html_to_markdown(raw);
+    const ARTICLE: &str = "<html><head><title>Ignored</title></head><body><nav><a href=\"/a\">Nav chrome link</a></nav><script>evil()</script><article><h1>Hello &amp; World</h1><p>Paragraph text that is long enough to count as the main content of this page, with a second sentence so a reader keeps it.</p><p>Another paragraph of real prose follows here so the article clearly outweighs any surrounding page chrome.</p></article><footer>Footer chrome</footer></body></html>";
+    const WALL: &str = "<html><body><h1>Just a moment...</h1><p>Checking your browser before accessing the site. Please verify you are human to continue.</p></body></html>";
+    const JINA: &str = "Title: T\nURL Source: https://x.test/q\n\nMarkdown Content:\nNeural networks are not just another classifier; they change how software is written. Neural networks are not just another classifier.";
+
+    fn reply(status: u16, content_type: &str, body: &str) -> Response {
+        Response {
+            status,
+            headers: vec![("content-type".to_string(), content_type.to_string())],
+            body: body.as_bytes().to_vec(),
+            ..Response::default()
+        }
+    }
+
+    async fn read(options: Options, url: &str, serve: impl Fn(&Request) -> Response) -> Output {
+        drive(options, url, |request| std::future::ready(serve(&request))).await
+    }
+
+    #[tokio::test]
+    async fn an_article_is_rendered_and_its_chrome_dropped() {
+        let output = read(Options::default(), "https://x.test/a", |request| {
+            if request.purpose == Purpose::Page {
+                reply(200, "text/html", ARTICLE)
+            } else {
+                reply(404, "text/plain", "")
+            }
+        })
+        .await;
+        let (md, ..) = shape(output, "https://x.test/a").unwrap();
         assert!(md.contains("Hello & World"), "got: {md}");
-        assert!(md.contains("Paragraph text."), "got: {md}");
         assert!(!md.contains("evil()"), "got: {md}");
+        assert!(!md.contains("Nav chrome link"), "got: {md}");
+    }
+
+    #[tokio::test]
+    async fn a_walled_page_falls_through_to_the_remote_reader() {
+        let options = Options {
+            remote: vec![Backend {
+                kind: Kind::Jina,
+                api_key: None,
+                base_url: None,
+            }],
+            ..Options::default()
+        };
+        let output = read(options, "https://x.test/q", |request| {
+            if request.url.starts_with("https://r.jina.ai/") {
+                reply(200, "text/markdown", JINA)
+            } else {
+                reply(200, "text/html", WALL)
+            }
+        })
+        .await;
+        let (md, _, strategy, _) = shape(output, "https://x.test/q").unwrap();
+        assert_eq!(strategy, "jina");
+        assert!(md.contains("Neural networks"), "got: {md}");
+    }
+
+    #[tokio::test]
+    async fn a_page_nobody_can_read_is_an_error_naming_the_wall() {
+        let output = read(Options::default(), "https://x.test/q", |_| {
+            reply(403, "text/html", WALL)
+        })
+        .await;
+        let err = shape(output, "https://x.test/q").unwrap_err().to_string();
+        assert!(err.contains("fetch https://x.test/q"), "got: {err}");
+        assert!(err.contains("HTTP 403"), "got: {err}");
+    }
+
+    #[test]
+    fn retry_waits_follow_the_reader_contract() {
+        let s = Duration::from_secs;
+        assert_eq!(retry_delay(Retry::None, 429, None), None);
+        assert_eq!(retry_delay(Retry::RateLimit, 200, None), None);
+        assert_eq!(retry_delay(Retry::RateLimit, 429, Some("30")), Some(s(10)));
+        assert_eq!(retry_delay(Retry::Transient, 503, None), Some(s(1)));
+        assert_eq!(retry_delay(Retry::Transient, 503, Some("5")), None);
+        assert_eq!(retry_delay(Retry::Transient, 404, None), None);
     }
 
     #[test]

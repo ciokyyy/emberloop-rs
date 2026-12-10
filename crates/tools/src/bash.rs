@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::AsyncReadExt;
 
+use crate::greprewrite;
 use crate::intercept;
 use crate::tag::{content_hash, line_count, lines_of};
 use crate::{ToolError, ToolResult, Toolbox};
@@ -49,13 +50,33 @@ pub async fn run(toolbox: &Toolbox, args: &Value) -> ToolResult<String> {
     if args.background {
         return toolbox
             .background()
-            .spawn(&args.command, &toolbox.env_prelude())
+            .spawn(
+                &grep_to_rg(&args.command, greprewrite::rg_on_path()),
+                &toolbox.env_prelude(),
+            )
             .await;
     }
     let timeout = toolbox.call_secs(args.timeout, DEFAULT_TIMEOUT_SECS, MAX_TIMEOUT_SECS);
     let output = foreground(toolbox, &args.command, timeout).await?;
     feed_views(toolbox, &args.command);
-    toolbox.maybe_spill(output, &format!("bash {:?}", args.command))
+    Ok(output)
+}
+
+fn grep_to_rg(command: &str, rg: bool) -> String {
+    match rg.then(|| greprewrite::rewrite(command)).flatten() {
+        Some(rewritten) => rewritten,
+        None => command.to_string(),
+    }
+}
+
+async fn prepare(command: &str, rg: bool) -> String {
+    let command = grep_to_rg(command, rg);
+    let rewritten = rtk_rewrite(&command).await;
+    if !rg && rewritten.contains("rtk rg") {
+        command
+    } else {
+        rewritten
+    }
 }
 
 /// Asks `rtk rewrite` for the token-compressed form of the command. Exit 0 or 3 means rtk has one
@@ -92,7 +113,7 @@ pub(crate) async fn foreground(
     command: &str,
     timeout_secs: u64,
 ) -> ToolResult<String> {
-    let command = rtk_rewrite(command).await;
+    let command = prepare(command, greprewrite::rg_on_path()).await;
     let mut cmd = tokio::process::Command::new("sh");
     cmd.arg("-c")
         .arg(format!("{}exec 2>&1\n{command}", toolbox.env_prelude()))
@@ -306,5 +327,15 @@ mod tests {
         for command in ["", "  ", "rtk git status", "rtk bypass git diff"] {
             assert_eq!(super::rtk_rewrite(command).await, command);
         }
+    }
+
+    #[tokio::test]
+    async fn grep_runs_as_rg_when_rg_exists_and_rtk_never_gets_a_missing_rg() {
+        let command = "grep -rn 'a\\|b' src";
+        assert!(super::prepare(command, true)
+            .await
+            .contains("rg -n -e 'a|b' src"));
+        assert!(!super::prepare(command, false).await.contains("rtk rg"));
+        assert_eq!(super::prepare("rg foo src", false).await, "rg foo src");
     }
 }

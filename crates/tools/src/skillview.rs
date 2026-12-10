@@ -42,7 +42,6 @@ pub struct SupportFile {
 pub struct Detail {
     #[serde(flatten)]
     pub summary: Summary,
-    /// The full SKILL.md text, frontmatter included.
     pub text: String,
     pub files: Vec<SupportFile>,
 }
@@ -100,7 +99,6 @@ pub fn list(global: Option<&Path>, projects: &[PathBuf]) -> Vec<Skill> {
     found
 }
 
-/// The skill's SKILL.md text and its supporting files under the support folders.
 pub fn detail(skill: &Skill) -> Option<Detail> {
     let dir = skill.path.parent()?;
     let text = fs::read_to_string(&skill.path).ok()?;

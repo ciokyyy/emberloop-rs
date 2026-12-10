@@ -13,7 +13,6 @@
   }: {
     open?: boolean;
     project: Project;
-    /** The server being edited; null adds a new one. */
     server?: McpServer | null;
     onsave?: () => void;
   } = $props();

@@ -12,11 +12,8 @@ use crate::skillstore;
 use crate::tag::content_hash;
 use crate::{ToolError, ToolResult, Toolbox};
 
-/// `SKILL.md` at most this many characters.
 const MAX_SKILL_CHARS: usize = 100_000;
-/// One supporting file at most this many bytes.
 const MAX_SUPPORT_BYTES: usize = 1 << 20;
-/// A skill description at most this many characters.
 const MAX_DESCRIPTION_CHARS: usize = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,7 +212,6 @@ fn safe_rel(dir: &Path, rel: &str) -> ToolResult<PathBuf> {
     Ok(target)
 }
 
-/// The root-named path shown in replies.
 pub fn display(resolved: &Resolved) -> String {
     format!(
         "el://skills/{}/{}/{}",

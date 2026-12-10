@@ -6,7 +6,7 @@
   import { bareName, primaryArg } from '$lib/toolfeed';
   import type { ToolRun } from '$lib/toolRuns';
   import { highlightShell } from '$lib/highlight';
-  let { runs, options = {} }: { runs: ToolRun[]; options?: Record<string, unknown> } = $props();
+  let { runs, options = {}, liveThinking = true }: { runs: ToolRun[]; options?: Record<string, unknown>; liveThinking?: boolean } = $props();
 
   const items: any[] = $derived(compactFeed({ runs }, options));
 
@@ -191,9 +191,7 @@
     <div class="{item.running ? 'running-row' : 'ran-row'} my-0.5">
       <button
         type="button"
-        class="group/row flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-2 text-left select-none hover:bg-surface-2 focus-visible:ring-1 focus-visible:ring-border focus-visible:outline-none sm:min-h-[32px] {item.running
-          ? 'bg-surface-1'
-          : ''}"
+        class="group/row flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-2 text-left select-none hover:bg-surface-2 focus-visible:ring-1 focus-visible:ring-border focus-visible:outline-none sm:min-h-[32px] {item.running ? 'bg-surface-1' : ''}"
         aria-expanded={open}
         onclick={() => toggleRow(key, false)}
       >
@@ -205,23 +203,30 @@
         {#if item.target}
           <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg-4">{item.target}</span>
         {/if}
-        {#if item.hint}
-          <span class="shrink-0 text-xs text-fg-4 tabular-nums">{item.hint}</span>
-        {/if}
-        {#if item.duration}
-          <span class="shrink-0 text-xs {item.running ? 'text-status-working' : 'text-fg-4'} tabular-nums">{item.duration}</span>
-        {/if}
-        {@render chev(open)}
+        {@render rowTail(item, open, false)}
       </button>
-
       {#if open}
-        <div transition:collapse|global class="expanded-box my-1 ml-[11px] min-w-0 max-w-full overflow-x-auto [overflow-wrap:anywhere] rounded-lg border border-code-border bg-code-bg p-2.5 font-mono text-[12px] text-fg-1">
-          <div class="mb-1 text-fg-3 select-text">$ {@render shellCommand(item.command)}</div>
-          <ToolBody text={item.run?.output || '(no output)'} />
-        </div>
+        {@render ranExpanded(item)}
       {/if}
     </div>
   {/if}
+{/snippet}
+
+{#snippet ranExpanded(item: any)}
+  <div transition:collapse|global class="expanded-box my-1 ml-[11px] min-w-0 max-w-full overflow-x-auto [overflow-wrap:anywhere] rounded-lg border border-code-border bg-code-bg p-2.5 font-mono text-[12px] text-fg-1">
+    <div class="mb-1 text-fg-3 select-text">$ {@render shellCommand(item.command)}</div>
+    <ToolBody text={item.run?.output || '(no output)'} />
+  </div>
+{/snippet}
+
+{#snippet rowTail(item: any, open: boolean, withFailed: boolean)}
+  {#if item.hint}
+    <span class="shrink-0 text-xs text-fg-4 tabular-nums">{item.hint}</span>
+  {/if}
+  {#if item.duration}
+    <span class="shrink-0 text-xs {item.running ? 'text-status-working' : withFailed && item.failed ? 'text-status-failed' : 'text-fg-4'} tabular-nums">{item.duration}</span>
+  {/if}
+  {@render chev(open)}
 {/snippet}
 
 {#snippet ranFailed(item: any, idx: number)}
@@ -316,13 +321,13 @@
   {@const text = String(item.text ?? '').trim()}
   {@const lines = item.lineCount || (text ? text.split('\n').length : 0)}
   {@const header = item.firstSentence || text.split('\n')[0] || 'Thinking'}
-  {@const open = isRowExpanded(key, false)}
+  {@const open = isRowExpanded(key, Boolean(item.live) && liveThinking)}
   <div class="thinking-block {cls}">
     <button
       type="button"
       class="group/row flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-2 text-left select-none hover:bg-surface-2 focus-visible:ring-1 focus-visible:ring-border focus-visible:outline-none sm:min-h-[32px]"
       aria-expanded={open}
-      onclick={() => toggleRow(key, false)}
+      onclick={() => toggleRow(key, Boolean(item.live) && liveThinking)}
     >
       {@render dot(Boolean(item.live), false)}
       <span class="min-w-0 flex-1 truncate text-[13px] text-fg-3">{header}</span>
@@ -335,7 +340,7 @@
     {#if open && text}
       <div
         transition:collapse|global
-        class="my-1 ml-[11px] max-h-[240px] overflow-y-auto border-l border-border pl-3 pr-1 text-[13px] leading-5 text-fg-3 whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
+        class="my-1 ml-[11px] border-l border-border pl-3 pr-1 text-[13px] leading-5 text-fg-3 whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
       >{text}</div>
     {/if}
   </div>
@@ -392,36 +397,39 @@
     >
       {@render dot(item.running, item.failed)}
       {#if item.running}<span class="sr-only">running</span>{/if}
-      <span class="min-w-0 truncate text-[13px] text-fg-2 {item.target ? 'shrink-0' : 'flex-1'}">
-        {item.title || item.summary || item.command}
+      <span class="min-w-0 text-[13px] text-fg-2 [overflow-wrap:anywhere] whitespace-pre-line {item.target ? 'flex-1 sm:max-w-[60%] sm:flex-none sm:shrink-0' : 'flex-1'}">
+        {item.note || item.title || item.summary || item.command}
       </span>
       {#if item.target}
-        <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg-4">{item.target}</span>
+        <span class="hidden min-w-0 flex-1 truncate font-mono text-[12px] text-fg-4 sm:block">{item.target}</span>
       {/if}
-      {#if item.mutationStats && item.mutationStats.length > 0}
+      {#if item.mutationStats?.length}
+        {@const add = item.mutationStats.reduce((n: number, s: any) => n + s.additions, 0)}
+        {@const del = item.mutationStats.reduce((n: number, s: any) => n + s.deletions, 0)}
         <span class="flex shrink-0 items-center gap-1.5 font-mono text-xs">
-          {#each item.mutationStats as stat, sIdx (sIdx)}
-            <span class="max-w-[140px] truncate text-fg-3">{stat.path}</span>
-            <span class="text-status-done">+{stat.additions}</span>
-            <span class="text-status-failed">−{stat.deletions}</span>
-          {/each}
+          <span class="text-status-done">+{add}</span>
+          <span class="text-status-failed">−{del}</span>
         </span>
       {/if}
-      {#if item.duration}
-        <span class="shrink-0 text-xs {item.running ? 'text-status-working' : item.failed ? 'text-status-failed' : 'text-fg-4'} tabular-nums">{item.duration}</span>
-      {/if}
-      {@render chev(open)}
+      {@render rowTail(item, open, true)}
     </button>
 
     {#if item.failed && item.errorTail}
-      <div class="error-tail mt-1.5 ml-[18px] min-w-0 font-mono text-[12px] text-fg-3 whitespace-pre-wrap [overflow-wrap:anywhere] select-text">
-        {item.errorTail}
-      </div>
+      {@render errorTailBox(item.errorTail)}
     {/if}
 
     {#if open}
       {@render executeExpanded(item)}
     {/if}
+  </div>
+{/snippet}
+
+{#snippet errorTailBox(tail: string)}
+  {@const lines = tail.split('\n')}
+  <div class="error-tail mt-1.5 ml-[18px] min-w-0 border-l-2 border-status-failed pl-2 font-mono text-[12px] text-fg-3 [overflow-wrap:anywhere] select-text">
+    {#each lines as line, i}
+      <div class="whitespace-pre-wrap {i === lines.length - 1 ? 'text-failed-fg' : ''}">{line}</div>
+    {/each}
   </div>
 {/snippet}
 

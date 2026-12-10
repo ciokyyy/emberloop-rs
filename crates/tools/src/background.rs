@@ -16,6 +16,7 @@ use crate::{ToolError, ToolResult};
 
 const READ_CHUNK: u64 = 64 * 1024;
 const DEFAULT_WAIT_SECS: u64 = 60;
+const LOG_TAIL_LINES: usize = 30;
 pub(crate) const MAX_WAIT_SECS: u64 = 600;
 const FIRST_OUTPUT_WAIT: Duration = Duration::from_millis(50);
 
@@ -41,7 +42,6 @@ struct Entry {
     adopted: bool,
     /// The pid now belongs to some other process; never signal it.
     lost: bool,
-    /// A caller's own resources (a socket server, a temp dir), dropped when the job is reaped.
     keepalive: Option<Box<dyn Any + Send>>,
 }
 
@@ -243,12 +243,15 @@ impl BackgroundManager {
             let label = exit_status_label(&self.dir, id);
             entry.status = Some(label.clone());
             remove_meta(&self.dir, id);
-            return Ok(format!("{}\n", wait_reply(&label)));
+            return Ok(exit_reply(&self.entry_path(id)?, &label));
         }
         let Some(child) = entry.child.as_mut() else {
             let label =
                 cached_exit_label(&self.dir, id, entry.status.as_deref().unwrap_or("exited"));
-            return Ok(format!("already {}\n", wait_reply(&label)));
+            return Ok(format!(
+                "already {}",
+                exit_reply(&self.entry_path(id)?, &label)
+            ));
         };
         match tokio::time::timeout(Duration::from_secs(secs), child.wait()).await {
             Ok(Ok(status)) => {
@@ -257,7 +260,7 @@ impl BackgroundManager {
                 entry.keepalive = None;
                 entry.status = Some(label.clone());
                 mark_notice_emitted(&self.dir, id);
-                Ok(format!("{}\n", wait_reply(&label)))
+                Ok(exit_reply(&self.entry_path(id)?, &label))
             }
             Ok(Err(e)) => Err(ToolError::msg(format!("wait {id:?}: {e}"))),
             Err(_) => Ok(format!("timeout after {secs}s\n")),
@@ -345,6 +348,34 @@ fn read_log(path: &Path, offset: u64) -> ToolResult<LogChunk> {
         chunk: String::from_utf8_lossy(&buf).into_owned(),
         next: start + buf.len() as u64,
     })
+}
+
+fn log_tail(path: &Path) -> String {
+    let Ok(meta) = fs::metadata(path) else {
+        return String::new();
+    };
+    let start = meta.len().saturating_sub(READ_CHUNK);
+    let Ok(chunk) = read_log(path, start) else {
+        return String::new();
+    };
+    let mut lines: Vec<&str> = chunk.chunk.lines().collect();
+    if start > 0 && !lines.is_empty() {
+        lines.remove(0);
+    }
+    let truncated = lines.len() > LOG_TAIL_LINES;
+    let mut text = String::new();
+    if truncated {
+        text.push_str(&format!("[log tail: last {LOG_TAIL_LINES} lines]\n"));
+    }
+    for line in &lines[lines.len().saturating_sub(LOG_TAIL_LINES)..] {
+        text.push_str(line);
+        text.push('\n');
+    }
+    text
+}
+
+fn exit_reply(path: &Path, label: &str) -> String {
+    format!("{}\n{}", wait_reply(label), log_tail(path))
 }
 
 fn refresh_status(entry: &mut Entry, dir: &Path, id: &str) -> String {
@@ -607,9 +638,7 @@ pub(crate) fn identity_matches(pid: u32, start_time: &str, boot_id_stored: &str)
         && proc_start_time(pid).as_deref() == Some(start_time)
 }
 
-/// True while any job recorded in this spill dir is still alive. The daemon asks
-/// before a turn-end reminder, so it never wakes a Session that still waits on a
-/// background command.
+/// True while any job in this spill dir is still alive; suppresses turn-end wakes.
 pub fn running_ids(dir: &Path) -> Vec<String> {
     read_meta_entries(dir)
         .into_iter()
@@ -840,7 +869,24 @@ mod tests {
         let waited =
             block_on(mgr.run(&serde_json::json!({"action": "wait", "id": id, "timeout": 10})))
                 .unwrap();
-        assert_eq!(waited, "exited (1)\n");
+        assert!(waited.starts_with("exited (1)\n"), "{waited}");
+    }
+
+    #[test]
+    fn wait_appends_the_last_thirty_log_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = manager(dir.path());
+        let started = block_on(mgr.spawn("seq 1 40", "")).unwrap();
+        let id = id_of(&started);
+        let waited =
+            block_on(mgr.run(&serde_json::json!({"action": "wait", "id": id, "timeout": 10})))
+                .unwrap();
+        let lines: Vec<&str> = waited.lines().collect();
+        assert_eq!(lines[0], "exited (0)", "{waited}");
+        assert!(lines[1].contains("last 30"), "{waited}");
+        assert_eq!(lines[2], "11", "{waited}");
+        assert_eq!(lines.len(), 32, "{waited}");
+        assert_eq!(lines[31], "40", "{waited}");
     }
 }
 

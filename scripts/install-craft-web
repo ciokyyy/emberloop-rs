@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Install each Craft app's web editor (its release web bundle) under /usr/local/share/craft.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 table="$root/scripts/verify-craft.tsv"
@@ -38,7 +37,6 @@ while IFS=$'\t' read -r app cli url; do
   [ -n "$site" ] || site="$work/site"
   install -d "$dest/$app"
   cp -a "$site/." "$dest/$app/"
-  # A glue file in app/ imports ./snippets, but the zip ships snippets at the root.
   if [ -d "$dest/$app/app" ] && [ -d "$dest/$app/snippets" ] && [ ! -e "$dest/$app/app/snippets" ]; then
     cp -a "$dest/$app/snippets" "$dest/$app/app/snippets"
   fi

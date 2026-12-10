@@ -280,6 +280,8 @@ fn strip_wrapper(input: &str) -> &str {
 
 fn parse_patches(input: &str) -> ToolResult<Vec<Parsed>> {
     let text = strip_wrapper(input);
+    let regexes = op_regexes()?;
+    reject_unprefixed_body_lines(text, &regexes)?;
     let mut sections: Vec<(String, String, String)> = Vec::new();
     for raw in text.lines() {
         let line = raw.trim_end();
@@ -308,7 +310,7 @@ fn parse_patches(input: &str) -> ToolResult<Vec<Parsed>> {
     }
     let mut parsed = Vec::with_capacity(sections.len());
     for (path, tag, body) in sections {
-        let ops = parse_ops(&body).map_err(|error| named(&path, error))?;
+        let ops = parse_ops(&body, &regexes).map_err(|error| named(&path, error))?;
         if ops.is_empty() {
             return Err(ToolError::msg(format!(
                 "no operations in the patch for {path}, so nothing was written"
@@ -317,6 +319,48 @@ fn parse_patches(input: &str) -> ToolResult<Vec<Parsed>> {
         parsed.push(Parsed { path, tag, ops });
     }
     Ok(parsed)
+}
+
+fn reject_unprefixed_body_lines(text: &str, regexes: &OpRegexes) -> ToolResult<()> {
+    let mut bad = Vec::new();
+    let mut in_section = false;
+    let mut pending_op = false;
+    for (index, raw) in text.lines().enumerate() {
+        let line = raw.trim_end();
+        if header_regex().is_match(line) {
+            in_section = true;
+            pending_op = false;
+            continue;
+        }
+        if !in_section || line.trim().is_empty() || line.trim_start().starts_with("***") {
+            continue;
+        }
+        if line.starts_with('+') {
+            continue;
+        }
+        if loose_header_regex().is_match(line) {
+            pending_op = false;
+            continue;
+        }
+        if parse_op(line.trim(), regexes).is_ok() {
+            pending_op = true;
+        } else if pending_op {
+            bad.push(index + 1);
+        }
+    }
+    if bad.is_empty() {
+        return Ok(());
+    }
+    let numbers: Vec<String> = bad.iter().map(usize::to_string).collect();
+    let (noun, verb) = if bad.len() == 1 {
+        ("line", "is")
+    } else {
+        ("lines", "are")
+    };
+    Err(ToolError::msg(format!(
+        "patch {noun} {} {verb} missing the '+' prefix; every body line starts with '+'",
+        numbers.join(", ")
+    )))
 }
 
 fn missing_header_error(text: &str) -> ToolError {
@@ -330,23 +374,19 @@ fn missing_header_error(text: &str) -> ToolError {
     ToolError::msg("missing header: open the patch with [path#TAG]")
 }
 
-fn parse_ops(text: &str) -> ToolResult<Vec<Op>> {
-    let put_range =
-        Regex::new(r"^PUT\s+(\d+)\.=(\d+):$").map_err(|e| ToolError::msg(e.to_string()))?;
-    let put_before = Regex::new(r"^PUT\s+<(\d+):$").map_err(|e| ToolError::msg(e.to_string()))?;
-    let put_after = Regex::new(r"^PUT\s+>(\d+):$").map_err(|e| ToolError::msg(e.to_string()))?;
-    let put_tail = Regex::new(r"^PUT\s+>\$:$").map_err(|e| ToolError::msg(e.to_string()))?;
-    let cut_range =
-        Regex::new(r"^CUT\s+(\d+)\.=(\d+)$").map_err(|e| ToolError::msg(e.to_string()))?;
-    let cut_single = Regex::new(r"^CUT\s+(\d+)$").map_err(|e| ToolError::msg(e.to_string()))?;
-    let regexes = OpRegexes {
-        put_range,
-        put_before,
-        put_after,
-        put_tail,
-        cut_range,
-        cut_single,
-    };
+fn op_regexes() -> ToolResult<OpRegexes> {
+    let compile = |pattern: &str| Regex::new(pattern).map_err(|e| ToolError::msg(e.to_string()));
+    Ok(OpRegexes {
+        put_range: compile(r"^PUT\s+(\d+)\.=(\d+):$")?,
+        put_before: compile(r"^PUT\s+<(\d+):$")?,
+        put_after: compile(r"^PUT\s+>(\d+):$")?,
+        put_tail: compile(r"^PUT\s+>\$:$")?,
+        cut_range: compile(r"^CUT\s+(\d+)\.=(\d+)$")?,
+        cut_single: compile(r"^CUT\s+(\d+)$")?,
+    })
+}
+
+fn parse_ops(text: &str, regexes: &OpRegexes) -> ToolResult<Vec<Op>> {
     let mut ops = Vec::new();
     let mut current: Option<Op> = None;
     for raw in text.lines() {
@@ -368,7 +408,7 @@ fn parse_ops(text: &str) -> ToolResult<Vec<Op>> {
         if line.trim_start().starts_with("***") {
             continue;
         }
-        current = Some(parse_op(line.trim(), &regexes)?);
+        current = Some(parse_op(line.trim(), regexes)?);
     }
     if let Some(done) = current.take() {
         validate_body(&done)?;
@@ -433,7 +473,7 @@ fn validate_body(op: &Op) -> ToolResult<()> {
     }
     if op.body.is_empty() {
         return Err(ToolError::msg(
-            "PUT needs at least one body line starting with '+'",
+            "PUT needs at least one body line starting with '+'; use CUT N or CUT N.=M to delete lines",
         ));
     }
     Ok(())
@@ -1084,5 +1124,55 @@ mod tests {
             Some(Vec::new()),
             "rollback must keep the pre-edit seen snapshot"
         );
+    }
+
+    #[test]
+    fn an_empty_put_says_to_use_cut_for_deletion() {
+        let dir = tempfile::tempdir().unwrap();
+        let toolbox = toolbox(dir.path());
+        let project = dir.path().join("project");
+        fs::write(project.join("a.txt"), "one\ntwo\n").unwrap();
+        let tag = tag_of(&toolbox, "a.txt");
+
+        let error = run(
+            &toolbox,
+            &json!({ "input": format!("[a.txt#{tag}]\nPUT 2.=2:\n") }),
+        )
+        .unwrap_err();
+
+        let message = error.to_string();
+        assert!(message.contains("CUT N"), "{message}");
+        assert!(message.contains("CUT N.=M"), "{message}");
+        assert_eq!(
+            fs::read_to_string(project.join("a.txt")).unwrap(),
+            "one\ntwo\n"
+        );
+    }
+
+    #[test]
+    fn every_body_line_without_a_plus_prefix_is_named_in_one_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let toolbox = toolbox(dir.path());
+        let project = dir.path().join("project");
+        fs::write(project.join("a.txt"), "one\n").unwrap();
+        fs::write(project.join("b.txt"), "two\n").unwrap();
+        let a_tag = tag_of(&toolbox, "a.txt");
+        let b_tag = tag_of(&toolbox, "b.txt");
+
+        let error = run(
+            &toolbox,
+            &json!({ "input": format!(
+                "[a.txt#{a_tag}]\nPUT 1.=1:\none changed\n\n[b.txt#{b_tag}]\nPUT 1.=1:\ntwo changed\n"
+            )}),
+        )
+        .unwrap_err();
+
+        let message = error.to_string();
+        assert!(
+            message.contains("lines 3, 7 are missing the '+' prefix"),
+            "{message}"
+        );
+        assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(), "one\n");
+        assert_eq!(fs::read_to_string(project.join("b.txt")).unwrap(), "two\n");
     }
 }

@@ -1,4 +1,3 @@
-//! The Session's prompt-cache history: one record per `usage` event in its event log.
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use emberloop_core::events::{EventKind, SessionEvent};
@@ -13,7 +12,6 @@ const MAX_LIMIT: usize = 1000;
 
 #[derive(Debug, Deserialize)]
 pub struct UsageQuery {
-    /// The newest this many requests; default 200, at most 1000.
     pub limit: Option<usize>,
 }
 
@@ -23,7 +21,6 @@ pub struct UsageQuery {
 #[serde(rename_all = "camelCase")]
 pub struct UsageRecord {
     pub seq: u64,
-    /// Epoch milliseconds when the event was recorded.
     pub at: u64,
     pub input_tokens: u64,
     pub fresh_input_tokens: u64,
@@ -37,7 +34,6 @@ pub struct UsageRecord {
     pub fold: bool,
 }
 
-/// The record a usage event stands for, or None for any other kind of event.
 pub fn record_from(event: &SessionEvent) -> Option<UsageRecord> {
     if event.kind != EventKind::Usage {
         return None;

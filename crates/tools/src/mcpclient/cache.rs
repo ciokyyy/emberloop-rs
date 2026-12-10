@@ -17,8 +17,6 @@ struct Cached {
     tools: Vec<Tool>,
 }
 
-/// The bytes `key` hashes: the entry fields and Project env that change a server's list,
-/// plus the executable's mtime. `setup` is left out; its effect shows at the next connect.
 fn material(entry: &Entry, project_env: &BTreeMap<String, String>) -> String {
     let command = entry.command.as_deref().unwrap_or_default();
     serde_json::json!({

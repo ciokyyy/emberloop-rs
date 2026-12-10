@@ -1,5 +1,3 @@
-//! Goldfish personas: the read-only list page and the one resolver the proxy calls.
-
 use std::path::Path;
 
 use axum::extract::{Query, State};
@@ -20,19 +18,16 @@ pub fn resolve_persona(
     personas::resolve(global_skills, project_root, persona)
 }
 
-/// Personas visible from `project_root`, in search order.
 pub fn available(global_skills: Option<&Path>, project_root: &Path) -> Vec<Persona> {
     personas::discover(global_skills, project_root)
 }
 
-/// `?project=<id>` picks the project whose roots are searched.
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct PersonasQuery {
     pub project: Option<String>,
 }
 
-/// One installable goldfish persona.
 #[derive(Serialize, ToSchema)]
 #[schema(as = PersonaSummary)]
 pub struct PersonaSummary {

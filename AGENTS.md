@@ -65,5 +65,5 @@ Index paths are repo-relative. Every doc below is listed here or in the child it
 
 - `specs/AGENTS.md` — the specs and the UI mock: phase 1 (agy, Sessions, core tools, one proxy), its tickets and acceptance run
 - `crates/AGENTS.md` — Cargo workspace crates implementation
-- `web/AGENTS.md` — SvelteKit SPA: Projects sidebar, Session feed, image composer, model/context dialog, Settings
+- `web/AGENTS.md` — SvelteKit SPA: Project screen, Session feed, image composer, model/context dialog, Settings
 - `docs/guide/README.md` — index of the usage pages for agents and users in other projects, one per feature

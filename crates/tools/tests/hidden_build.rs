@@ -26,7 +26,6 @@ struct Stub {
     seen: Arc<Mutex<Vec<(String, Value)>>>,
 }
 
-/// A Session server that records every POST and answers `(status, body)`.
 async fn stub(status: u16, body: &'static str) -> Stub {
     let seen: Seen = Arc::new(Mutex::new(Vec::new()));
     let state = (seen.clone(), status, body);

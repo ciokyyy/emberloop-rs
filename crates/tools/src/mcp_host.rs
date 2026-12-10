@@ -1,6 +1,3 @@
-//! The shared MCP host: one registry per Project root (canonical) plus one for `global`
-//! servers, and the loopback link a Session's tool process calls it with.
-
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,22 +11,18 @@ use serde_json::Value;
 use crate::mcpclient::{McpRegistry, Scope, WithinError};
 pub use crate::mcpclient::{CALL_TIMEOUT, CONNECT_TIMEOUT};
 
-/// A shared server unused for this long is stopped by the daemon's reaper.
 pub const IDLE: Duration = Duration::from_secs(600);
 /// Distinct Project roots one host serves; a ninth evicts the least recently used idle one.
 pub const MAX_ROOTS: usize = 8;
 
 struct Pooled {
     registry: Arc<McpRegistry>,
-    /// `mcp.json`'s mtime when this registry was loaded; a change swaps it.
     mtime: Option<SystemTime>,
     env: BTreeMap<String, String>,
     /// When a request last used this root, for LRU eviction.
     used: Instant,
 }
 
-/// The daemon's shared MCP servers. Root-scope servers live per canonical root, global-scope
-/// servers in one registry for the config root, and a Session-scope server is never served here.
 pub struct McpHost {
     mcp_file: Option<PathBuf>,
     config_root: PathBuf,
@@ -260,7 +253,6 @@ impl McpHost {
     }
 }
 
-/// What a tool process calls the daemon's host with: one request per list or call.
 #[derive(Clone)]
 pub struct HostLink {
     client: reqwest::Client,
@@ -364,7 +356,6 @@ fn budget_ms(budget: Duration) -> u64 {
     u64::try_from(budget.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// A list or call failure, with the status and kind the route answers with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostError {
     pub status: u16,

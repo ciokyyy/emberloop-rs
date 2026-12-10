@@ -56,7 +56,6 @@ export const api = {
     call('patch', '/api/sessions/{id}', { path: { id }, json: patch }),
   deleteSession: (id: string) => call('delete', '/api/sessions/{id}', { path: { id } }),
   builds: () => call('get', '/api/builds', {}),
-  /** One Session's linked spec for the spec page. The spec types `state` as a plain string. */
   sessionBuild: (id: string) =>
     call('get', '/api/sessions/{id}/build', { path: { id } }) as Promise<BuildDetail>,
   prompt: (id: string, text: string, images: PromptImage[], files: PromptFile[] = []) =>
@@ -87,7 +86,6 @@ export const api = {
     call('get', '/api/skills', { query: { project: projectId ?? undefined, q, limit } }),
   skillDetail: (name: string) => call('get', '/api/skills/{name}', { path: { name } }),
   skillHistory: (name: string) => call('get', '/api/skills/{name}/history', { path: { name } }),
-  /** The newest `limit` model requests of a Session, oldest first; the server default is 200. */
   sessionUsage: (id: string, limit?: number) =>
     call('get', '/api/sessions/{id}/usage', { path: { id }, query: { limit } }),
   listProviders: () => call('get', '/api/providers', {}),

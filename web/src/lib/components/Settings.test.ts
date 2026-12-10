@@ -19,11 +19,10 @@ const saved: SettingsData = {
     mid: [],
     top: [{ model: 'model', reasoning_effort: 'high' }]
   },
-  proxy_compression: true, ponytail_default_level: 'full', todo_reminders: true,
-  todo_reminders_max: 3, todo_auto_expand: true, todo_hide_when_done: true,
+  proxy_compression: true, ponytail_default_level: 'full',
   max_context_limit: 75, min_pressure_benefit_tokens: 0, emergency_threshold_percent: 95,
   preserve_recent_messages: 4, protected_tools: [], inject_tool: true, inject_nudge: true,
-  tier2_trigger: 1000, tier3_trigger: 2000, base_url: '', ctx_spill_enabled: true
+  tier2_trigger: 1000, tier3_trigger: 2000, base_url: '', allowed_roots: []
 };
 const models: Model[] = [
   { id: 'model', provider: 'pi', label: 'Model', kind: 'chat', efforts: ['low', 'high'],
@@ -135,6 +134,6 @@ it('saves the base URL used for share links and carries the hidden flags through
   await fireEvent.click(view.getByRole('button', { name: 'Save' }));
 
   expect(onsave).toHaveBeenCalledWith(
-    expect.objectContaining({ base_url: 'https://box.ts.net', ctx_spill_enabled: true })
+    expect.objectContaining({ base_url: 'https://box.ts.net', inject_tool: true })
   );
 });

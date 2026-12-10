@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Build the daemon as the next version and write the release files: the raw binary and the
-# `latest.json` manifest `emberloop update` reads. `--publish` uploads them as a GitHub release
-# (latest); without it the files stay in target/release-dist for a look first. `--major` steps the
-# first number; `EMBERLOOP_VERSION=x` pins one. The version is read from the installed release.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,7 +15,6 @@ data_root="${EMBERLOOP_HOME:-$HOME/.local/share/emberloop-rs}"
 version="${EMBERLOOP_VERSION:-$("$data_root/current/emberloop-daemon" update --next-version "${args[@]}")}"
 triple="$(rustc -vV | awk '/^host:/ {print $2}')"
 
-# The daemon embeds web/build at compile time.
 (cd web && bun install --frozen-lockfile && bun run build)
 EMBERLOOP_BUILD_VERSION="$version" cargo build --release -p emberloop-daemon
 reported=$(target/release/emberloop-daemon --version | awk '{print $NF}')

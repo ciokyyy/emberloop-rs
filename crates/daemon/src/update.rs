@@ -44,13 +44,11 @@ pub struct Latest {
 }
 
 impl Latest {
-    /// The artifact for the target this binary was built for, if the release has one.
     pub fn artifact(&self) -> Option<&Artifact> {
         self.targets.get(&target())
     }
 }
 
-/// target is the triple the release names its artifacts by: `<arch>-unknown-<os>-<env>`.
 pub fn target() -> String {
     let arch = std::env::consts::ARCH;
     match std::env::consts::OS {
@@ -304,7 +302,6 @@ fn point_at(_link: &Path, _target: &Path) -> anyhow::Result<()> {
     anyhow::bail!("releases are switched with symlinks, which this platform does not support")
 }
 
-/// activate switches `current` to a stored release; a missing release changes nothing.
 pub fn activate(root: &Path, version: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         release_binary(root, version).is_file(),
@@ -313,7 +310,6 @@ pub fn activate(root: &Path, version: &str) -> anyhow::Result<()> {
     point_at(&root.join("current"), &Path::new("releases").join(version))
 }
 
-/// link_launcher makes `launcher` (the path people and units run) follow `current`.
 pub fn link_launcher(launcher: &Path, root: &Path) -> anyhow::Result<()> {
     let target = current_binary(root);
     if std::fs::read_link(launcher).is_ok_and(|now| now == target) {
@@ -330,7 +326,6 @@ pub fn current_version(root: &Path) -> Option<String> {
     Some(target.file_name()?.to_string_lossy().into_owned())
 }
 
-/// list_releases names the stored versions, oldest first.
 pub fn list_releases(root: &Path) -> Vec<String> {
     let mut versions: Vec<String> = std::fs::read_dir(releases_dir(root))
         .into_iter()
@@ -348,7 +343,6 @@ fn previous_of(versions: &[String], version: &str) -> Option<String> {
     versions.get(at.checked_sub(1)?).cloned()
 }
 
-/// rollback points `current` at the release before it and returns that version.
 pub fn rollback(root: &Path) -> anyhow::Result<String> {
     let current = current_version(root).ok_or_else(|| anyhow::anyhow!("no current release"))?;
     let previous = previous_of(&list_releases(root), &current)
@@ -377,7 +371,6 @@ pub struct InSession {
     pub data_root: PathBuf,
 }
 
-/// in_session reads `EMBERLOOP_SESSION_DIR` (`<data root>/sessions/<id>`).
 pub fn in_session(session_dir: Option<&Path>) -> Option<InSession> {
     let dir = session_dir?;
     let sessions = dir.parent()?;
@@ -405,14 +398,11 @@ pub fn installed_message(from: &str, to: &str, in_session: bool) -> String {
     }
 }
 
-/// What a model inside a Session asked for: the daemon installs it once everything is idle.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstallRequest {
     pub to: String,
-    /// A release to download; `None` for a binary already on this machine (`file`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact: Option<Artifact>,
-    /// A local build, installed as `releases/<to>` without any download.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -509,14 +499,12 @@ pub fn reexec(root: &Path) -> std::io::Error {
         .exec()
 }
 
-/// The marker left for the daemon that starts after a swap.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PendingUpdate {
     pub from: String,
     pub to: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
-    /// Other Sessions that were mid-turn when the swap cut them off; the new daemon resumes them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub also: Vec<String>,
 }
@@ -532,7 +520,6 @@ impl PendingUpdate {
     }
 }
 
-/// The line the re-prompted Session reads when the new build is up.
 pub fn resume_prompt(pending: &PendingUpdate) -> String {
     format!(
         "Updated {} -> {}; the daemon restarted on the new build. Continue where you left off.",
@@ -551,12 +538,10 @@ fn env_path(name: &str, fallback: &str) -> PathBuf {
         })
 }
 
-/// install_root holds `releases/` and `current`.
 pub fn install_root() -> PathBuf {
     env_path("EMBERLOOP_HOME", ".local/share/emberloop-rs")
 }
 
-/// launcher_path is the path people and units run; it follows `current`.
 pub fn launcher_path() -> PathBuf {
     env_path("EMBERLOOP_LAUNCHER", ".local/bin/emberloop-daemon")
 }
@@ -572,7 +557,6 @@ pub fn write_pending(data_root: &Path, pending: &PendingUpdate) -> std::io::Resu
     std::fs::rename(&tmp, &path)
 }
 
-/// take_pending reads the marker and deletes it, so an update is announced exactly once.
 pub fn take_pending(data_root: &Path) -> Option<PendingUpdate> {
     let path = pending_path(data_root);
     let bytes = std::fs::read(&path).ok()?;

@@ -254,3 +254,14 @@ describe('Composer slash commands', () => {
     await waitFor(() => expect(onsubmit).toHaveBeenCalledWith('/ember-flow build it', []));
   });
 });
+
+describe('Composer working glow', () => {
+  it('shows a soft glow over the card only while a turn is running', async () => {
+    const view = setup();
+    expect(screen.queryByTestId('composer-glow')).toBeNull();
+    await view.rerender({ working: true });
+    expect(screen.getByTestId('composer-glow')).toBeTruthy();
+    await view.rerender({ working: false });
+    expect(screen.queryByTestId('composer-glow')).toBeNull();
+  });
+});

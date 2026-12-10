@@ -1,9 +1,6 @@
-//! `claude`'s newline-delimited JSON as `HarnessEvent`s: one pure function over
-//! one line, so the recorded fixtures pin the mapping without a process.
 use harness::HarnessEvent;
 use serde_json::Value;
 
-/// What the CLI reports once at startup: the conversation id and what it loaded.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Init {
     pub session_id: Option<String>,
@@ -13,7 +10,6 @@ pub struct Init {
 }
 
 impl Init {
-    /// True when the server `name` finished connecting; anything else is a refusal.
     pub fn connected(&self, name: &str) -> bool {
         self.mcp_servers
             .iter()
@@ -21,17 +17,13 @@ impl Init {
     }
 }
 
-/// One parsed line: startup facts, or events for the Session.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Output {
     Event(HarnessEvent),
     Init(Init),
-    /// The CLI took a message we wrote (`--replay-user-messages` echoes it): into the running
-    /// turn at a tool boundary, or as the next turn.
     Consumed,
 }
 
-/// Unknown types, unknown subtypes and malformed lines yield nothing, never an error.
 pub fn parse_line(line: &str) -> Vec<Output> {
     let Ok(value) = serde_json::from_str::<Value>(line) else {
         return Vec::new();

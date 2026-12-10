@@ -48,7 +48,6 @@ use crate::event_log::EventLogError;
 use crate::EventLog;
 use emberloop_core::events::{EventKind, SessionEvent};
 
-/// Buffers chunks and writes one AssistantChunk event on flush.
 pub struct CoalescedWriter {
     log: EventLog,
     session_id: String,

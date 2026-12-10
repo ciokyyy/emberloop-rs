@@ -1,4 +1,3 @@
-//! Read pi's own model metadata and model-specific thinking levels, without inference traffic.
 use super::{write_session_files, PiHarness};
 use harness::{HarnessError, HarnessWiring};
 use serde_json::{json, Value};
@@ -67,6 +66,12 @@ impl Rpc {
             let Some(id) = model["id"].as_str() else {
                 continue;
             };
+            if entries
+                .iter()
+                .any(|entry: &ModelDetails| entry.id == format!("{provider}/{id}"))
+            {
+                continue;
+            }
             let efforts = self.efforts(model, provider, id).await?;
             entries.push(ModelDetails {
                 id: format!("{provider}/{id}"),
@@ -106,7 +111,7 @@ impl Rpc {
 }
 
 impl PiHarness {
-    /// The runtime's metadata, not a static approximation of all models' capabilities.
+    // See docs/adr/0080-harnesses-sync-acp-and-pi.md
     pub async fn catalogue(&self) -> Result<Vec<ModelDetails>, HarnessError> {
         let keys = self.keys()?;
         let mut providers: Vec<String> = keys.keys().cloned().collect();
@@ -126,7 +131,6 @@ impl PiHarness {
         let cwd = home.join("work");
         let wiring = HarnessWiring {
             proxy_url: "http://127.0.0.1:9".into(),
-            mcp_url: None,
             mcp_command: None,
             env: Vec::new(),
             resume_token: None,
@@ -134,7 +138,14 @@ impl PiHarness {
             model: None,
             thought_level: None,
         };
-        write_session_files(&home, &cwd, &wiring, &keys, self.auth.as_deref())?;
+        write_session_files(
+            &home,
+            &cwd,
+            &wiring,
+            &keys,
+            self.auth.as_deref(),
+            &self.extra_models(),
+        )?;
         let mut child = Command::new(&self.bin)
             .args(["--mode", "rpc", "--no-builtin-tools", "--offline"])
             .env_clear()

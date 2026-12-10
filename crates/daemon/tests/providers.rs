@@ -82,7 +82,6 @@ async fn the_sign_in_url_reaches_the_panel_and_the_pasted_address_finishes_the_l
     let view = wait_for_login(&login, &started.id, |view| !view.url.is_empty()).await;
     assert_eq!(view.url, url);
 
-    // The pasted address completes the exchange on the fake server.
     let completed = login.complete(&started.id, &url).await.unwrap();
     assert!(matches!(completed.state.as_str(), "running" | "succeeded"));
     let request = request.await.unwrap();

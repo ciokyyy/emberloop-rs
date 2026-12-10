@@ -170,8 +170,8 @@ impl BridgeState {
             "scripts" => self.op_scripts(),
             "script" => self.op_script(args),
             "delete" => self.op_delete(args),
-            "exec_source" => self.op_exec_source(args),
-            "update_exec" => self.op_update_exec(args),
+            "exec_path" => self.op_exec_path(args),
+            "describe" => Self::op_describe(args),
             other => Err(format!("unknown execute operation {other:?}")),
         }
     }
@@ -329,29 +329,26 @@ impl BridgeState {
         fs::remove_file(path).map_err(|_| format!("no saved script {name:?} in {scope} scope"))?;
         Ok(format!("deleted {name}"))
     }
-    fn op_exec_source(&self, args: &Value) -> Result<String, String> {
+    fn op_exec_path(&self, args: &Value) -> Result<String, String> {
         let id = args
             .get("id")
             .and_then(Value::as_u64)
             .filter(|&id| id >= 1)
             .ok_or_else(|| "invalid exec id".to_string())?;
-        let source =
-            fs::read_to_string(self.exec_path(id)).map_err(|_| format!("no saved exec #{id}"))?;
-        Ok(json!({ "source": source }).to_string())
+        let path = self.exec_path(id);
+        if !path.is_file() {
+            return Err(format!("no saved exec #{id}"));
+        }
+        Ok(path.to_string_lossy().into_owned())
     }
 
-    fn op_update_exec(&self, args: &Value) -> Result<String, String> {
-        let code = args.get("code").and_then(Value::as_str).unwrap_or_default();
-        if code.trim().is_empty() {
-            return Err("script source is empty".to_string());
-        }
-        let id = match args.get("id").and_then(Value::as_u64) {
-            Some(id) if id > 0 => id,
-            _ => self.exec_id,
-        };
-        fs::create_dir_all(self.exec_dir()).map_err(|e| e.to_string())?;
-        fs::write(self.exec_path(id), code).map_err(|e| e.to_string())?;
-        Ok(json!({ "id": id }).to_string())
+    fn op_describe(args: &Value) -> Result<String, String> {
+        let name = args.get("name").and_then(Value::as_str).unwrap_or_default();
+        prompts::PROMPT_IDS
+            .iter()
+            .find(|id| prompts::tool_name(id) == Some(name))
+            .map(|id| prompts::default_text(id).to_string())
+            .ok_or_else(|| format!("no description for {name:?}"))
     }
 
     fn flush(&self) {
@@ -416,17 +413,6 @@ fn child_target(tool: &str, args: &Value) -> String {
         "grep" => pick_str(&["pattern", "regex", "query"]),
         "bash" => pick_str(&["command", "cmd", "script"]),
         "find" | "websearch" => pick_str(&["query", "pattern"]),
-        "ctx_search" => obj
-            .get("queries")
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            })
-            .filter(|s| !s.is_empty())
-            .or_else(|| pick_str(&["query"])),
         _ => pick_str(&[
             "path",
             "file_path",
@@ -475,7 +461,6 @@ type RunParts<'a> = std::pin::Pin<
     Box<dyn std::future::Future<Output = ToolResult<(String, Vec<Image>)>> + Send + 'a>,
 >;
 
-/// Runs a script and returns its rendered output plus every image it read in `tools.read`.
 pub fn run_parts<'a>(toolbox: Arc<Toolbox>, args: &'a Value) -> RunParts<'a> {
     Box::pin(async move {
         if crate::IN_SCRIPT.try_with(|_| ()).is_ok() {
@@ -589,7 +574,6 @@ fn prepare_bridge(
     })
 }
 
-/// Owns the socket server and its temp dir for as long as the job runs.
 struct BridgeKeepalive {
     task: tokio::task::JoinHandle<()>,
     dir: PathBuf,
@@ -764,7 +748,7 @@ async fn write_resp(
 
 /// The persistent worker's own protocol: one NDJSON request in, one reply line out, on the
 /// duplicated control descriptors, so a script writing to fd 1 cannot corrupt the framing.
-const REPL_LAUNCHER: &str = r#"import ast, builtins, json, os, sys, traceback, types
+const REPL_LAUNCHER: &str = r#"import ast, builtins, json, os, sys, types
 
 _DIR = sys.argv[1]
 sys.path.insert(0, _DIR)
@@ -785,7 +769,9 @@ def _vars():
         if isinstance(value, types.ModuleType) or isinstance(value, (types.BuiltinFunctionType, types.BuiltinMethodType)):
             continue
         kind = type(value).__name__
-        if isinstance(value, (list, dict, set, tuple, str, bytes)):
+        if isinstance(value, (str, bytes)) and len(value) >= 1_000_000:
+            kind = "%s(%dMB)" % (kind, len(value) // 1_000_000)
+        elif isinstance(value, (list, dict, set, tuple, str, bytes)):
             kind = "%s(%d)" % (kind, len(value))
         parts.append("%s:%s" % (name, kind))
         if len(parts) == 8:
@@ -835,7 +821,7 @@ while True:
             if not isinstance(code, int):
                 print("SystemExit: %r" % (code,), file=sys.stderr)
     except BaseException:
-        traceback.print_exc()
+        sys.stderr.write(tools._format_exception(sys.exc_info()[1]))
         exit_code = 1
     finally:
         try:
@@ -920,7 +906,6 @@ impl ReplWorker {
             }
         });
         let launcher = REPL_LAUNCHER.replace("__AUTO_RETURN_CAP__", &AUTO_RETURN_CAP.to_string());
-        // The runtime env file is sourced by the shell, as it is for `bash` and background jobs.
         let prelude = toolbox.env_prelude();
         let py = python_bin();
         let mut cmd = Command::new("sh");
@@ -1144,16 +1129,7 @@ async fn run_repl(
                 .rss
                 .filter(|&rss| toolbox.repl_rss_warn_bytes().is_some_and(|cap| rss > cap));
             let vars = (!out.vars.is_empty()).then_some(out.vars.as_str());
-            let text = format_output(
-                toolbox,
-                &args.code,
-                &out.stdout,
-                &out.stderr,
-                outcome,
-                out.exec_id,
-                vars,
-                rss,
-            )?;
+            let text = format_output(&out.stdout, &out.stderr, outcome, out.exec_id, vars, rss);
             Ok((format!("{prefix}{text}"), out.images))
         }
         Ok(Err(err)) => {
@@ -1169,15 +1145,13 @@ async fn run_repl(
                 return Err(err);
             };
             let text = format_output(
-                toolbox,
-                &args.code,
                 "",
                 crash.as_deref().unwrap_or(""),
                 ExecOutcome::Exit(-1),
                 exec_id,
                 None,
                 None,
-            )?;
+            );
             Ok((format!("{prefix}{text}"), Vec::new()))
         }
         Err(_) if !acquired.load(Ordering::SeqCst) => Err(ToolError::msg(
@@ -1196,15 +1170,13 @@ async fn run_repl(
                 }
             }
             let text = format_output(
-                toolbox,
-                &args.code,
                 "",
                 "",
                 ExecOutcome::TimedOut(timeout_secs),
                 exec_id.unwrap_or(0),
                 None,
                 None,
-            )?;
+            );
             Ok((format!("{prefix}{text}"), Vec::new()))
         }
     }
@@ -1215,17 +1187,14 @@ enum ExecOutcome {
     TimedOut(u64),
 }
 
-#[allow(clippy::too_many_arguments)]
 fn format_output(
-    toolbox: &Toolbox,
-    code: &str,
     stdout: &str,
     stderr: &str,
     outcome: ExecOutcome,
     exec_id: u64,
     vars: Option<&str>,
     rss: Option<u64>,
-) -> ToolResult<String> {
+) -> String {
     let stderr_part = match outcome {
         ExecOutcome::Exit(code) if code != 0 => tail_lines(stderr, TRACE_TAIL_LINES),
         _ => stderr.to_string(),
@@ -1237,8 +1206,6 @@ fn format_output(
         }
         text.push_str(&stderr_part);
     }
-    let first_line = code.lines().next().unwrap_or("").trim();
-    let mut text = toolbox.maybe_spill(text, &format!("execute {first_line}"))?;
     let tag = match outcome {
         ExecOutcome::TimedOut(secs) => format!("[timed out after {secs}s; saved exec #{exec_id}]"),
         ExecOutcome::Exit(code) if code != 0 => {
@@ -1261,7 +1228,7 @@ fn format_output(
         text.push('\n');
     }
     text.push_str(&footers.join("\n"));
-    Ok(text)
+    text
 }
 
 fn tail_lines(s: &str, n: usize) -> String {
@@ -1323,13 +1290,50 @@ fn build_tools_py(sock_path: &Path, mcp_json: &str, exec_path: &Path) -> String 
 
 const TOOLS_PY: &str = r#"import json as _json
 import linecache as _linecache
+import re as _re
 import socket as _socket
 import sys as _sys
 import threading as _threading
+import traceback as _traceback
 from concurrent.futures import ThreadPoolExecutor as _ThreadPoolExecutor
 
 class ToolError(Exception):
     pass
+
+def _frame_label(name):
+    m = _re.search(r"[/\\]exec[/\\](\d+)\.py$", name)
+    return "exec #" + m.group(1) if m else name
+
+def _format_exception(exc):
+    frames = [f for f in _traceback.extract_tb(exc.__traceback__) if f.filename not in ("<string>", __file__) and not f.filename.startswith("<frozen ")]
+    lines = []
+    if len(frames) > 8:
+        lines.append("... %d earlier frames hidden" % (len(frames) - 8))
+        frames = frames[-8:]
+    for f in frames:
+        source = (f.line or "").strip()
+        if len(source) > 200:
+            source = source[:199] + "…"
+        where = "" if f.name == "<module>" else " in " + f.name
+        lines.append("%s line %d%s: %s" % (_frame_label(f.filename), f.lineno, where, source))
+    if isinstance(exc, SyntaxError):
+        if exc.lineno:
+            text = (exc.text or "").rstrip("\n")
+            shown = text.lstrip()
+            head = "%s line %d: " % (_frame_label(exc.filename or ""), exc.lineno)
+            lines.append(head + shown)
+            if exc.offset:
+                lines.append(" " * (len(head) + max(exc.offset - 1 - (len(text) - len(shown)), 0)) + "^")
+        message = exc.msg
+    else:
+        message = str(exc)
+    lines.append(type(exc).__name__ + (": " + message if message else ""))
+    return "\n".join(lines) + "\n"
+
+def _excepthook(kind, exc, tb):
+    _sys.stderr.write(_format_exception(exc))
+
+_sys.excepthook = _excepthook
 
 _SOCKET_PATH = __SOCKET_PATH__
 _EXEC_ID = 0
@@ -1342,7 +1346,7 @@ _tls = _threading.local()
 _run_depth = 0
 
 _BASE_SPECS = {
-    "read": {"sig": "read(path, limit, offset)", "desc": "Read a file, directory, ctx: handle, URL or skill path. A goldfish reads only the Project, the skill roots and its own Session directory."},
+    "read": {"sig": "read(path, limit, offset)", "desc": "Read a file, directory, URL or skill path. A goldfish reads only the Project, the skill roots and its own Session directory."},
     "grep": {"sig": "grep(pattern, case_insensitive, context, glob, max_results, output_mode, path)", "desc": "Search files with regex."},
     "edit": {"sig": "edit(input)", "desc": "Apply line-anchored hashline edits. A skill changes through its root-named el://skills path."},
     "write": {"sig": "write(path, content)", "desc": "Write a whole file, creating parent directories. ~ expands from HOME. A skill is written through its root-named el://skills path."},
@@ -1356,6 +1360,7 @@ _BASE_SPECS = {
     "result": {"sig": "result(id)", "desc": "Retrieve all reports from a subagent."},
     "submit": {"sig": "submit(status, report, summary)", "desc": "Send a new report to the parent Session."},
     "retry_call": {"sig": "retry_call(id, set, patches)", "desc": "Retry failed call #id with field overrides or string patches."},
+    "skill_search": {"sig": "skill_search(query, limit)", "desc": "Rank skills by one or more words."},
 }
 _MCP = __MCP__
 _SPECS = dict(_BASE_SPECS)
@@ -1432,7 +1437,7 @@ def _exchange(payload):
         raise ToolError("execute bridge closed")
     resp = _json.loads(line)
     if resp.get("error"):
-        raise ToolError(resp["error"])
+        raise ToolError(_re.sub(r" \(os error \d+\)", "", resp["error"]))
     return resp.get("result", "")
 
 def _call(tool, args):
@@ -1465,6 +1470,15 @@ def write(path=None, content=None, **kwargs):
 def bash(command=None, **kwargs):
     if command is not None: kwargs["command"] = command
     return _call("bash", kwargs)
+
+def sh(cmd, timeout=None):
+    args = {"command": cmd}
+    if timeout is not None: args["timeout"] = timeout
+    text = _call("bash", args)
+    header, _, body = text.partition("\n")
+    if header != "exit code: 0":
+        raise ToolError(text)
+    return body
 
 def background(action=None, **kwargs):
     if action is not None: kwargs["action"] = action
@@ -1524,11 +1538,18 @@ def run(name, **args):
     global _run_depth
     if _run_depth >= 4:
         raise ToolError("saved scripts nest at most 4 deep")
-    source = _json.loads(_op("script", {"name": name})).get("source", "")
+    if name.endswith(".py"):
+        with open(name) as f:
+            source = f.read()
+        label = name
+        _linecache.checkcache(name)
+    else:
+        source = _json.loads(_op("script", {"name": name})).get("source", "")
+        label = "<script %s>" % name
     scope = {"tools": _sys.modules[__name__], "args": args, "result": None}
     _run_depth += 1
     try:
-        exec(compile(source, "<script %s>" % name, "exec"), scope)
+        exec(compile(source, label, "exec"), scope)
     finally:
         _run_depth -= 1
     return scope.get("result")
@@ -1542,41 +1563,8 @@ def _parse_exec_id(exec_id):
         raise ToolError("invalid exec id %r" % (exec_id,))
     return eid
 
-def exec_source(exec_id):
-    eid = _parse_exec_id(exec_id)
-    return _json.loads(_op("exec_source", {"id": eid})).get("source", "")
-
-def rerun(exec_id, patches=None):
-    global _run_depth
-    if _run_depth >= 4:
-        raise ToolError("saved scripts nest at most 4 deep")
-    eid = _parse_exec_id(exec_id)
-    source = _json.loads(_op("exec_source", {"id": eid})).get("source", "")
-    if patches:
-        items = list(patches.items()) if isinstance(patches, dict) else list(patches)
-        for pair in items:
-            if not isinstance(pair, (list, tuple)) or len(pair) != 2:
-                raise ToolError("each patch must be an (old, new) pair")
-            old, new = pair
-            if not isinstance(old, str) or not isinstance(new, str) or not old:
-                raise ToolError("patch old/new must be strings and old non-empty")
-            count = source.count(old)
-            if count == 0:
-                raise ToolError("patch target not found in exec #%d: %r" % (eid, old[:80]))
-            if count > 1:
-                raise ToolError("patch target matched %d times in exec #%d; add more context" % (count, eid))
-            source = source.replace(old, new, 1)
-    if _run_depth == 0:
-        _op("update_exec", {"id": eid, "code": source})
-        _linecache.checkcache(_EXEC_PATH)
-    path = _EXEC_PATH if eid == _EXEC_ID else "<exec #%d>" % eid
-    scope = {"__name__": "__main__", "tools": _sys.modules[__name__], "result": None}
-    _run_depth += 1
-    try:
-        exec(compile(source, path, "exec"), scope)
-    finally:
-        _run_depth -= 1
-    return scope.get("result")
+def exec_path(exec_id):
+    return _op("exec_path", {"id": _parse_exec_id(exec_id)})
 
 def search(query=""):
     q = (query or "").lower()
@@ -1594,10 +1582,18 @@ def help(name):
     spec = _SPECS.get(name)
     if spec is None:
         return "unknown tool %r; available: %s" % (name, ", ".join(sorted(_SPECS)))
-    return "%s:\n%s" % (spec["sig"], spec["desc"])
+    text = spec["desc"]
+    if name in _BASE_SPECS:
+        try:
+            text = _op("describe", {"name": name})
+        except ToolError:
+            pass
+    return "%s:\n%s" % (spec["sig"], text)
 
 def __getattr__(name):
     target = _MCP["aliases"].get(name)
+    if target is None and name in _SPECS:
+        target = name
     if target is None:
         pending = _MCP.get("pending") or {}
         if pending:
@@ -1643,6 +1639,22 @@ mod tests {
         .await
         .unwrap();
         assert!(loaded.contains("lines"), "got: {loaded}");
+    }
+
+    #[tokio::test]
+    async fn every_known_tool_is_a_tools_attribute() {
+        let dir = tempfile::tempdir().unwrap();
+        let spill = tempfile::tempdir().unwrap();
+        let tb = Arc::new(
+            Toolbox::new(ToolConfig::new(dir.path(), spill.path().join("spill"))).unwrap(),
+        );
+        let out = run(
+            tb,
+            &json!({"code": "import tools\nprint(callable(tools.retry_call), callable(tools.skill_search))"}),
+        )
+        .await
+        .unwrap();
+        assert!(out.contains("True True"), "got: {out}");
     }
 
     #[tokio::test]
@@ -1803,99 +1815,211 @@ print(json.dumps(out))
     }
 
     #[tokio::test]
-    async fn execute_saves_scripts_and_reruns_with_patches() {
+    async fn a_saved_exec_is_a_file_that_run_executes_after_an_edit() {
         let dir = tempfile::tempdir().unwrap();
         let session = tempfile::tempdir().unwrap();
         let tb = Arc::new(
             Toolbox::new(ToolConfig::new(dir.path(), session.path().join("spill"))).unwrap(),
         );
 
-        let first = run(
-            Arc::clone(&tb),
-            &json!({
-                "code": "a = 10\nb = 0\nc = 5\nprint(a // b)\nprint(a // c)"
-            }),
-        )
-        .await
-        .unwrap();
+        let first = run(Arc::clone(&tb), &json!({"code": "print(10 // 0)"}))
+            .await
+            .unwrap();
         assert!(
             first.contains("[exit status 1; saved exec #1]"),
             "got: {first}"
         );
-        assert!(session.path().join("exec/1.py").exists());
 
         let second = run(
             Arc::clone(&tb),
             &json!({
-                "code": "import tools\ntools.rerun(1, patches=[('b = 0', 'b = 2'), ('c = 5', 'c = 0')])"
+                "code": "import tools\np = tools.exec_path(1)\nopen(p, 'w').write('print(10 // 5)')\ntools.run(p)"
             }),
         )
         .await
         .unwrap();
-        assert!(second.contains("5"), "got: {second}");
-        assert!(
-            second.contains("[exit status 1; saved exec #2]"),
-            "got: {second}"
-        );
-        let saved_one = fs::read_to_string(session.path().join("exec/1.py")).unwrap();
-        assert!(saved_one.contains("b = 2"), "got: {saved_one}");
+        assert!(second.contains("2\n"), "got: {second}");
+        assert!(second.contains("[saved exec #2]"), "got: {second}");
 
+        fs::write(dir.path().join("other.py"), "result = args['x'] * 2").unwrap();
         let third = run(
             Arc::clone(&tb),
-            &json!({
-                "code": "import tools\ntools.rerun(1, patches=[('c = 0', 'c = 5')])"
-            }),
+            &json!({"code": "import tools\nprint(tools.run('other.py', x=21))"}),
         )
         .await
         .unwrap();
-        assert!(third.contains("5\n2"), "got: {third}");
-        assert!(third.contains("[saved exec #3]"), "got: {third}");
+        assert!(third.contains("42"), "got: {third}");
     }
 
     #[tokio::test]
-    async fn execute_rerun_rejects_missing_or_ambiguous_patches_and_exposes_source() {
+    async fn a_script_error_shows_the_script_frame_and_no_harness_noise() {
         let dir = tempfile::tempdir().unwrap();
-        let session = tempfile::tempdir().unwrap();
+        let spill = tempfile::tempdir().unwrap();
         let tb = Arc::new(
-            Toolbox::new(ToolConfig::new(dir.path(), session.path().join("spill"))).unwrap(),
+            Toolbox::new(ToolConfig::new(dir.path(), spill.path().join("spill"))).unwrap(),
         );
-
-        let first = run(
-            Arc::clone(&tb),
-            &json!({"code": "x = 1\ny = 1\nprint(x + y)"}),
+        let out = run(
+            tb,
+            &json!({"code": "import tools\ntools.read('nope.txt')\n"}),
         )
         .await
         .unwrap();
-        assert!(first.contains("[saved exec #1]"), "got: {first}");
+        assert!(out.contains("tools.read('nope.txt')"), "got: {out}");
+        assert!(out.contains("ToolError: "), "got: {out}");
+        for noise in ["_exchange", "tools.py", "<string>", "os error"] {
+            assert!(!out.contains(noise), "{noise} in: {out}");
+        }
+    }
 
-        let missing = run(
-            Arc::clone(&tb),
-            &json!({"code": "import tools\ntools.rerun(1, patches=[('nope', 'z')])"}),
+    #[tokio::test]
+    async fn a_failed_edit_inside_a_script_has_no_retry_call_hint() {
+        let dir = tempfile::tempdir().unwrap();
+        let spill = tempfile::tempdir().unwrap();
+        let tb = Arc::new(
+            Toolbox::new(ToolConfig::new(dir.path(), spill.path().join("spill"))).unwrap(),
+        );
+        let out = run(
+            tb,
+            &json!({"code": "import tools\ntools.edit(input='bogus')"}),
         )
         .await
         .unwrap();
-        assert!(missing.contains("patch target not found"), "got: {missing}");
+        assert!(out.contains("missing header"), "got: {out}");
+        assert!(!out.contains("retry_call"), "got: {out}");
+    }
+
+    async fn failing_script(code: &str) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let spill = tempfile::tempdir().unwrap();
+        let tb = Arc::new(
+            Toolbox::new(ToolConfig::new(dir.path(), spill.path().join("spill"))).unwrap(),
+        );
+        run(tb, &json!({ "code": code })).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_error_prints_exec_frames_and_one_final_line() {
+        let out = failing_script("import tools\ntools.read('nope.txt')\n").await;
         assert!(
-            missing.contains("[exit status 1; saved exec #2]"),
-            "got: {missing}"
+            out.contains("exec #1 line 2: tools.read('nope.txt')\nToolError: "),
+            "got: {out}"
         );
+        let out = failing_script("def helper():\n    raise ValueError('bad')\nhelper()\n").await;
+        assert!(
+            out.contains(
+                "exec #1 line 3: helper()\nexec #1 line 2 in helper: raise ValueError('bad')\nValueError: bad\n"
+            ),
+            "got: {out}"
+        );
+        for noise in ["Traceback", "File \"", "~~~", "^^^"] {
+            assert!(!out.contains(noise), "{noise} in: {out}");
+        }
+    }
 
-        let ambiguous = run(
+    #[tokio::test]
+    async fn an_error_message_keeps_its_lines_and_may_be_empty() {
+        let out = failing_script("raise RuntimeError('a\\nb')").await;
+        assert!(out.contains("RuntimeError: a\nb\n"), "got: {out}");
+        let out = failing_script("raise RuntimeError()").await;
+        assert!(out.contains("RuntimeError\n"), "got: {out}");
+        assert!(!out.contains("RuntimeError:"), "got: {out}");
+    }
+
+    #[tokio::test]
+    async fn an_error_shows_the_final_exception_without_its_chain() {
+        let out = failing_script(
+            "try:\n    raise KeyError('inner')\nexcept KeyError as e:\n    raise ValueError('outer') from e\n",
+        )
+        .await;
+        assert!(out.contains("ValueError: outer"), "got: {out}");
+        for chain in ["KeyError", "direct cause"] {
+            assert!(!out.contains(chain), "{chain} in: {out}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_syntax_error_names_the_line_and_keeps_its_caret() {
+        let out = failing_script("x = 1\ny = (\n").await;
+        assert!(out.contains("exec #1 line 2: y = (\n"), "got: {out}");
+        assert!(out.contains("^\nSyntaxError: "), "got: {out}");
+        assert!(!out.contains("File \""), "got: {out}");
+    }
+
+    #[tokio::test]
+    async fn deep_and_long_frames_are_cut() {
+        let out = failing_script(
+            "def f(n):\n    if n:\n        f(n - 1)\n    else:\n        raise ValueError('deep')\nf(11)\n",
+        )
+        .await;
+        assert!(out.contains("... 5 earlier frames hidden\n"), "got: {out}");
+        assert_eq!(out.matches("exec #1 line").count(), 8, "got: {out}");
+        let long = format!("raise ValueError('{}')", "x".repeat(300));
+        let out = failing_script(&long).await;
+        let frame = out
+            .lines()
+            .find(|l| l.starts_with("exec #1 line 1: "))
+            .unwrap();
+        assert!(
+            frame.chars().count() < 240 && frame.ends_with('\u{2026}'),
+            "got: {frame}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stdlib_frame_keeps_its_path() {
+        let out = failing_script("import json\njson.loads('{')\n").await;
+        assert!(
+            out.contains("exec #1 line 2: json.loads('{')"),
+            "got: {out}"
+        );
+        assert!(out.contains("JSONDecodeError: "), "got: {out}");
+        assert!(out.contains("json/decoder.py line "), "got: {out}");
+    }
+
+    #[tokio::test]
+    async fn a_background_script_prints_the_same_error_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let spill = tempfile::tempdir().unwrap();
+        let tb = Arc::new(
+            Toolbox::new(ToolConfig::new(dir.path(), spill.path().join("spill"))).unwrap(),
+        );
+        let started = run(
             Arc::clone(&tb),
-            &json!({"code": "import tools\ntools.rerun(1, patches=[('= 1', '= 2')])"}),
+            &json!({"code": "import tools\ntools.read('nope.txt')\n", "background": true}),
         )
         .await
         .unwrap();
-        assert!(ambiguous.contains("matched 2 times"), "got: {ambiguous}");
-
-        let inspected = run(
-            Arc::clone(&tb),
-            &json!({"code": "import tools\nprint(tools.exec_source(1).splitlines()[2])"}),
+        let id = started.split_whitespace().nth(3).unwrap().to_string();
+        tb.call(
+            "background",
+            &json!({"action": "wait", "id": id, "timeout": 10}),
         )
         .await
         .unwrap();
-        assert!(inspected.contains("print(x + y)"), "got: {inspected}");
-        assert!(inspected.contains("print(x + y)"), "got: {inspected}");
+        let log = tb
+            .call("background", &json!({"action": "read", "id": id}))
+            .await
+            .unwrap();
+        assert!(
+            log.contains("exec #1 line 2: tools.read('nope.txt')\nToolError: "),
+            "{log}"
+        );
+        for noise in ["Traceback", "File \"", "runpy", "<string>"] {
+            assert!(!log.contains(noise), "{noise} in: {log}");
+        }
+    }
+
+    #[tokio::test]
+    async fn help_prints_the_full_description_of_a_built_in_tool() {
+        let out =
+            failing_script("import tools\nprint(tools.help('edit'))\nprint(tools.help('nope'))")
+                .await;
+        assert!(
+            out.contains("edit(input):\nApply a hashline patch"),
+            "got: {out}"
+        );
+        assert!(out.contains("PUT N.=M:"), "got: {out}");
+        assert!(out.contains("unknown tool 'nope'"), "got: {out}");
     }
 
     #[tokio::test]
@@ -2066,6 +2190,21 @@ print(json.dumps(out))
     }
 
     #[tokio::test]
+    async fn vars_shows_a_large_string_in_megabytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let spill = tempfile::tempdir().unwrap();
+        let tb = basic_toolbox(dir.path(), spill.path());
+        let out = run(
+            tb,
+            &json!({"code": "big = 'a' * 5_000_000\nsmall = 'a' * 10"}),
+        )
+        .await
+        .unwrap();
+        assert!(out.contains("big:str(5MB)"), "got: {out}");
+        assert!(out.contains("small:str(10)"), "got: {out}");
+    }
+
+    #[tokio::test]
     async fn reset_matrix_clears_state_and_rejects_background() {
         let dir = tempfile::tempdir().unwrap();
         let spill = tempfile::tempdir().unwrap();
@@ -2099,6 +2238,36 @@ print(json.dumps(out))
 
         let empty = run(Arc::clone(&tb), &json!({})).await.unwrap_err();
         assert!(empty.to_string().contains("code is required"), "{empty}");
+    }
+
+    #[tokio::test]
+    async fn tools_sh_survives_a_reset_and_raises_on_a_failing_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let spill = tempfile::tempdir().unwrap();
+        let tb = basic_toolbox(dir.path(), spill.path());
+
+        run(
+            Arc::clone(&tb),
+            &json!({"code": "def helper():\n    return 'mine'\nprint(helper())"}),
+        )
+        .await
+        .unwrap();
+
+        let after = run(
+            Arc::clone(&tb),
+            &json!({"reset": true, "code": "import tools\nprint(tools.sh('echo hello'))"}),
+        )
+        .await
+        .unwrap();
+        assert!(after.contains("\nhello\n"), "got: {after}");
+
+        let failed = run(
+            Arc::clone(&tb),
+            &json!({"code": "import tools\ntools.sh('exit 3')"}),
+        )
+        .await
+        .unwrap();
+        assert!(failed.contains("exit code: 3"), "got: {failed}");
     }
 
     #[tokio::test]

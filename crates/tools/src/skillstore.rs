@@ -14,7 +14,6 @@ use crate::{ToolError, ToolResult, Toolbox};
 const KEEP_BACKUPS: usize = 10;
 /// The only folders a supporting file may sit in.
 pub const SUPPORT_DIRS: [&str; 4] = ["references", "templates", "scripts", "assets"];
-/// One JSON line per skill write and per `view`, in each skills root.
 pub const USAGE_LOG: &str = ".usage.jsonl";
 
 pub fn now_secs() -> u64 {

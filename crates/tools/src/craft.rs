@@ -1,7 +1,7 @@
 //! The ArtCraft apps that ship both an MCP server and a web bundle.
 //!
-//! Kept in step with `scripts/verify-craft.tsv`; `filmcraft` stays out (D8) and
-//! `anicraft` has no web bundle, so neither is listed here.
+//! Kept in step with `scripts/verify-craft.tsv`; `filmcraft` stays out and `anicraft` has no web
+//! bundle, so neither is listed here.
 
 use serde_json::{json, Value};
 
@@ -13,7 +13,6 @@ pub struct Craft {
     pub url: &'static str,
 }
 
-/// Every verified Craft app except `figcraft`, which the daemon configures itself.
 pub const APPS: &[Craft] = &[
     Craft {
         name: "cadcraft",
@@ -139,7 +138,6 @@ pub fn web_root() -> std::path::PathBuf {
     )
 }
 
-/// The editor's path under the daemon when its bundle sits in `root`, else nothing.
 pub fn editor(root: &std::path::Path, name: &str) -> Option<String> {
     root.join(name)
         .join("index.html")

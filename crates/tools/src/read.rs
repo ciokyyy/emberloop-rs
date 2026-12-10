@@ -68,32 +68,6 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// `ctx:<handle>` optionally followed by `:<start>-<end>`, `:<line>` or `:<line>+<count>`.
-fn parse_ctx(raw: &str) -> Option<(&str, Option<&str>)> {
-    let rest = raw.strip_prefix("ctx:")?;
-    match rest.split_once(':') {
-        Some((handle, range)) if !handle.is_empty() => Some((handle, Some(range))),
-        Some(_) => None,
-        None if rest.is_empty() => None,
-        None => Some((rest, None)),
-    }
-}
-
-fn parse_ctx_range(range: &str) -> Option<(usize, usize)> {
-    if let Some((start, end)) = range.split_once('-') {
-        let start = start.parse::<usize>().ok()?;
-        let end = end.parse::<usize>().ok()?;
-        return Some((start, end.max(start)));
-    }
-    if let Some((start, extra)) = range.split_once('+') {
-        let start = start.parse::<usize>().ok()?;
-        let extra = extra.parse::<usize>().ok()?;
-        return Some((start, start + extra));
-    }
-    let line = range.parse::<usize>().ok()?;
-    Some((line, line))
-}
-
 /// Lines a plain read shows; `path:raw` asks for the whole file. Skills are never capped.
 pub(crate) const DEFAULT_LINES: usize = 300;
 
@@ -108,9 +82,6 @@ fn split_raw(raw: &str) -> (String, bool) {
 pub fn run(toolbox: &Toolbox, args: &Value) -> ToolResult<String> {
     let args: ReadArgs = serde_json::from_value(args.clone())?;
     let (path_arg, raw) = split_raw(&args.path);
-    if let Some((handle, range)) = parse_ctx(&path_arg) {
-        return read_ctx(toolbox, handle, range, args.offset, args.limit, args.plain);
-    }
     if let Some(target) = skillpath::parse(&path_arg) {
         return read_skill(toolbox, &target, args.offset, args.limit);
     }
@@ -133,40 +104,6 @@ pub fn run(toolbox: &Toolbox, args: &Value) -> ToolResult<String> {
     Ok(rendered)
 }
 
-fn read_ctx(
-    toolbox: &Toolbox,
-    handle: &str,
-    range: Option<&str>,
-    offset: usize,
-    limit: usize,
-    plain: bool,
-) -> ToolResult<String> {
-    let path = toolbox
-        .overflow
-        .path(handle)
-        .ok_or_else(|| ToolError::msg(format!("unknown ctx handle {handle:?}")))?;
-    let text = fs::read_to_string(&path)?;
-    let lines = lines_of(&text);
-    let (start, end) = match range {
-        Some(range) => {
-            let (start, end) = parse_ctx_range(range).ok_or_else(|| {
-                ToolError::msg(format!("invalid ctx range {range:?}; use N, N-M or N+M"))
-            })?;
-            window(&lines, start, end.saturating_sub(start) + 1)
-        }
-        None => window(&lines, offset, limit),
-    };
-    if plain {
-        return Ok(render_plain(&lines, &text, start, end));
-    }
-    Ok(render_window(
-        &format!("ctx:{handle}"),
-        &lines,
-        start,
-        end,
-        false,
-    ))
-}
 fn read_skill(
     toolbox: &Toolbox,
     target: &skillpath::SkillPath,
@@ -208,12 +145,9 @@ fn read_skill(
     Ok(rendered)
 }
 
-/// Input bytes of a skill one tool result may carry. pi cuts a model-facing MCP result over 20 KB
-/// (`crates/pi-mcp/src/output.rs`) and no setting raises it, so a skill pages instead of losing its
-/// middle; the numbered output of this budget stays under that.
+/// See docs/adr/0078-tools-runtime-skills-and-mcp.md.
 const SKILL_PAGE_BYTES: usize = 16 * 1024;
 
-/// How many lines from `offset` fit one skill page, at least one.
 fn skill_page(text: &str, offset: usize) -> usize {
     let mut bytes = 0;
     let mut lines = 0;
@@ -358,8 +292,6 @@ fn render_plain(lines: &[&str], text: &str, start: usize, end: usize) -> String 
     out
 }
 
-/// Any path `read` opens for this caller: `~` expands from `HOME`, a relative path joins the
-/// project root, and a goldfish is confined to its allowlist.
 pub fn resolve(toolbox: &Toolbox, raw: &str) -> ToolResult<PathBuf> {
     toolbox.resolve_read(raw)
 }
@@ -427,37 +359,6 @@ mod tests {
 
         let raw = run(&toolbox, &json!({"path": "a.txt:raw", "plain": true})).unwrap();
         assert_eq!(raw, "one\ntwo\nthree");
-    }
-
-    #[test]
-    fn plain_read_of_a_ctx_handle_omits_the_header() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut config = ToolConfig::new(dir.path().join("project"), dir.path().join("spill"));
-        config.ctx_spill_enabled = true;
-        config.overflow_threshold = 40;
-        fs::create_dir_all(&config.root).unwrap();
-        let toolbox = Toolbox::new(config).unwrap();
-        let big = (1..=40).map(|n| format!("line {n}\n")).collect::<String>();
-        let stub = toolbox.maybe_spill(big, "test").unwrap();
-        let handle = stub
-            .split_whitespace()
-            .find(|word| word.starts_with("ctx:"))
-            .and_then(|word| word.split(':').nth(1))
-            .expect("handle")
-            .to_string();
-
-        let plain = run(
-            &toolbox,
-            &json!({"path": format!("ctx:{handle}:2-3"), "plain": true}),
-        )
-        .unwrap();
-        assert_eq!(plain, "line 2\nline 3\n");
-
-        let numbered = run(&toolbox, &json!({"path": format!("ctx:{handle}:2-3")})).unwrap();
-        assert!(
-            numbered.starts_with(&format!("[ctx:{handle}]")),
-            "{numbered}"
-        );
     }
 
     #[test]

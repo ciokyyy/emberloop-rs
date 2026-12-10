@@ -156,7 +156,6 @@ export function embedFiles(root: HTMLElement) {
   }
 }
 
-/** Svelte action: re-embeds whenever the rendered HTML changes. */
 export function fileEmbeds(node: HTMLElement, _html?: string) {
   embedFiles(node);
   return { update: () => embedFiles(node) };

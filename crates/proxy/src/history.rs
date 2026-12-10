@@ -1,6 +1,6 @@
-//! The Session's history state behind one lock: splices, `ctx` handles, compressed blocks, the
-//! nudge gate and the carried turns. `prepare` is the one pipeline; every other entry point is a
-//! step of it or a write the caller makes after upstream accepted a request.
+//! The Session's history state behind one lock: splices, compressed blocks, the nudge gate and the
+//! carried turns. `prepare` is the one pipeline; every other entry point is a step of it or a
+//! write the caller makes after upstream accepted a request.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -18,7 +18,6 @@ use crate::compressor::{
     foldable_runs, CompressCall, CompressPolicy, Compressor, CompressorStatus, DecompressCall,
     NativeCompressor, SearchReport,
 };
-use crate::ctx::CtxStore;
 use crate::marker;
 use crate::nudge::{self, NudgeConfig, NudgeKind, NudgeState};
 use crate::server::ProxyError;
@@ -33,7 +32,6 @@ use crate::wire::{
 /// One Session's history, guarded as a whole so a request, a fold and a steer cannot interleave.
 pub(crate) struct History {
     splices: SpliceStore,
-    ctx: CtxStore,
     compressor: Box<dyn Compressor>,
     nudge: NudgeState,
     /// Core turns of the last request the model saw, so a new harness conversation can carry them.
@@ -45,7 +43,6 @@ pub(crate) struct History {
     spill: PathBuf,
 }
 
-/// Everything one request needs from the Session that is not history state.
 pub(crate) struct Prepare<'a> {
     pub wire: WireKind,
     pub settings: &'a Settings,
@@ -56,12 +53,9 @@ pub(crate) struct Prepare<'a> {
     pub global_rules: &'a str,
     pub role: Option<&'a str>,
     pub goldfish: Option<&'a GoldfishPersona>,
-    /// Snapshot; the atomic itself stays in `SessionRuntime`.
     pub last_input_tokens: u64,
 }
 
-/// What `prepare` leaves for the caller: events, the gate commit and the sticky flag are the
-/// caller's job.
 pub(crate) struct PrepareOutcome {
     pub nudge: Option<NudgeReport>,
     /// The nudge gate as this request left it; the caller commits it on success.
@@ -87,13 +81,10 @@ pub(crate) struct GoldfishPersona {
 }
 
 impl History {
-    /// Derives `nudge.json`/`ctx.jsonl` beside the splices file, exactly as `SessionRuntime::new`
-    /// does.
+    /// Derives `nudge.json` beside the splices file, exactly as `SessionRuntime::new` does.
     pub(crate) fn open(spill: &Path, splices_file: &Path) -> Result<Self, ProxyError> {
         let nudge_file = splices_file.with_file_name("nudge.json");
-        let ctx_file = splices_file.with_file_name("ctx.jsonl");
         Ok(Self {
-            ctx: CtxStore::open(spill, ctx_file),
             splices: SpliceStore::open(splices_file),
             compressor: Box::new(NativeCompressor::new(spill).map_err(ProxyError::Compression)?),
             nudge: nudge::load(&nudge_file),
@@ -106,7 +97,7 @@ impl History {
     }
 
     /// The whole preparation of one request, in the order the history depends on: shapes first
-    /// (tools, prompts), then the stored history (carried turns, `ctx`, folds, splices), then the
+    /// (tools, prompts), then the stored history (carried turns, folds, splices), then the
     /// preflight backstop and finally the nudge.
     pub(crate) fn prepare(
         &mut self,
@@ -167,11 +158,6 @@ impl History {
         };
         if !self.carried.is_empty() {
             contents = carry::join(self.carried.clone(), contents);
-        }
-        // Arrival replacement runs first when enabled: a fold stores the `ctx` handle, so a later request must
-        // carry the handle again before the fold's stored turns can be matched.
-        if settings.ctx_spill_enabled {
-            self.ctx.apply(&mut contents);
         }
         // A fold was chosen over the history as the model saw it, steers and proxy pairs included, so
         // its stored turns include them. The harness resends its own history without them: the block
@@ -462,7 +448,6 @@ fn has_tool_result(contents: &[Value]) -> bool {
     })
 }
 
-/// The id of the first part of `kind` (a call or a result) across the turns.
 fn first_part_id(turns: &[Value], kind: &str) -> Option<String> {
     turns
         .iter()
@@ -663,7 +648,6 @@ mod tests {
         ];
         let mut request = body(harness.clone());
         let settings = Settings {
-            ctx_spill_enabled: false,
             preserve_recent_messages: 0,
             ..Default::default()
         };
@@ -698,8 +682,10 @@ mod tests {
         assert_eq!(contents[2]["parts"][0]["functionResponse"]["id"], "call_1");
         let report = outcome.nudge.expect("the nudge fires on a heavy usage");
         assert_eq!(report.kind, "pressure");
-        let last = contents.last().unwrap()["parts"][0]["text"]
-            .as_str()
+        let last = contents.last().unwrap()["parts"]
+            .as_array()
+            .and_then(|parts| parts.last())
+            .and_then(|part| part["text"].as_str())
             .unwrap();
         assert!(
             last.starts_with("⚠️ Context limit reached"),
@@ -787,7 +773,6 @@ mod tests {
         let (dir, mut history) = history();
         let pins = pins();
         let settings = Settings {
-            ctx_spill_enabled: false,
             ..Default::default()
         };
         let mut first = body(vec![

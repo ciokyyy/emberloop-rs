@@ -1,6 +1,12 @@
 # A turn that stops without answering
 
-Symptom: the prompt is accepted, status goes `working` then `idle` within about a second, no assistant text arrives, and no `usage` event is written for that prompt (`status` carries `stopReason: "end_turn"` with `usage: null`). The request never reached a model, so the event journal has no cause in it.
+Symptom: the prompt is accepted, status goes `working` then `idle` within about a second, no assistant text arrives, and no `usage` event is written for that prompt (`status` carries `stopReason: "end_turn"` with `usage: null` or an all-zero object). The request never reached a model, so the event journal has no cause in it.
+
+## A subagent's empty turn may be the proxy's accepted submit
+
+A subagent or reviewer can go `working` to `idle` in under a second with `stopReason: "end_turn"` and an all-zero `usage` object because the proxy synthesized the turn, not because the provider failed. Check `crates/proxy/src/submit.rs::accepted`: when a subagent request's last core turn ends with an accepted `submit` tool result, `handle_generation` returns an empty assistant turn without calling upstream. A follow-up prompt can share that same Anthropic user turn with the submit result; `accepted` must require the result to be the last part of the last turn. If it matches any `functionResponse`, every later prompt gets an empty turn, Claude Code's own "no visible output" retry and the daemon's `submit` nudge loop continue, and the parent receives blocked reports. The fallback ladder only reacts to `EventKind::Error`, so it never escalates.
+
+Read the Claude transcript's `api-request-blob` records (the full message array; `api-request` only carries params) and inspect the last user message: a `submit` tool_result followed by text is a new prompt, not a finished run. `subagent_submit::MAX_NUDGES` bounds daemon nudges to 3 per turn; repeated blocked reports mean the parent re-steered, not an unbounded nudge.
 
 ## Where the provider error lives
 
@@ -14,6 +20,8 @@ The harness records it; the daemon does not. One file per harness process:
 - failed turn: assistant `content: []`, `stopReason: "error"`, `totalTokens: 0`, and every later user prompt repeats the same `errorMessage`.
 
 A run of identical error rows means the turn is permanently stuck for that process, not that the model is slow.
+
+An `error` event `Incoming transport closed: {"reason":"incoming_transport_closed","method":"session/prompt"}` on every prompt, seconds after `working`, means the daemon still holds a harness whose agent process is gone; the prompt task fails before reaching the model. Stop prompting: the next prompt after that handle is evicted (idle reap or daemon restart) spawns a fresh harness and resumes from the stored `resumeToken`, so no history is lost.
 
 ## Name the hop from the error shape
 
@@ -39,6 +47,10 @@ POST `<baseUrl>/codex/responses` with `Authorization: Bearer <access>` and
 `store` must be `false`; leaving it out answers `{"detail":"Store must be set to false"}`. A 200 streaming body here proves the token, the model id and the proxy route are all fine, which leaves the conversation body as the only suspect.
 
 Pitfall: this route goes through the proxy's own guards. A replay can come back `502 proxy tool round limit reached` for reasons that have nothing to do with the body under test; read that as a guard, never as the original fault.
+
+For a saved API key (`~/.config/emberloop-rs/keys.json`, e.g. `opencode-go`), POST the provider endpoint directly with `Authorization: Bearer <key>`. The OpenCode Go wire also needs a session header, or it answers `MissingSessionID`: `curl -H "Authorization: Bearer $KEY" -H 'x-opencode-session: ses_probe' -H 'content-type: application/json' -d '{"model":"<id>","messages":[{"role":"user","content":"hi"}],"max_tokens":1}' https://opencode.ai/inference/go/v1/chat/completions`. A 200 with `total_tokens` above zero proves the key; `api_key_expired` in the body names the real fault.
+
+An open harness keeps the key it copied into `.pi/agent/models.json` when it spawned, so replacing `keys.json` changes nothing until the handle is replaced: `stat -c %y` both files, and a `models.json` older than `keys.json` means the 401 will repeat. The idle reaper closes the handle 10 minutes after its last turn (`DEFAULT_IDLE_TIMEOUT` in `crates/daemon/src/idle.rs`); the next prompt then respawns with the new key. A daemon restart clears every handle at once.
 
 ## A request that hangs at the harness timeout
 

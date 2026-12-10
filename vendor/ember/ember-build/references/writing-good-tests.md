@@ -5,12 +5,13 @@ adding cleanup/helper methods for tests.
 
 ## Overview
 
-A test exists to catch a specific break. Two principles govern everything
+A test exists to catch a specific break. Three principles govern everything
 here:
 
 ```
 1. Every test names the break it catches
 2. Every test exercises the real thing
+3. Every test owns its data
 ```
 
 Strict TDD produces both naturally: a test written first and watched
@@ -147,6 +148,35 @@ BEFORE adding a mock or test helper:
     Unmock it or delete the assertion.
 ```
 
+## Principle 3: Own Your Data
+
+**No mutable state shared between tests.** A shared session or module
+fixture, a global dict, a fixed port or file path, or a static or env var a
+test mutates all make a test depend on what ran before it. Such tests cannot
+run in parallel, pass or fail by order, and are hard to debug when they
+break. Slow serial suites also make releases slow, and a suite people stop
+running protects nothing.
+
+**Build per test, tear down per test.** Use function-scoped fixtures or
+per-test setup: a temp dir, an ephemeral port, a fresh instance, a
+transaction rolled back. Share only what is immutable or expensive to build
+and never written (a compiled binary, a read-only fixture file).
+
+**Prove it.** A new test must pass alone, in a different order and in
+parallel (`pytest -n`, `cargo nextest`). When one only passes after another
+test ran, find the shared state; do not add an order dependency or a retry.
+
+### Gate Function
+
+```
+BEFORE finishing a test:
+  List what it writes that another test could read (file, port, env,
+  global, database row, cache).
+
+  Anything listed and shared → give each test its own copy.
+  Run the test by itself; it must pass.
+```
+
 ## Tests Ship With the Implementation
 
 The TDD cycle — failing test, minimal implementation, refactor — is what
@@ -182,6 +212,7 @@ test as tautological.
 | Need cleanup only tests use | Put it in test utilities |
 | Watch mock setup balloon | Switch to an integration test with real components |
 | Finish a test file | Run the mutation check |
+| Write a fixture or setup helper | Scope it to one test; share only immutable data |
 
 ## Warning Signs
 
@@ -196,3 +227,6 @@ test as tautological.
 - A method is called only from test files
 - Mock setup is more than half the test, or you can't explain why the mock is needed
 - Mocking "just to be safe"
+- A session- or module-scoped fixture holds mutable state
+- A test passes only after another test ran, or only when run serially
+- Tests use a fixed port, file path or env var

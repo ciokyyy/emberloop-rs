@@ -5,7 +5,6 @@
 
   let { projectId = null, onopen = () => {} }: {
     projectId?: string | null;
-    /** One Skill's page is a route, so the shell owns the navigation. */
     onopen?: (name: string) => void;
   } = $props();
 

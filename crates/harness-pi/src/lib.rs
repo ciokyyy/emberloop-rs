@@ -10,17 +10,14 @@ use std::collections::BTreeMap;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-/// pi's built-in OpenCode Go catalogue; its wires are routed by path suffix, not by `x/<id>`.
 const OPENCODE_GO: &str = "opencode-go";
 
-/// `pi --mode acp` (pi-rust). Each Session gets its own `HOME` under `homes`
-/// holding `models.json` (proxy base URL and key) and `mcp.json` (the tools);
-/// pi starts with a scrubbed environment so it never reads the User's keys.
 pub struct PiHarness {
     bin: PathBuf,
     homes: PathBuf,
     keys: PathBuf,
     auth: Option<PathBuf>,
+    extra: Option<PathBuf>,
 }
 
 impl PiHarness {
@@ -34,6 +31,7 @@ impl PiHarness {
             homes: homes.into(),
             keys: keys_file.into(),
             auth: None,
+            extra: None,
         }
     }
 
@@ -42,7 +40,11 @@ impl PiHarness {
         self
     }
 
-    /// The saved keys of providers the proxy can route; empty and unknown entries drop out.
+    pub fn with_extra_models(mut self, file: impl Into<PathBuf>) -> Self {
+        self.extra = Some(file.into());
+        self
+    }
+
     fn keys(&self) -> Result<BTreeMap<String, String>, HarnessError> {
         let Ok(text) = std::fs::read_to_string(&self.keys) else {
             return Ok(BTreeMap::new());
@@ -57,8 +59,24 @@ impl PiHarness {
             .collect())
     }
 
-    /// `env -i` clears what the daemon inherited; the key travels in
-    /// `models.json`, not in argv or the environment.
+    pub fn provider_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.keys().unwrap_or_default().into_keys().collect();
+        ids.extend(
+            OAUTH_PROVIDERS
+                .iter()
+                .map(|provider| provider.id.to_string()),
+        );
+        ids
+    }
+
+    fn extra_models(&self) -> serde_json::Map<String, serde_json::Value> {
+        self.extra
+            .as_ref()
+            .and_then(|path| std::fs::read(path).ok())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
     fn config(&self, home: &Path) -> AcpAgentConfig {
         let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_string());
         AcpAgentConfig::new("env").args([
@@ -90,7 +108,14 @@ impl PiHarness {
         }
         let home = self.homes.join(session_id);
         let cwd = wiring.workdir.clone().unwrap_or_else(|| home.join("work"));
-        write_session_files(&home, &cwd, &wiring, &keys, self.auth.as_deref())?;
+        write_session_files(
+            &home,
+            &cwd,
+            &wiring,
+            &keys,
+            self.auth.as_deref(),
+            &self.extra_models(),
+        )?;
         let launch = AcpLaunch {
             config: self.config(&home),
             cwd,
@@ -105,43 +130,6 @@ impl PiHarness {
         };
         start(launch, session_id).await
     }
-
-    /// The models pi offers, as `(id, label)`, from a throwaway `session/new`.
-    pub async fn models(&self) -> Result<Vec<(String, String)>, HarnessError> {
-        let wiring = HarnessWiring {
-            proxy_url: "http://127.0.0.1:9".into(),
-            mcp_url: None,
-            mcp_command: None,
-            env: Vec::new(),
-            model: None,
-            thought_level: None,
-            resume_token: None,
-            workdir: None,
-        };
-        let session = self.open("_catalogue", wiring, None).await?;
-        Ok(model_options(&session.config_options))
-    }
-}
-
-/// The select values of the `model` config option, groups flattened.
-pub fn model_options(config_options: &serde_json::Value) -> Vec<(String, String)> {
-    let option = config_options
-        .as_array()
-        .and_then(|all| all.iter().find(|option| option["id"] == "model"));
-    let mut found = Vec::new();
-    for entry in option
-        .and_then(|option| option["options"].as_array())
-        .into_iter()
-        .flatten()
-    {
-        let grouped = entry["options"].as_array();
-        for item in grouped.map_or(std::slice::from_ref(entry), Vec::as_slice) {
-            if let (Some(value), Some(name)) = (item["value"].as_str(), item["name"].as_str()) {
-                found.push((value.to_string(), name.to_string()));
-            }
-        }
-    }
-    found
 }
 
 #[async_trait]
@@ -170,12 +158,16 @@ fn write_session_files(
     wiring: &HarnessWiring,
     keys: &BTreeMap<String, String>,
     auth: Option<&Path>,
+    extra: &serde_json::Map<String, serde_json::Value>,
 ) -> std::io::Result<()> {
     let agent = home.join(".pi/agent");
     std::fs::create_dir_all(&agent)?;
     std::fs::create_dir_all(cwd)?;
     let models_path = agent.join("models.json");
-    write_private(&models_path, &models_config(wiring, keys).to_string())?;
+    write_private(
+        &models_path,
+        &models_config(wiring, keys, extra).to_string(),
+    )?;
     let settings_path = agent.join("settings.json");
     let mut settings: serde_json::Value = std::fs::read(&settings_path)
         .ok()
@@ -196,9 +188,11 @@ fn write_session_files(
     write_private(&agent.join("mcp.json"), &mcp_config(wiring).to_string())
 }
 
-/// pi's `models.json`: every saved provider talks to the proxy, which holds no key of its own.
-/// pi appends `/chat/completions` etc. to the base; the proxy routes on that suffix.
-fn models_config(wiring: &HarnessWiring, keys: &BTreeMap<String, String>) -> serde_json::Value {
+fn models_config(
+    wiring: &HarnessWiring,
+    keys: &BTreeMap<String, String>,
+    extra: &serde_json::Map<String, serde_json::Value>,
+) -> serde_json::Value {
     let proxy = wiring.proxy_url.trim_end_matches('/');
     let mut providers: serde_json::Map<_, _> = keys
         .iter()
@@ -207,35 +201,35 @@ fn models_config(wiring: &HarnessWiring, keys: &BTreeMap<String, String>) -> ser
                 Some(provider) => provider.proxied_base_url(proxy),
                 None => format!("{proxy}/v1"),
             };
-            (
-                id.clone(),
-                serde_json::json!({"baseUrl": base_url, "apiKey": key}),
-            )
+            let mut provider = serde_json::json!({"baseUrl": base_url, "apiKey": key});
+            if let Some(models) = extra.get(id).filter(|models| models.is_array()) {
+                provider["models"] = models.clone();
+            }
+            (id.clone(), provider)
         })
         .collect();
     for provider in OAUTH_PROVIDERS {
-        providers.insert(
-            provider.id.to_string(),
-            serde_json::json!({"baseUrl": provider.proxied_base_url(proxy)}),
-        );
+        let mut entry = serde_json::json!({"baseUrl": provider.proxied_base_url(proxy)});
+        if let Some(models) = extra.get(provider.id).filter(|models| models.is_array()) {
+            entry["models"] = models.clone();
+        }
+        providers.insert(provider.id.to_string(), entry);
     }
     serde_json::json!({ "providers": providers })
 }
 
-/// pi's own `mcp.json`: ACP `session/new` refuses HTTP MCP, this file does not.
 fn mcp_config(wiring: &HarnessWiring) -> serde_json::Value {
     const TIMEOUT_SECONDS: u64 = 600;
-    let server = match (&wiring.mcp_url, &wiring.mcp_command) {
-        (Some(url), _) => serde_json::json!({
-            "url": url, "exposure": "direct", "timeout": TIMEOUT_SECONDS,
-        }),
-        (None, Some(command)) if !command.is_empty() => serde_json::json!({
-            "command": command[0], "args": &command[1..], "exposure": "direct",
-            "timeout": TIMEOUT_SECONDS,
-            "env": wiring.env.iter().cloned().collect::<BTreeMap<_, _>>(),
-        }),
-        _ => return serde_json::json!({"mcpServers": {}}),
+    let Some(command) = wiring.mcp_command.as_ref().filter(|c| !c.is_empty()) else {
+        return serde_json::json!({"mcpServers": {}});
     };
+    let server = serde_json::json!({
+        "command": command[0],
+        "args": &command[1..],
+        "exposure": "direct",
+        "timeout": TIMEOUT_SECONDS,
+        "env": wiring.env.iter().cloned().collect::<BTreeMap<_, _>>(),
+    });
     serde_json::json!({"mcpServers": {"el": server}})
 }
 

@@ -1,5 +1,3 @@
-//! One Session's launch, built once so the harness wiring and the toolbox cannot disagree.
-
 use harness::HarnessWiring;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -11,10 +9,8 @@ pub struct LaunchParams<'a> {
     pub project: &'a Project,
     pub meta: &'a SessionMeta,
     pub image_input: bool,
-    pub ctx_spill_enabled: bool,
     pub config_root: Option<&'a Path>,
     pub global_skills: Option<&'a Path>,
-    /// The daemon's base URL, e.g. `http://127.0.0.1:3000`; a trailing `/` is tolerated.
     pub base_url: &'a str,
     pub proxy_token: &'a str,
 }
@@ -29,7 +25,6 @@ pub struct SessionLaunch {
     proxy_url: String,
     session_url: String,
     image_input: bool,
-    ctx_spill: bool,
     reviewer: bool,
     role: Option<String>,
     model: String,
@@ -53,7 +48,6 @@ impl SessionLaunch {
             session_url: format!("{base_url}/api/sessions/{id}"),
             proxy_url: format!("{base_url}/proxy/{}", params.proxy_token),
             image_input: params.image_input,
-            ctx_spill: params.ctx_spill_enabled,
             reviewer: reviewer.is_some_and(|r| r.is_reviewer()),
             role: reviewer.map(|r| r.role.clone()),
             model: params.meta.model.clone(),
@@ -70,7 +64,6 @@ impl SessionLaunch {
                 "EMBERLOOP_IMAGE_INPUT".into(),
                 flag(self.image_input).into(),
             ),
-            ("EMBERLOOP_CTX_SPILL".into(), flag(self.ctx_spill).into()),
         ];
         self.push_subagent_env(&mut env);
         if !self.env.is_empty() {
@@ -81,7 +74,6 @@ impl SessionLaunch {
         }
         HarnessWiring {
             proxy_url: self.proxy_url.clone(),
-            mcp_url: None,
             mcp_command: crate::daemon_exe().map(|exe| self.mcp_argv(&exe)),
             env,
             resume_token: self.resume_token.clone(),
@@ -104,13 +96,11 @@ impl SessionLaunch {
             reviewer: self.reviewer,
             subagent_role: self.role.clone(),
             image_input: self.image_input,
-            ctx_spill_enabled: self.ctx_spill,
             project_env: self.env.clone(),
             ..ToolConfig::new(self.project_root.clone(), self.spill.clone())
         }
     }
 
-    /// The argv that runs this Session's `emberloop-daemon mcp` tool process.
     pub fn mcp_argv(&self, exe: &Path) -> Vec<String> {
         let mut argv = vec![exe.display().to_string()];
         if let Some(config_root) = &self.config_root {
@@ -183,7 +173,6 @@ mod tests {
             project: &project,
             meta: &meta,
             image_input: false,
-            ctx_spill_enabled: false,
             config_root: None,
             global_skills: None,
             base_url: "http://127.0.0.1:3000",
@@ -223,7 +212,6 @@ mod tests {
             project: &project,
             meta: &meta,
             image_input: false,
-            ctx_spill_enabled: false,
             config_root: None,
             global_skills: None,
             base_url: "http://127.0.0.1:3000",

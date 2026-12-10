@@ -9,7 +9,7 @@ metadata:
 
 Input: the confirmed `.scratch/<slug>/decisions.md` from `ember-grill`, plus `GLOSSARY.md` and `docs/adr/`. Output: `.scratch/<slug>/design.md`.
 
-The design does not open new decisions. When drafting finds a question that `decisions.md` does not answer, and it has more than one defensible answer, stop and run one `ember-grill` round for it: numbered question, recommended answer, record the result as a new decision id. Decide mechanical choices with one defensible answer (file names, formatting) yourself.
+The design does not open new decisions. When drafting finds a question that `decisions.md` does not answer, and it has more than one defensible answer, stop and run one `ember-grill` round for it in the question format (`ember-flow`, "Asking the user"), then record the result as a new decision id. Decide mechanical choices with one defensible answer (file names, formatting) yourself.
 
 Check every new user-facing name a decision introduces (skill, slash command, CLI subcommand, setting, route) against existing names in every place it resolves, such as both skill roots, because a project copy shadows a global one and the grill rarely looks. A clash is a grill question.
 
@@ -28,7 +28,9 @@ If the touched seams are clean, skip untangling and draft directly.
 
 If friction exists, combine `untangle-codebase` synthesis with `codebase-design` (`module`, `interface`, `depth`, `seam`, `adapter`, `locality`):
 - Look for the **one structural fix** behind multiple problems rather than patching special cases one by one.
-- Keep internal cleanups in `## Technical plan` so `ember-slice` can cut a zero-behaviour-change prefactor ticket (`01`) ahead of feature tickets.
+- Keep internal cleanups in `## Technical plan` so `ember-slice` can cut a zero-behaviour-change prefactor ticket (`01`) ahead of feature tickets. A deepening candidate the user accepted in `decisions.md` (`ember-improve-codebase-architecture`) goes there as its own step, cited by decision id with the file and symbol evidence from `decisions.md` so the audit can check it; design its interface here, with design-it-twice from `codebase-design` when more than one interface is defensible.
+- Every behaviour an outside agent or user will see (a tool, setting, endpoint, config key, UI feature) gets its docs page named in `Target files` as its own entry, in the place the repository's `AGENTS.md` names for such pages. `ember-slice` copies the page into the ticket's `docs:` field and the spec reviewer fails a diff without it.
+- An outside-visible behaviour becomes a contract the moment someone depends on it, whatever the docs say (Hyrum's law): treat each tool name, field, default, error text and ordering in the plan as an interface, list in `## Technical plan` what an existing caller would see change, and prefer an additive change to a changed meaning.
 - Run one `ember-grill` round first if untangling changes an external interface, removes user-visible config/behaviour, or widens scope.
 - Do not sweep unrelated files, strip comments repo-wide, or rewrite unrelated tests here; use `ember-untangling` when the user asks for whole-codebase cleanup.
 
@@ -39,6 +41,8 @@ Use the glossary words; cite decisions by id (`D3`).
 When a recorded decision leaves a mechanism to an unverified external fact (a vendor event that may not fire), choose the mechanism that does not depend on that fact, name the choice under Reconcile as an addition, and keep the fact as a verification step.
 
 When a design must deviate from a decision for a code reason (a live-data rename that would corrupt rows), keep the decision's intent, state the deviation in Reconcile, and let the user decide.
+
+When `decisions.md` has `## Prototypes`, read each patch it names before drafting (the grill removed the prototype from the tree). Cite it in the Technical plan as the reference for look and behaviour, and copy its `Markers` there so `ember-slice` can grep for them. The plan rewrites the prototype into production code instead of promoting it. Where a decision and the prototype disagree, the decision wins; say so under Reconcile.
 
 Write the whole draft in one pass with this layout:
 

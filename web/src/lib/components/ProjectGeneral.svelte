@@ -1,15 +1,14 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { api } from '$lib/api';
+  import { fadeAt } from '$lib/motion';
   import * as AlertDialog from './ui/alert-dialog';
   import FolderPicker from './FolderPicker.svelte';
   import type { Project } from '$lib/api/types';
 
   let { project, onupdate = () => {}, ondelete = async () => {}, sessionCount = 0 }: {
     project: Project;
-    /** The layout owns the Project list, so the sidebar follows a save. */
     onupdate?: (project: Project) => void;
-    /** The layout owns the Project list and the routing after a delete. */
     ondelete?: (project: Project) => Promise<void>;
     sessionCount?: number;
   } = $props();
@@ -61,47 +60,58 @@
   }
 </script>
 
-<div class="flex min-h-0 flex-1 flex-col overflow-auto p-6">
-  <section class="grid w-full max-w-2xl gap-4">
+<div class="flex min-h-0 flex-1 flex-col gap-8 overflow-auto p-6">
+  <section class="grid gap-3">
     <h2 class="text-[14px] font-semibold text-fg-1">Project</h2>
-    <div class="grid gap-1.5">
-      <label class="flex flex-col gap-1.5 text-[13px] text-fg-3">
-        Name
-        <input class="field" bind:value={name} />
-      </label>
-      <span class="text-[12px] text-fg-4">Shown in the switcher and Session list. Does not rename the folder.</span>
-    </div>
-    <div class="grid gap-1.5">
-      <div class="flex items-end gap-2">
-        <label class="flex min-w-0 flex-1 flex-col gap-1.5 text-[13px] text-fg-3">
-          Root folder
-          <input class="field font-mono" bind:value={root} />
+    <div class="grid gap-4 rounded-xl border border-border bg-surface-1 p-6">
+      <div class="grid gap-1.5">
+        <label class="flex flex-col gap-1.5 text-[13px] text-fg-3">
+          Name
+          <input class="field" bind:value={name} />
         </label>
-        <button class="btn shrink-0" type="button" onclick={() => (pickerOpen = true)}>Browse…</button>
+        <span class="text-[13px] text-fg-4">Shown in the switcher and Session list. Does not rename the folder.</span>
       </div>
-      {#if rootError}
-        <span class="text-[12px] text-status-failed">{rootError}</span>
-      {:else}
-        <span class="text-[12px] text-fg-4">Sessions keep their history. Project rules and design file are read from the new root.</span>
-      {/if}
-    </div>
-    <div class="flex items-center gap-2">
-      {#if dirty}
-        <span class="text-[12px] text-fg-3">Unsaved changes</span>
-      {/if}
-      <span class="flex-1"></span>
-      <button class="btn" type="button" disabled={!dirty || saving} onclick={revert}>Revert</button>
-      <button class="btn btn-pri" type="button" disabled={!dirty || saving} onclick={save}>Save changes</button>
+      <div class="grid gap-1.5">
+        <div class="flex items-end gap-2">
+          <label class="flex min-w-0 flex-1 flex-col gap-1.5 text-[13px] text-fg-3">
+            Root folder
+            <input class="field font-mono" bind:value={root} />
+          </label>
+          <button class="btn shrink-0" type="button" onclick={() => (pickerOpen = true)}>Browse…</button>
+        </div>
+        {#if rootError}
+          <span class="text-[13px] text-status-failed">{rootError}</span>
+        {:else}
+          <span class="text-[13px] text-fg-4">Sessions keep their history. Project rules and design file are read from the new root.</span>
+        {/if}
+      </div>
+      <div class="flex items-center gap-2">
+        {#if dirty}
+          <span class="flex items-center gap-2 text-[12px] text-fg-3" transition:fadeAt>
+            <span class="h-1.5 w-1.5 rounded-full bg-status-needs" aria-hidden="true"></span>
+            Unsaved changes
+          </span>
+        {/if}
+        <span class="flex-1"></span>
+        <button class="btn" type="button" disabled={!dirty || saving} onclick={revert}>Revert</button>
+        <button class="btn btn-pri" type="button" disabled={!dirty || saving} onclick={save}>Save changes</button>
+      </div>
     </div>
   </section>
-  <section class="mt-8 grid w-full max-w-2xl gap-3 rounded-xl border border-border p-4">
-    <h2 class="text-[13px] font-semibold text-status-failed">Danger zone</h2>
-    <p class="text-[12px] text-fg-3">Deleting removes the Project from the list. Its Sessions stay stored on disk.</p>
-    <button class="btn w-fit" type="button" onclick={() => {
-      typed = '';
-      deleteError = '';
-      confirmOpen = true;
-    }}>Delete project</button>
+  <section class="grid gap-3">
+    <h2 class="text-[14px] font-semibold text-fg-1">Danger zone</h2>
+    <div class="flex items-center gap-4 rounded-xl border border-[#5a2a2a] bg-surface-1 p-6">
+      <div class="grid min-w-0 flex-1 gap-1">
+        <span class="text-[14px] font-semibold text-fg-1">Delete project</span>
+        <span class="text-[13px] text-fg-3">Removes it from Ember Loop. Files in the folder are never deleted.</span>
+        <span class="text-[13px] text-fg-4">{sessionCount} {sessionCount === 1 ? 'Session belongs' : 'Sessions belong'} to it.</span>
+      </div>
+      <button class="btn shrink-0 border-[#7a2e2e] text-status-failed" type="button" onclick={() => {
+        typed = '';
+        deleteError = '';
+        confirmOpen = true;
+      }}>Delete project…</button>
+    </div>
   </section>
 </div>
 

@@ -36,7 +36,6 @@ for path in changed:
         if absolute == directory or directory in absolute.parents:
             selected.add(name)
 
-# Reverse dependencies: anything that names a selected package in its deps.
 dependents = {name: set() for name in packages}
 for name, package in packages.items():
     for dep in package["dependencies"]:

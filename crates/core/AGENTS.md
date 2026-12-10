@@ -24,7 +24,7 @@ fires a waker only when no request is in flight and the queue is not empty. One
 wake drains the whole queue as a single `"\n\n"`-joined prompt, with every queued image attached in order.
 `set_turn_active` is async and returns the entries a turn end releases: it seals
 every open batch, and a sealed batch with no pending member flips its `Held`
-reports to `Pending` behind one `Batch "<name>" completed (n/n):` notice.
+reports to `Pending` together.
 `SteerEntry.batch` names the barrier; `register_batch_member` rejects a sealed
 batch or a child already pending in one, `unregister_batch_member` drops an
 empty batch or releases a sealed one, and `complete_batch_member` moves a

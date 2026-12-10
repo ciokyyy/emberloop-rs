@@ -615,7 +615,6 @@ mod tests {
             dir.path(),
         );
 
-        // Out-of-order finish still resolves each call's own output and FIFO for identical calls.
         let (_, _, _, out_b) = tracker.on_finish("c2", &Value::Null, dir.path());
         assert_eq!(out_b.as_deref(), Some("first-b"));
         let (_, _, _, out_a1) = tracker.on_finish("c1", &Value::Null, dir.path());

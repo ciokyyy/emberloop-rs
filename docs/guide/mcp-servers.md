@@ -57,10 +57,10 @@ Every change rewrites `mcp.json` atomically (a temp file, then a rename), so a c
 
 The daemon adds a gated entry to `mcp.json` for every Craft app and for `figcraft` when none exists. The app's CLI must be on the daemon's `PATH`. `figcraft` is always `session`-scoped, whatever its entry says, because its live document pump assumes one connection. `scripts/verify-craft [app...]` checks that an app's CLI lists a tool and its web bundle loads.
 
-`GET /api/craft` lists the apps for the drawer: `[{name, label, summary, url, web, installed}]`.
+`GET /api/craft` lists the apps for the Craft apps card on the Project page's MCP tools tab: `[{name, label, summary, url, web, installed}]`.
 
 - `url` is the app's page on getartcraft.com.
 - `web` is the app's own editor at `/craft/<app>/` on the daemon, or empty when its bundle is not installed.
 - `installed` says whether the app's CLI is on `PATH`.
 
-The drawer row links to `web` when set, and to `url` otherwise. To install the editors, run `scripts/install-craft-web [app...]`. It unpacks each app's release web bundle under `/usr/local/share/craft`; `EMBERLOOP_CRAFT_WEB` changes that directory for the script and the daemon.
+The app's row links to `web` when set, and to `url` otherwise. To install the editors, run `scripts/install-craft-web [app...]`. It unpacks each app's release web bundle under `/usr/local/share/craft`; `EMBERLOOP_CRAFT_WEB` changes that directory for the script and the daemon.

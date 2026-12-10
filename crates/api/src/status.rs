@@ -34,7 +34,6 @@ pub struct BinariesStatusQuery {
     pub refresh: bool,
 }
 
-/// Where an external binary sits relative to its latest upstream release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ExternalBinaryState {
@@ -44,7 +43,6 @@ pub enum ExternalBinaryState {
     Error,
 }
 
-/// One external binary the daemon runs or recommends, with its version state.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalBinaryDto {

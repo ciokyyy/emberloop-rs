@@ -29,7 +29,6 @@ pub type Error = (StatusCode, String);
 /// The production transient retry backoffs: one retry after 2 s and a second after 5 s.
 pub const DEFAULT_RETRY_BACKOFFS: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(5)];
 
-/// Role of the stateless one-shot persona reviewer.
 pub(crate) const GOLDFISH: &str = "goldfish";
 const ONE_SHOT_ERROR: &str = "A goldfish is one-shot: spawn a new goldfish for follow-up work.";
 
@@ -51,7 +50,6 @@ pub struct Supervisor {
     started: Arc<AtomicBool>,
 }
 
-/// The in-process supervision state: one run and one submit obligation per child Session.
 struct State {
     runs: HashMap<String, recovery::SubagentRun>,
     submits: HashMap<String, submit::SubmitGuard>,
@@ -100,10 +98,8 @@ pub enum SubagentRequest {
         text: String,
         #[serde(default)]
         title: Option<String>,
-        /// Persona id, required for the `goldfish` role.
         #[serde(default)]
         persona: Option<String>,
-        /// Groups sibling spawns behind one barrier.
         #[serde(default)]
         batch: Option<String>,
     },

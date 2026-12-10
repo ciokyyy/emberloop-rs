@@ -39,7 +39,6 @@ pub mod login;
 mod pidev;
 pub mod runner;
 mod titles;
-pub mod todo_reminder;
 pub mod tooldisplay;
 pub mod update;
 mod usage;
@@ -72,7 +71,6 @@ pub(crate) fn resolve_bin_paths(data_root: &std::path::Path) -> BinPaths {
     }
 }
 
-/// Which harness serves a model id.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HarnessKind {
     Agy,
@@ -275,12 +273,10 @@ pub struct Config {
     pub host: String,
     pub data_root: PathBuf,
     pub config_root: PathBuf,
-    /// Global skills root (`~/.agents/skills`); every Session's tools may read it.
     pub global_skills: PathBuf,
     pub upstream: Option<String>,
     pub allow_remote: bool,
     pub idle_timeout: std::time::Duration,
-    /// `--base-url` value, saved to settings.json once when it holds none.
     pub base_url: Option<String>,
 }
 
@@ -495,7 +491,6 @@ pub struct Daemon {
     pub mcp_host: Arc<McpHost>,
     harness: Arc<dyn harness::Harness>,
     _watcher: PromptWatcher,
-    /// The Sessions to prompt once the listener is up after an update.
     resume: Vec<(Arc<runner::SessionRunner>, String, String)>,
 }
 
@@ -621,7 +616,6 @@ impl Daemon {
                 proxy_base,
                 Arc::clone(&app_state.event_logs),
                 Some(config.config_root.join("accounts/agy/default")),
-                Arc::clone(&app_state.settings),
             )
             .with_titles(titles::Titles::new(
                 sessions.clone(),
@@ -725,7 +719,6 @@ impl Daemon {
             .image_input(&meta.model)
             .await
             .unwrap_or(true);
-        let ctx_spill_enabled = self.app_state.settings.read().await.ctx_spill_enabled;
         let base_url = format!("http://{}:{}", self.config.host, self.config.port);
         let proxy_token = self.token_for(session_id);
         Ok(Some(SessionLaunch::build(LaunchParams {
@@ -733,7 +726,6 @@ impl Daemon {
             project: &project,
             meta: &meta,
             image_input,
-            ctx_spill_enabled,
             config_root: Some(self.config.config_root.as_path()),
             global_skills: Some(self.config.global_skills.as_path()),
             base_url: &base_url,
@@ -850,7 +842,6 @@ fn warn_if_remote(config: &Config) {
     }
 }
 
-/// Tool names the Prompt Store carries a description for: `tool.<name>.description`.
 pub fn tool_descriptions(prompts: &PromptStore) -> HashMap<String, String> {
     prompts::PROMPT_IDS
         .iter()
@@ -918,7 +909,6 @@ pub fn mcp_tool_config(
         max_call_secs: std::env::var("EMBERLOOP_MAX_CALL_SECS")
             .ok()
             .and_then(|value| value.parse().ok()),
-        ctx_spill_enabled: std::env::var("EMBERLOOP_CTX_SPILL").as_deref() == Ok("1"),
         capture_mcp_output: std::env::var("EMBERLOOP_CAPTURE_MCP_OUTPUT").as_deref() == Ok("1"),
         project_env: match std::env::var("EMBERLOOP_PROJECT_ENV") {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
@@ -1038,8 +1028,6 @@ async fn announce_update(
     Some(pending)
 }
 
-/// The notice is a normal Session event, so it lands in the transcript like any other and survives
-/// a reload: the app shows the update where the conversation continues.
 async fn store_resent_notice(
     app_state: &AppState,
     events: &EventBus,
@@ -1093,7 +1081,6 @@ pub async fn run_update(request: UpdateRequest) -> anyhow::Result<()> {
         .as_ref()
         .map(|found| found.data_root.clone())
         .unwrap_or_else(update::install_root);
-    // The running daemon reads its queue from its own data root.
     let queue_root = inside
         .as_ref()
         .map(|found| found.data_root.clone())
@@ -1176,7 +1163,6 @@ async fn check_update(request: &UpdateRequest) {
             update::VERSION
         ),
     }
-    // The explicit CLI data root, not the install root: `<data_root>/binaries-cache.json`.
     let checker = binaries::BinariesChecker::new(&request.data_root);
     let status = checker.status(true).await;
     print!("{}", binaries::table(&status));

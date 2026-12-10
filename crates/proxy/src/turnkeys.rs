@@ -216,7 +216,6 @@ mod tests {
             ("server.rs", include_str!("server.rs")),
             ("history.rs", include_str!("history.rs")),
             ("compressor.rs", include_str!("compressor.rs")),
-            ("ctx.rs", include_str!("ctx.rs")),
             ("splice.rs", include_str!("splice.rs")),
         ] {
             assert!(

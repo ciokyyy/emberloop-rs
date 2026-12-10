@@ -86,6 +86,28 @@ describe('feed reducer', () => {
     expect(state.items[0]).toMatchObject({ kind: 'steer', imagesCount: 1, route: 'injected' });
   });
 
+  it('moves a delivered steer after the turn it was queued in', () => {
+    const state = run(
+      ev('assistant_chunk', { text: 'first' }, 1),
+      ev('steer_queued', { id: 'q3', text: 'hold on' }, 2),
+      ev('tool_started', { id: 't1', name: 'el_bash', input: { command: 'ls' } }, 3),
+      ev('tool_finished', { id: 't1', output: 'ok' }, 4),
+      ev('steer_delivered', { id: 'q3', route: 'injected' }, 5)
+    );
+    expect(state.items.map((item) => item.kind)).toEqual(['assistant', 'tool', 'steer']);
+  });
+
+  it('keeps a queued steer out of the streaming row', () => {
+    const state = run(
+      ev('thinking_chunk', { text: 'first ' }, 1),
+      ev('steer_queued', { id: 'q4', text: 'hold on' }, 2),
+      ev('thinking_chunk', { text: 'second' }, 3),
+      ev('tool_started', { id: 't1', name: 'el_bash', input: { command: 'ls' } }, 4)
+    );
+    expect(state.items.map((item) => item.kind)).toEqual(['thinking', 'steer', 'tool']);
+    expect(state.items[0]).toMatchObject({ kind: 'thinking', text: 'first second', live: false });
+  });
+
   it('carries the prompt-cache counts of the latest request', () => {
     const state = run(
       ev('usage', { inputTokens: 1000, cachedTokens: 600, cacheCreationTokens: 100, contextWindow: 1_000_000 })
@@ -221,44 +243,6 @@ describe('feed reducer', () => {
   });
 });
 
-describe('todos', () => {
-  const items = [
-    { id: 't1', content: 'read the spec', status: 'completed' },
-    { id: 't2', content: 'write the parser', status: 'in_progress' }
-  ];
-
-  it('keeps the whole list from a todos event, with no feed row', () => {
-    const state = run(ev('todos', { items }));
-    expect(state.todos).toEqual(items);
-    expect(state.items).toEqual([]);
-  });
-
-  it('replaces the list on the next todos event', () => {
-    const state = run(ev('todos', { items }), ev('todos', { items: [] }, 2));
-    expect(state.todos).toEqual([]);
-  });
-
-  it('ignores a malformed item and defaults an unknown status', () => {
-    const state = run(ev('todos', { items: [{ content: 'no id' }, { id: 't1', content: 'x', status: 'later' }] }));
-    expect(state.todos).toEqual([{ id: 't1', content: 'x', status: 'pending' }]);
-  });
-
-  it('restores the list from the open snapshot', () => {
-    const state = applySnapshot(emptyFeedState(), { todos: { items } });
-    expect(state.todos).toEqual(items);
-  });
-});
-
-describe('todo tool row', () => {
-  it('keeps the row to the first line of the full list', () => {
-    const state = run(
-      ev('tool_started', { id: 't1', name: 'el_todo', input: { action: 'set' } }),
-      ev('tool_finished', { id: 't1', output: '2 pending · 0 in progress · 0 completed · 0 cancelled\nt1 [ ] one\nt2 [ ] two' }, 2)
-    );
-    expect(state.items[0].output).toBe('2 pending · 0 in progress · 0 completed · 0 cancelled');
-  });
-});
-
 describe('open snapshot', () => {
   it('seeds working status and usage that the tail window did not contain', () => {
     const windowed = run(ev('assistant_chunk', { text: 'x' }));
@@ -299,8 +283,8 @@ it('keeps repeated reviewer reports distinct and preserves metadata on delivery'
   const report = { sessionId: 'child', role: 'spec', ticketPath: 'ticket.md', status: 'done', summary: 'Review complete', report: 'No findings.' };
   const state = run(ev('steer_queued', { id: 'one', text: 'same', kind: 'subagent', report }), ev('steer_queued', { id: 'two', text: 'same', kind: 'subagent', report }, 2), ev('steer_delivered', { id: 'one', route: 'injected' }, 3));
   expect(state.items).toHaveLength(2);
-  expect(state.items[0]).toMatchObject({ id: 'one', report, route: 'injected' });
-  expect(state.items[1]).toMatchObject({ id: 'two', report, route: 'pending' });
+  expect(state.items.find((item) => item.id === 'one')).toMatchObject({ id: 'one', report, route: 'injected' });
+  expect(state.items.find((item) => item.id === 'two')).toMatchObject({ id: 'two', report, route: 'pending' });
 });
 
 it('routes every subagent role into a report and leaves an unknown role as a plain steer', () => {
@@ -382,3 +366,43 @@ it('measures thinking elapsedMs when a tool call closes the live thinking span',
   );
   expect(state.items[0]).toMatchObject({ kind: 'thinking', live: false, elapsedMs: 4500 });
 });
+
+describe('steer rows that arrive without their queued event', () => {
+  const header = 'Sub-agent report from worker (ses_w1) for issues/01.md [done]\nall green\n\nfull body\nsecond line';
+
+  it('formats a delivered sub-agent report even when its queued event was not loaded', () => {
+    const state = run(ev('steer_delivered', { id: 'submit_1', kind: 'steer', text: header, route: 'injected' }));
+    expect(state.items[0]).toMatchObject({
+      kind: 'steer',
+      route: 'injected',
+      report: { sessionId: 'ses_w1', role: 'worker', ticketPath: 'issues/01.md', status: 'done', summary: 'all green', report: 'full body\nsecond line' }
+    });
+  });
+
+  it('reads a reviewer header and a header without a ticket', () => {
+    const reviewer = run(ev('steer_delivered', { id: 'a', text: 'Sub-agent report from spec reviewer (ses_r) for issues/02.md [blocked]\nneeds work\n\nbody', route: 'injected' }));
+    expect(reviewer.items[0].report).toMatchObject({ role: 'spec', ticketPath: 'issues/02.md', status: 'blocked' });
+    const bare = run(ev('steer_delivered', { id: 'b', text: 'Sub-agent report from scout (ses_s) [done]\nfound\n\nbody', route: 'injected' }));
+    expect(bare.items[0].report).toMatchObject({ role: 'scout', ticketPath: '', summary: 'found' });
+  });
+
+  it('keeps a plain steer plain', () => {
+    const state = run(ev('steer_delivered', { id: 'p', kind: 'steer', text: 'go left', route: 'injected' }));
+    expect(state.items[0].report).toBeUndefined();
+  });
+
+  it('shows a queued background notice as a notice, not as a steer', () => {
+    const state = run(
+      ev('steer_queued', { id: 'n1', kind: 'notice', text: 'background bg_1 exited (0)\nlog: /tmp/x.log' }),
+      ev('steer_delivered', { id: 'n1', kind: 'notice', route: 'injected' }, 2)
+    );
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0]).toMatchObject({ kind: 'notice', route: 'injected', text: 'background bg_1 exited (0)\nlog: /tmp/x.log' });
+  });
+
+  it('shows a delivered background notice as a notice when its queued event was not loaded', () => {
+    const state = run(ev('steer_delivered', { id: 'n2', kind: 'notice', text: 'background bg_2 exited (1)', route: 'injected' }));
+    expect(state.items[0]).toMatchObject({ kind: 'notice', text: 'background bg_2 exited (1)' });
+  });
+});
+

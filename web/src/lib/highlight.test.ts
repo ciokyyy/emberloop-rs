@@ -83,6 +83,7 @@ describe('outputLineRole', () => {
     expect(outputLineRole('  Tests  12 passed (12)')).toBe('tool-ln-ok');
     expect(outputLineRole('FAIL  src/lib/story.test.js > splits the turn')).toBe('tool-ln-err');
     expect(outputLineRole('AssertionError: expected 2 cards, got 3')).toBe('tool-ln-err');
+    expect(outputLineRole('ToolError: no such file')).toBe('tool-ln-err');
     expect(outputLineRole('warning: unused variable')).toBe('tool-ln-warn');
     expect(outputLineRole('// a note')).toBe('tool-ln-dim');
     expect(outputLineRole('# a note')).toBe('tool-ln-dim');
