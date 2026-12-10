@@ -3799,7 +3799,6 @@ fn is_nudge_part(part: &Value) -> bool {
         .is_some_and(|text| text.starts_with("This is an efficiency nudge"))
 }
 
-/// The nudge rides as the last part of the final user turn, after any tool result.
 fn carries_nudge(turn: &Value) -> bool {
     turn["parts"]
         .as_array()

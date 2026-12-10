@@ -734,12 +734,6 @@ pub fn write_core_contents(wire: WireKind, request: &mut Value, contents: &[Valu
     request[key] = Value::Array(out);
 }
 
-/// Shapes turns for Gemini's prompt cache; both rules are measured on `v1internal`.
-/// - A summary right after a user turn gets a model "OK" between them. Adjacent user turns merge,
-///   which rewrites turn 0 and misses even the system-and-tools cache (0% instead of ~33%).
-/// - A nudge rides as a trailing part of the user turn before it, after any tool result. As its
-///   own user turn it dropped the hit rate from 94% to 19%. A part before the result would sit
-///   ahead of the cached prefix once stripped.
 fn google_turns(contents: &[Value]) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::with_capacity(contents.len());
     for turn in contents {
