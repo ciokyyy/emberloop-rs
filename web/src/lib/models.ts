@@ -4,6 +4,11 @@ function harness(model: Model) {
   return model.source === 'pi' ? 'pi-rs' : model.source === 'claude' ? 'Claude' : 'Antigravity';
 }
 
+export function quotaProvider(model: Model | null): string | null {
+  if (!model) return null;
+  return model.source === 'agy' || model.source === 'claude' ? model.source : model.provider === 'openai-codex' ? model.provider : null;
+}
+
 export function modelGroups(models: Model[], search = ''): [string, Model[]][] {
   const needle = search.trim().toLowerCase();
   const grouped = new Map<string, Model[]>();

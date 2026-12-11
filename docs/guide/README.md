@@ -11,3 +11,4 @@ One page per feature, for agents and users in other projects. A page says what t
 - [Reading URLs](read-urls.md): how `read` fetches a page (site handlers, user-agent rotation, Firecrawl, Parallel, Jina) and which Settings keys it uses.
 - [grep runs as rg](grep-as-rg.md): `bash` rewrites a plain `grep` to `rg` when an `rg` binary exists, which patterns it translates, and what stays grep.
 - [Session archive](session-archive.md): idle Sessions move into `archive.db`; search compressions, tool outputs and errors with SQL; what is kept and what is not.
+- [Quota line](quota-line.md): read a subscription model's 5-hour and weekly quota in a thin line under the Session header.

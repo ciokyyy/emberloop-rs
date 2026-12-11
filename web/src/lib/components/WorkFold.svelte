@@ -35,22 +35,17 @@
 
 <button
   type="button"
-  class={rowClass}
+  class="{rowClass} {open ? 'sticky top-0 z-10 bg-background' : ''}"
   data-testid={live ? 'live-line' : 'work-fold'}
   aria-expanded={open}
   onclick={ontoggle}
 >
   {#if live}
     <span class="h-[5px] w-[5px] shrink-0 rounded-full {dotTone}" aria-hidden="true"></span>
-    {#if line.wrap}
-      <span class="min-w-0 flex-1">
-        <span class="block whitespace-pre-line text-[13px] [overflow-wrap:anywhere] {line.failed ? 'text-status-failed' : 'text-fg-1'}">{line.intent}</span>
-        {#if line.call}<span class="block truncate font-mono text-[12px] text-fg-4">{line.call}</span>{/if}
-      </span>
-    {:else}
-      <span class="min-w-0 truncate text-[13px] {line.failed ? 'text-status-failed' : 'text-fg-1'}">{line.intent}</span>
-      <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg-4">{line.call ? `· ${line.call}` : ''}</span>
-    {/if}
+    <span class="min-w-0 flex-1">
+      <span class="block whitespace-pre-line text-[13px] [overflow-wrap:anywhere] {line.failed ? 'text-status-failed' : 'text-fg-1'}">{line.intent}</span>
+      {#if line.call}<span class="line-clamp-3 block whitespace-pre-wrap font-mono text-[12px] text-fg-4 [overflow-wrap:anywhere]">{line.call}</span>{/if}
+    </span>
     <span class="shrink-0 text-xs tabular-nums {liveTone}">{elapsed}</span>
   {:else}
     <span class="h-px w-6 shrink-0 bg-border" aria-hidden="true"></span>

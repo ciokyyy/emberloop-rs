@@ -37,6 +37,8 @@
   import ProjectHeaderActions from '$lib/components/ProjectHeaderActions.svelte';
   import ProjectPage from '$lib/components/ProjectPage.svelte';
   import SessionMenu from '$lib/components/SessionMenu.svelte';
+  import QuotaLine from '$lib/components/QuotaLine.svelte';
+  import { quotaProvider } from '$lib/models';
   import { ChevronLeft, RotateCw } from '@lucide/svelte';
   import { applyEvent, applySnapshot, emptyFeedState, statusOf, type FeedState } from '$lib/feed';
   import { loadToTurnStart } from '$lib/history';
@@ -620,6 +622,9 @@
       {/if}
 
     </header>
+    {#if view === 'session'}
+      <QuotaLine provider={quotaProvider(currentModel)} {working} />
+    {/if}
 
     {#if error}
       <div

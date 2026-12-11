@@ -33,6 +33,7 @@ it('keeps failed prompts and shows the error without leaving the editor', async 
 
 it('drags the pill and clamps it back inside a resized viewport', async () => {
   Object.defineProperty(window, 'PointerEvent', { value: class extends MouseEvent {}, configurable: true });
+  Object.defineProperty(Element.prototype, 'setPointerCapture', { value: vi.fn(), configurable: true });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
     left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({})
   } as DOMRect);
