@@ -66,13 +66,13 @@ pub fn blocked(command: &str) -> Option<&'static Rule> {
     if word_is(command, "awk") && command.contains("inplace") {
         return Some(&AWK_IN_PLACE);
     }
-    if python_runs_inline(command) {
+    if python_runs_inline(command) && crate::IN_SCRIPT.try_with(|_| ()).is_err() {
         return Some(&PYTHON_SCRIPT);
     }
     if writes_through_redirect(command) {
         return Some(&WRITE_REDIRECT);
     }
-    if any_word_is(command, "tee") {
+    if tees_typed_text(command) {
         return Some(&TEE);
     }
     if runs_in_background(command) {
@@ -116,6 +116,14 @@ fn units(command: &str) -> Vec<String> {
     }
     out.push(current);
     out
+}
+
+pub fn is_single_command(command: &str) -> bool {
+    units(command)
+        .iter()
+        .filter(|unit| !unit.trim().is_empty())
+        .count()
+        == 1
 }
 
 /// units_with_heredocs also splits `<<` apart, so `python3 <<EOF` reads as the inline run it is.
@@ -162,11 +170,18 @@ fn word_is(command: &str, word: &str) -> bool {
         .any(|first| first == word)
 }
 
-fn any_word_is(command: &str, word: &str) -> bool {
-    units(command)
-        .iter()
-        .flat_map(|unit| words(unit))
-        .any(|each| each == word)
+fn tees_typed_text(command: &str) -> bool {
+    let units = units(command);
+    units.iter().enumerate().any(|(index, unit)| {
+        let typed = match index.checked_sub(1) {
+            None => true,
+            Some(at) => matches!(
+                words(&units[at]).first().map(String::as_str),
+                Some("cat" | "echo" | "printf")
+            ),
+        };
+        typed && words(unit).first().map(String::as_str) == Some("tee")
+    })
 }
 
 /// in_place spots `<tool> -i` (or `--in-place`) on the command word. For perl a bundled short flag

@@ -799,6 +799,38 @@ fn bash_cat_feeds_seen_lines() {
 }
 
 #[test]
+fn bash_views_feed_only_the_lines_they_printed() {
+    let fixture = setup();
+    let content = "foo1\nbar2\nfoo3\nbar4\nfoo5\n";
+    let path = write(&fixture, "views.txt", content);
+    let tag = content_tag(content.as_bytes());
+    let patch = |line: u32| format!("[{}#{tag}]\nPUT {line}.={line}:\n+X\n", path.display());
+    for command in [
+        "grep -n -v foo views.txt",
+        "cat views.txt | head -2",
+        "grep -n 'foo1\\|bar5' views.txt",
+        "grep -n -A 1 foo1 views.txt",
+        "grep -rn foo views.txt",
+        "grep -n nomatch views.txt",
+    ] {
+        let _ = call(&fixture, "bash", json!({"command": command}));
+        let error = call(&fixture, "edit", json!({"input": patch(5)})).expect_err(command);
+        assert!(
+            error.to_string().contains("did not show"),
+            "{command}: {error}"
+        );
+    }
+    call(
+        &fixture,
+        "bash",
+        json!({"command": "grep -n foo3 views.txt"}),
+    )
+    .expect("grep");
+    let reply = call(&fixture, "edit", json!({"input": patch(3)})).expect("edit shown line");
+    assert!(reply.contains("updated successfully"), "{reply}");
+}
+
+#[test]
 fn background_start_wait_read_list_and_stop() {
     let fixture = setup();
     let started = call(
@@ -1289,6 +1321,23 @@ fn bash_routes_file_writes_to_write_and_leaves_quoted_arrows_alone() {
     )
     .expect("quoted arrow");
     assert!(output.contains("a -> b"), "{output}");
+}
+
+#[test]
+fn bash_refuses_tee_only_for_typed_text() {
+    let fixture = setup();
+    for command in ["printf x | tee out.txt", "cat notes.txt | tee out.txt"] {
+        call(&fixture, "bash", json!({"command": command})).expect_err(command);
+    }
+    let output = call(
+        &fixture,
+        "bash",
+        json!({"command": "sh -c 'echo built' | tee build.log"}),
+    )
+    .expect("captured output");
+    assert!(output.contains("built"), "{output}");
+    assert!(fixture.root.join("build.log").exists());
+    call(&fixture, "bash", json!({"command": "grep -rn tee ."})).expect("word tee in a pattern");
 }
 
 #[test]

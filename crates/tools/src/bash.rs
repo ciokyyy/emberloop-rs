@@ -2,14 +2,13 @@ use std::fs;
 use std::process::Stdio;
 use std::time::Duration;
 
-use regex::Regex;
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::AsyncReadExt;
 
 use crate::greprewrite;
 use crate::intercept;
-use crate::tag::{content_hash, line_count, lines_of};
+use crate::tag::{content_hash, line_count};
 use crate::{ToolError, ToolResult, Toolbox};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 120;
@@ -58,7 +57,7 @@ pub async fn run(toolbox: &Toolbox, args: &Value) -> ToolResult<String> {
     }
     let timeout = toolbox.call_secs(args.timeout, DEFAULT_TIMEOUT_SECS, MAX_TIMEOUT_SECS);
     let output = foreground(toolbox, &args.command, timeout).await?;
-    feed_views(toolbox, &args.command);
+    feed_views(toolbox, &args.command, &output);
     Ok(output)
 }
 
@@ -205,7 +204,15 @@ pub(crate) fn reap_zombies() {
     while unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) } > 0 {}
 }
 
-fn feed_views(toolbox: &Toolbox, command: &str) {
+type View = (String, Option<Vec<u32>>);
+
+fn feed_views(toolbox: &Toolbox, command: &str, output: &str) {
+    let Some(body) = output.strip_prefix("exit code: 0\n") else {
+        return;
+    };
+    if body.ends_with("[output truncated]\n") || !intercept::is_single_command(command) {
+        return;
+    }
     let mut parts = command.split_whitespace();
     let Some(program) = parts.next() else {
         return;
@@ -216,7 +223,7 @@ fn feed_views(toolbox: &Toolbox, command: &str) {
         "head" => head_tail(&rest, false),
         "tail" => head_tail(&rest, true),
         "sed" => sed_view(&rest),
-        "grep" => grep_view(&rest),
+        "grep" => grep_view(&rest, body),
         _ => None,
     };
     if let Some((path, lines)) = view {
@@ -224,12 +231,12 @@ fn feed_views(toolbox: &Toolbox, command: &str) {
     }
 }
 
-fn whole_file(args: &[&str]) -> Option<(String, Vec<u32>)> {
+fn whole_file(args: &[&str]) -> Option<View> {
     let path = args.iter().find(|arg| !arg.starts_with('-'))?;
-    Some((clean(path), Vec::new()))
+    Some((clean(path), None))
 }
 
-fn head_tail(args: &[&str], from_tail: bool) -> Option<(String, Vec<u32>)> {
+fn head_tail(args: &[&str], from_tail: bool) -> Option<View> {
     let mut count = VIEW_LINES;
     let mut path = None;
     let mut index = 0;
@@ -255,13 +262,13 @@ fn head_tail(args: &[&str], from_tail: bool) -> Option<(String, Vec<u32>)> {
     let count = count.min(total);
     if from_tail {
         let start = total + 1 - count;
-        Some((path, (start as u32..=total as u32).collect()))
+        Some((path, Some((start as u32..=total as u32).collect())))
     } else {
-        Some((path, (1..=count as u32).collect()))
+        Some((path, Some((1..=count as u32).collect())))
     }
 }
 
-fn sed_view(args: &[&str]) -> Option<(String, Vec<u32>)> {
+fn sed_view(args: &[&str]) -> Option<View> {
     if args.first().copied() != Some("-n") {
         return None;
     }
@@ -274,30 +281,34 @@ fn sed_view(args: &[&str]) -> Option<(String, Vec<u32>)> {
         }
     };
     let path = clean(args.get(2)?);
-    Some((path, (start as u32..=end.max(start) as u32).collect()))
+    Some((path, Some((start as u32..=end.max(start) as u32).collect())))
 }
-fn grep_view(args: &[&str]) -> Option<(String, Vec<u32>)> {
-    if args.len() < 3 || !args.contains(&"-n") {
+
+fn grep_view(args: &[&str], body: &str) -> Option<View> {
+    let (flags, operands): (Vec<&str>, Vec<&str>) =
+        args.iter().partition(|arg| arg.starts_with('-'));
+    if operands.len() != 2 || !flags.iter().any(|flag| numbers_lines(flag)) {
         return None;
     }
-    let pattern = args.iter().find(|arg| !arg.starts_with('-'))?;
-    let path = clean(args.last()?);
-    let regex = Regex::new(pattern).ok()?;
-    let text = String::from_utf8(fs::read(&path).ok()?).ok()?;
-    let lines = lines_of(&text)
-        .into_iter()
-        .enumerate()
-        .filter(|(_, line)| regex.is_match(line))
-        .map(|(index, _)| (index + 1) as u32)
+    let lines: Vec<u32> = body
+        .lines()
+        .filter_map(|line| line.split_once(':')?.0.parse().ok())
         .collect();
-    Some((path, lines))
+    (!lines.is_empty()).then(|| (clean(operands[1]), Some(lines)))
+}
+
+fn numbers_lines(flag: &str) -> bool {
+    flag == "--line-number"
+        || (!flag.starts_with("--")
+            && flag.contains('n')
+            && flag[1..].chars().all(|c| "nivwxFEsaoz".contains(c)))
 }
 
 fn clean(raw: &str) -> String {
     raw.trim_matches(|c| c == '\'' || c == '"').to_string()
 }
 
-fn record(toolbox: &Toolbox, raw: &str, lines: Vec<u32>) {
+fn record(toolbox: &Toolbox, raw: &str, lines: Option<Vec<u32>>) {
     let Ok(path) = toolbox.jail().resolve_any(raw) else {
         return;
     };
@@ -309,14 +320,13 @@ fn record(toolbox: &Toolbox, raw: &str, lines: Vec<u32>) {
     };
     let hash = content_hash(&bytes);
     let count = line_count(&text) as u32;
-    if lines.is_empty() {
-        toolbox.seen().record_range(&path, &hash, 1, count);
-    } else {
-        toolbox.seen().record(
+    match lines {
+        None => toolbox.seen().record_range(&path, &hash, 1, count),
+        Some(lines) => toolbox.seen().record(
             &path,
             &hash,
             lines.into_iter().filter(|line| *line <= count),
-        );
+        ),
     }
 }
 

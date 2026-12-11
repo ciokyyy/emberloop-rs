@@ -2289,6 +2289,23 @@ print(json.dumps(out))
     }
 
     #[tokio::test]
+    async fn inline_python_runs_in_a_script_but_other_gate_rules_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let spill = tempfile::tempdir().unwrap();
+        let tb = basic_toolbox(dir.path(), spill.path());
+        let python = json!({"command": "echo 7 | python3 -c 'print(int(input()) + 1)'"});
+        assert!(tb.call("bash", &python).await.is_err());
+        let ran = crate::IN_SCRIPT
+            .scope((), tb.call("bash", &python))
+            .await
+            .unwrap();
+        assert!(ran.contains('8'), "{ran}");
+        let redirect = json!({"command": "echo hi > out.txt"});
+        let refused = crate::IN_SCRIPT.scope((), tb.call("bash", &redirect)).await;
+        assert!(refused.is_err());
+    }
+
+    #[tokio::test]
     async fn a_busy_repl_times_out_instead_of_queueing() {
         let dir = tempfile::tempdir().unwrap();
         let spill = tempfile::tempdir().unwrap();
