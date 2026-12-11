@@ -12,6 +12,7 @@ pub mod meter;
 pub mod nudge;
 mod protect;
 pub mod server;
+mod spanmatch;
 pub mod splice;
 mod submit;
 pub mod token;

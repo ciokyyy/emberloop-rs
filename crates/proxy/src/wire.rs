@@ -1054,6 +1054,15 @@ pub fn anthropic_model_turn(blocks: &[Value], calls: &[&ProxyCall]) -> Value {
         .filter(|block| !is_harness_call(block))
         .cloned()
         .collect();
+    for block in &mut content {
+        let id = block.get("id").and_then(Value::as_str);
+        let call = calls
+            .iter()
+            .find(|call| call.name == "compress" && Some(call.id.as_str()) == id);
+        if let (Some(call), Some(input)) = (call, block.get_mut("input")) {
+            *input = call.args.clone();
+        }
+    }
     for call in calls {
         let present = content
             .iter()

@@ -85,7 +85,7 @@ pub fn canonical(value: &Value) -> Value {
 
 /// A function response without what its copies disagree on: the wires name every tool result
 /// "tool", a proxy pair names it after the call and holds its splice marker in `response.splice`
-/// while the stored copy holds it in the `result` text.
+/// while the stored copy holds it in `result`; an empty result is any empty value on some wire.
 fn response_identity(field: &Value) -> Value {
     let mut view = canonical(field);
     if let Some(map) = view.as_object_mut() {
@@ -98,9 +98,25 @@ fn response_identity(field: &Value) -> Value {
                 }
                 *result = result.trim_end().to_string();
             }
+            if response.get("result").is_some_and(is_empty) {
+                response.remove("result");
+            }
+        }
+        if map.get("response").is_some_and(is_empty) {
+            map.remove("response");
         }
     }
     view
+}
+
+fn is_empty(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(text) => text.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(map) => map.is_empty(),
+        _ => false,
+    }
 }
 
 pub fn same_turn(a: &Value, b: &Value) -> bool {
@@ -229,5 +245,20 @@ mod tests {
     #[test]
     fn splice_marker_carries_the_tool_result_id() {
         assert_eq!(splice_marker("call_p"), "emberloop-splice:call_p");
+    }
+    #[test]
+    fn an_empty_result_is_one_value_on_every_wire() {
+        let with = |response: Value| json!({"role": "user", "parts": [{"functionResponse": {"id": "c1", "name": "t", "response": response}}]});
+        let empty = with(json!({"result": ""}));
+        for other in [
+            json!({"result": []}),
+            json!({"result": {}}),
+            json!({"result": null}),
+            json!({}),
+            Value::Null,
+        ] {
+            assert!(same_turn(&empty, &with(other.clone())), "{other}");
+        }
+        assert!(!same_turn(&empty, &with(json!({"result": "x"}))));
     }
 }

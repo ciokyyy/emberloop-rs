@@ -21,7 +21,8 @@ use store::{DataRoot, ProjectsStore, SessionsStore};
 use tokio::time::timeout;
 
 use crate::compressor::{
-    compressible_end, foldable_runs, run_label, CompressCall, CompressPolicy, DecompressCall,
+    compressible_end, foldable_runs, run_label, summary_runs, CompressCall, CompressPolicy,
+    DecompressCall,
 };
 use crate::history::{GoldfishPersona, History, Prepare, PrepareOutcome};
 use crate::marker;
@@ -1039,6 +1040,26 @@ pub(crate) fn compressible_view(
         ranges,
     }
 }
+pub(crate) fn summary_view(turns: &[Value], preserve_recent_messages: usize) -> (u64, String) {
+    let runs = summary_runs(turns, compressible_end(turns, preserve_recent_messages));
+    let tokens = runs
+        .iter()
+        .map(|run| turns_tokens(&turns[run.clone()]))
+        .sum();
+    let mut lines = vec![format!(
+        "Block summaries to distill ({}, oldest first):",
+        runs.len()
+    )];
+    lines.extend(runs.iter().map(|run| {
+        format!(
+            "  {}  {} blocks  {} tokens",
+            run_label(run),
+            run.len(),
+            kilo(turns_tokens(&turns[run.clone()]))
+        )
+    }));
+    (tokens, lines.join("\n"))
+}
 
 async fn inject_steer(
     runtime: &SessionRuntime,
@@ -1203,6 +1224,28 @@ fn call_arguments(call: &Value) -> Value {
     json!({})
 }
 
+fn hide_folded_summaries(runtime: &SessionRuntime, mut call: ProxyCall, text: &str) -> ProxyCall {
+    if call.name != "compress" || !text.starts_with(marker::TOOL_OK) {
+        return call;
+    }
+    let Ok(history) = runtime.history() else {
+        return call;
+    };
+    let hidden = history.hide_stored_summaries(&call.args);
+    if let Some(function) = call.part.get_mut("functionCall") {
+        let sent_as_text = function.get("arguments").is_some_and(Value::is_string);
+        if sent_as_text {
+            function["arguments"] = Value::String(hidden.to_string());
+        } else if function.get("arguments").is_some() {
+            function["arguments"] = hidden.clone();
+        } else {
+            function["args"] = hidden.clone();
+        }
+    }
+    call.args = hidden;
+    call
+}
+
 /// Run the tool and append its model+user pair to the request. Returns the
 /// stored pair so the caller can persist it.
 #[allow(clippy::too_many_arguments)]
@@ -1232,6 +1275,7 @@ fn run_proxy_tool(
         window,
         compress_guard,
     );
+    let call = hide_folded_summaries(runtime, call, &text);
     let turns = proxy_turns(
         wire,
         assistant,
@@ -2413,6 +2457,7 @@ impl SseState {
             &mut self.compress_guard,
         );
         write_core_contents(self.wire, req_body, &contents);
+        let call = hide_folded_summaries(&self.runtime, call, &text);
         self.completed.push(CompletedCall { call, text });
     }
 }

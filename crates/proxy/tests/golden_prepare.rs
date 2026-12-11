@@ -191,7 +191,7 @@ fn history(scenario: Scenario) -> Vec<Turn> {
         ],
         Scenario::AfterFold => vec![
             Turn::Text("one"),
-            Turn::Text("two"),
+            Turn::Text("Sub-agent report from a: two"),
             call("call_1", "bash"),
             result("call_1", "bash", 40),
             Turn::Text("three"),

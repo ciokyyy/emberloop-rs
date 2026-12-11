@@ -94,6 +94,7 @@ the latest user message, protected content, the preserved tail or a block
 summary) is withdrawn with a `Warning:` line while the other ranges fold, and a
 batch whose ranges all fail is refused. Turn 0 is never offered in the ranges
 text, the latest user message is never folded, protected content ends a run,
+typed user messages of up to 8,000 tokens (not injected sub-agent reports or batch notices) stay verbatim and end a run,
 `preserve_recent_messages` (default 4) turns at the tail never fold, and a
 tool call whose result would land outside the range is rejected because the
 upstream would reject the split pair. The summary text is the model's; the
@@ -115,8 +116,12 @@ record of a folded range, so the model is told to search before restoring.
    - **pressure** fires at `max_context_limit` (75% by default) and
      **emergency** at `emergency_threshold_percent` (95%); both win over the
      first nudge and need a benefit of at least `max(5000, window / 100)` tokens;
-   - **tier2**/**tier3** fire once when the active block count reaches 1000 and
-     2000, while under pressure;
+   - **tier2** fires when the block summaries hold at least 75000 tokens and
+     more than the raw turns that could still fold (re-armed after one growth
+     step): the nudge lists runs of adjacent summaries, and until the next
+     compress a range made only of block summaries folds into one block;
+   - **tier3** fires once when the active block count reaches 2000, while
+     under pressure;
    - after a successful fold the gate stays shut, so the next nudge waits for
      50000 tokens of growth instead of firing on every step.
 
@@ -151,6 +156,11 @@ recorded `compress` turns carry thinking, about 600 tokens each, Anthropic wire
 only), a duplicate fold summary (about 2.5% of a 75K-token context), a prompt
 gate (about 450 tokens per request), receipt rewording, and tier-merge
 splitting.
+
+This project hides the duplicate fold summary instead: a successful `compress`
+is recorded with each range's `summary` replaced by `(stored in block bN)`, so
+the summary turn is the only carrier. A failed `compress` keeps its full
+arguments.
 
 Two deviations are this project's own: the first nudge threshold follows the
 window rather than a fixed number, and phase 1 implements the backend natively

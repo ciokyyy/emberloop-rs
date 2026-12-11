@@ -676,7 +676,7 @@ async fn swallows_compress_and_resplices_the_turn_byte_exact() {
         "functionCall": {
             "id": "call_1",
             "name": "compress",
-            "args": { "start": 0, "end": 2, "summary": "folded", "topic": "early" }
+            "args": { "start": 0, "end": 2, "summary": "(stored in block b1)", "topic": "early" }
         },
         "thoughtSignature": "SIG-1"
     });
@@ -1032,7 +1032,7 @@ fn tool_conversation_with_later_prompt() -> Value {
     let mut turns = tool_conversation().as_array().unwrap().clone();
     turns.push(json!({ "role": "model", "parts": [{ "text": "ok" }] }));
     turns.push(json!({ "role": "model", "parts": [{ "text": "more" }] }));
-    turns.push(json!({ "role": "user", "parts": [{ "text": "later" }] }));
+    turns.push(json!({ "role": "model", "parts": [{ "text": "later" }] }));
     Value::Array(turns)
 }
 
@@ -2254,7 +2254,7 @@ fn thinking_compress_blocks_are_kept(
             "type": "tool_use",
             "id": compress_id,
             "name": "compress",
-            "input": {"start": 0, "end": 1, "summary": "folded intro"}
+            "input": {"start": 0, "end": 1, "summary": "(stored in block b1)"}
         }),
         "{assistant}"
     );
@@ -2435,7 +2435,7 @@ async fn a_fold_over_a_spliced_steer_still_applies_to_the_resent_history() {
             "functionCall": {
                 "id": "call_fold",
                 "name": "compress",
-                "args": {"start": 0, "end": 4, "summary": "folded", "topic": "all"}
+                "args": {"start": 0, "end": 3, "summary": "folded", "topic": "all"}
             },
             "thoughtSignature": "SIG-FOLD"
         }])),
@@ -2451,8 +2451,8 @@ async fn a_fold_over_a_spliced_steer_still_applies_to_the_resent_history() {
         )
         .await;
 
-    // Turn one: the steer is injected after the tool result, so the model folds four turns,
-    // the steer among them.
+    // Turn one: the steer is injected after the tool result, so the model folds the three turns before it;
+    // the steer stays a user message and is not folded.
     let (status, _) = send(
         &fixture.state,
         &fixture.token,
@@ -2782,11 +2782,10 @@ async fn nudge_turn_numbers_match_the_final_contents_after_a_stored_steer() {
     let sent = fixture.fake.body(0);
     let text = nudge_text(&sent).expect("nudge text");
 
-    // Final contents without the nudge: the six harness turns plus the stored steer.
-    // compress takes start inclusive and end exclusive; the kept tail is the last 3 turns.
-    let final_turns = sent["contents"].as_array().unwrap().len();
-    let end = final_turns - 3;
-    assert!(text.contains(&format!("start 1, end {end}")), "{text}");
+    // The stored steer is turn 3 of the final contents; a fold carves it and keeps it verbatim, so
+    // the run reaches the kept tail, the last 3 of the seven turns.
+    assert_eq!(sent["contents"].as_array().unwrap().len(), 7);
+    assert!(text.contains("start 1, end 4"), "{text}");
 }
 
 #[tokio::test]
@@ -2911,7 +2910,7 @@ fn the_default_tail_refuses_the_incident_fold() {
     // Incident shape: the eight-question turn is fourth from the end, answers in the last three.
     let mut contents: Vec<Value> = (0..118)
         .map(|i| {
-            let role = if i <= 114 && i % 2 == 0 {
+            let role = if i <= 114 {
                 "model"
             } else {
                 "user"
@@ -3082,7 +3081,7 @@ async fn one_compress_call_with_two_ranges_folds_both_on_the_wire() {
     .await;
     let turns: Vec<Value> = (0..6)
         .map(|n| {
-            json!({"role": if n % 2 == 0 { "user" } else { "model" },
+            json!({"role": if n == 0 || n == 5 { "user" } else { "model" },
                    "parts": [{"text": format!("turn {n}")}]})
         })
         .collect();
@@ -3247,7 +3246,7 @@ fn the_compressible_range_ends_before_the_latest_user_message() {
     let turns = vec![
         json!({"role": "user", "parts": [{"text": "first prompt"}]}),
         json!({"role": "model", "parts": [{"text": "a".repeat(4_000)}]}),
-        json!({"role": "user", "parts": [{"text": "b".repeat(4_000)}]}),
+        json!({"role": "user", "parts": [{"text": format!("Sub-agent report from x: {}", "b".repeat(4_000))}]}),
         json!({"role": "model", "parts": [{"text": "c".repeat(4_000)}]}),
         json!({"role": "user", "parts": [{"text": "latest prompt"}]}),
         json!({"role": "model", "parts": [{"text": "d".repeat(160_000)}]}),
@@ -3346,7 +3345,7 @@ fn a_range_that_includes_a_block_is_refused() {
         .unwrap_err();
     assert_eq!(
         error,
-        "range 1..3 includes a block summary; blocks never fold again, fold only turns added after them (the nudge lists them). Fold these runs instead, one range each: start 2, end 3."
+        "range 1..3 includes a block summary; blocks fold again only while a tier-2 nudge is pending (the nudge lists them), otherwise fold only turns added after them. Fold these runs instead, one range each: start 2, end 3."
     );
     assert_eq!(turns, before);
     assert!(compressor
@@ -4546,11 +4545,11 @@ async fn preflight_folds_a_run_after_a_protected_turn_and_keeps_protected_bytes(
     let request = messages_request(vec![
         start.clone(),
         text_message("assistant", "a small step"),
-        text_message("user", "a small question"),
+        text_message("user", "Sub-agent report from a: a small question"),
         text_message("assistant", "a small answer"),
         mid.clone(),
         text_message("assistant", &huge),
-        text_message("user", "more"),
+        text_message("user", "Sub-agent report from b: more"),
         text_message("assistant", &huge),
         text_message("user", "latest"),
     ]);

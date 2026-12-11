@@ -1,5 +1,6 @@
 use crate::marker;
 use crate::protect::is_protected;
+use crate::spanmatch;
 use crate::tokens;
 use crate::turnkeys::{self, is_transient};
 use serde::{Deserialize, Serialize};
@@ -164,17 +165,30 @@ pub trait Compressor: Send + Sync {
     ) -> Result<String, String>;
     fn search_context(&self, query: &str, limit: usize) -> Result<SearchReport, String>;
     fn status(&self) -> CompressorStatus;
+    fn block_of_summary(&self, _summary: &str) -> Option<String> {
+        None
+    }
 
     /// Call ids covered by active folds; their proxy exchanges must not be replayed.
     fn folded_call_ids(&self) -> HashSet<String> {
         HashSet::new()
     }
 
-    /// Why no stored fold matched `contents`: one line for the session log. Backends without
-    /// folds say nothing.
-    fn fold_report(&self, _contents: &[Value], _skip: &[Value]) -> Option<String> {
-        None
+    fn missed_blocks(&self, _contents: &[Value], _skip: &[Value]) -> Vec<(String, String)> {
+        Vec::new()
     }
+
+    fn fold_report(&self, contents: &[Value], skip: &[Value]) -> Option<String> {
+        let lines: Vec<String> = self
+            .missed_blocks(contents, skip)
+            .into_iter()
+            .map(|(id, reason)| format!("{id}: {reason}"))
+            .collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
+    fn set_stuck(&mut self, _stuck: Vec<(String, String)>) {}
+    fn set_distill(&mut self, _distill: bool) {}
 
     fn apply_skipping(&mut self, _contents: &mut Vec<Value>, _skip: &[Value]) -> usize {
         0
@@ -185,6 +199,8 @@ pub struct NativeCompressor {
     blocks: Vec<Block>,
     next_id: usize,
     spill_dir: PathBuf,
+    stuck: Vec<(String, String)>,
+    distill: bool,
 }
 
 impl NativeCompressor {
@@ -193,6 +209,8 @@ impl NativeCompressor {
             blocks: Vec::new(),
             next_id: 1,
             spill_dir: spill_dir.into(),
+            stuck: Vec::new(),
+            distill: false,
         };
         let entries = match std::fs::read_dir(compressor.spill_dir.join(BLOCKS_DIR)) {
             Ok(entries) => entries,
@@ -271,7 +289,10 @@ impl NativeCompressor {
         call: &CompressCall,
         id: &str,
     ) -> (String, Block) {
-        let originals = working[call.start..call.end].to_vec();
+        let folded: Vec<usize> = (call.start..call.end)
+            .filter(|&index| !is_carved(working, index))
+            .collect();
+        let originals: Vec<Value> = folded.iter().map(|&index| working[index].clone()).collect();
         let summary_turn = Self::summary_turn(marker::summary(
             call.start,
             call.end.saturating_sub(1),
@@ -279,7 +300,7 @@ impl NativeCompressor {
             call.topic.as_deref(),
             &call.summary,
         ));
-        working.splice(call.start..call.end, [summary_turn.clone()]);
+        fold_matched(working, &folded, summary_turn.clone(), &[], &[]);
         let line = format!(
             "Compressed turns {}–{} into block {id}. Originals kept in the session spill dir.",
             call.start,
@@ -309,6 +330,28 @@ impl NativeCompressor {
 
     fn block_index(&self, id: &str) -> Option<usize> {
         self.blocks.iter().position(|block| block.id == id)
+    }
+    fn live_blocks(&self) -> impl Iterator<Item = &Block> {
+        self.blocks
+            .iter()
+            .filter(|block| !block.restored && !block.originals.is_empty())
+    }
+
+    fn stuck_refusal(&self, call: &CompressCall, contents: &[Value]) -> Option<Refusal> {
+        let range: Vec<Value> = (call.start..call.end)
+            .filter(|&index| !is_carved(contents, index))
+            .map(|index| contents[index].clone())
+            .collect();
+        self.live_blocks().find_map(|block| {
+            let (_, reason) = self.stuck.iter().find(|(id, _)| *id == block.id)?;
+            let turns = wanted_turns(block, &[], &[]);
+            spanmatch::same_parts(&range, &turns).then(|| {
+                Refusal::Plain(format!(
+                    "block {} did not apply: its turns are back in context ({reason}). Do not fold them again; the proxy keeps retrying that fold",
+                    block.id
+                ))
+            })
+        })
     }
 
     fn sanitize_file_name(name: &str) -> Result<&str, String> {
@@ -354,7 +397,11 @@ impl Compressor for NativeCompressor {
         let mut kept: Vec<CompressCall> = Vec::with_capacity(calls.len());
         let mut withdrawn = Vec::new();
         for (index, call) in calls.into_iter().enumerate() {
-            match validate_foldable(&call, contents, policy) {
+            let stuck = self.stuck_refusal(&call, contents);
+            match stuck.map_or_else(
+                || validate_foldable(&call, contents, policy, self.distill),
+                Err,
+            ) {
                 Ok(()) => kept.push(call),
                 Err(refusal) => withdrawn.push((index, call, refusal)),
             }
@@ -545,6 +592,10 @@ impl Compressor for NativeCompressor {
         })
     }
 
+    fn block_of_summary(&self, summary: &str) -> Option<String> {
+        let live = self.live_blocks().filter(|block| block.summary == summary);
+        live.last().map(|block| block.id.clone())
+    }
     fn status(&self) -> CompressorStatus {
         CompressorStatus {
             blocks: self.blocks.len(),
@@ -625,53 +676,24 @@ impl Compressor for NativeCompressor {
         }
         applied
     }
-    fn fold_report(&self, contents: &[Value], skip: &[Value]) -> Option<String> {
+    fn missed_blocks(&self, contents: &[Value], skip: &[Value]) -> Vec<(String, String)> {
         let skip_ids = turn_ids(skip);
-        let live = || {
-            self.blocks
-                .iter()
-                .filter(|block| !block.restored && !block.originals.is_empty())
-        };
-        // The newest block is the one the agent just asked for. A fold of the same start or later
-        // in the request means it, or a wider twin, applied; otherwise report it even when older
-        // blocks still apply, because that miss silently undoes the agent's last compress.
-        let block = live()
-            .max_by_key(|block| block.id.trim_start_matches('b').parse::<u64>().unwrap_or(0))?;
-        let applied = |other: &Block| {
-            contents
-                .iter()
-                .any(|turn| turnkeys::same_turn(turn, &other.summary_turn))
-        };
-        if live().any(|other| other.start >= block.start && applied(other)) {
-            return None;
-        }
-        let wanted = wanted_turns(block, skip, &skip_ids);
-        if find_wanted(contents, &wanted, block.start).is_some() {
-            return None;
-        }
-        let head = wanted.first()?;
-        let Some(start) = contents
-            .iter()
-            .position(|turn| turnkeys::same_turn(turn, head))
-        else {
-            return Some(format!(
-                "{}: first stored turn `{}` is not in the request",
-                block.id,
-                brief(head)
-            ));
-        };
-        for (offset, turn) in wanted.iter().enumerate().skip(1) {
-            let found = contents.get(start + offset);
-            if found.is_none_or(|found| !turnkeys::same_turn(turn, found)) {
-                return Some(format!(
-                    "{}: turns 0..{offset} matched at {start}, turn {offset} differs: stored `{}` vs request `{}`",
-                    block.id,
-                    brief(turn),
-                    found.map_or("<none>".to_string(), brief)
-                ));
-            }
-        }
-        None
+        let live: Vec<&Block> = self.live_blocks().collect();
+        let covered = covered_blocks(&live, contents);
+        live.iter()
+            .filter(|block| !covered.contains(block.id.as_str()))
+            .filter_map(|block| {
+                miss_reason(block, contents, skip, &skip_ids)
+                    .map(|reason| (block.id.clone(), reason))
+            })
+            .collect()
+    }
+
+    fn set_distill(&mut self, distill: bool) {
+        self.distill = distill;
+    }
+    fn set_stuck(&mut self, stuck: Vec<(String, String)>) {
+        self.stuck = stuck;
     }
 }
 
@@ -697,47 +719,92 @@ fn wanted_turns(block: &Block, skip: &[Value], skip_ids: &[&str]) -> Vec<Value> 
         .collect()
 }
 
-/// `find_span` for a fold's stored turns, then again with their consecutive tool-result turns
-/// merged: the chat wires carry the parallel results of one call as one turn each, the Anthropic
-/// wire and a carried history (`carry::sanitize`) as one turn for all, and a block stored on one
-/// shape must still fold a request on the other.
 fn find_wanted(contents: &[Value], wanted: &[Value], near: usize) -> Option<Vec<usize>> {
-    find_span(contents, wanted, near).or_else(|| {
-        let merged = merge_result_turns(wanted);
-        (merged.len() != wanted.len())
-            .then(|| find_span(contents, &merged, near))
-            .flatten()
-    })
+    find_span(contents, wanted, near)
+        .or_else(|| nearest_span(spanmatch::flat_spans(contents, wanted), near))
 }
 
-fn is_result_turn(turn: &Value) -> bool {
-    turn.get("role").and_then(Value::as_str) == Some("user")
-        && turn
-            .get("parts")
-            .and_then(Value::as_array)
-            .is_some_and(|parts| {
-                !parts.is_empty()
-                    && parts
-                        .iter()
-                        .all(|part| part.get("functionResponse").is_some())
+/// The blocks that need no fold of their own: the summary is in the history, or a covered block
+/// holds their summary or all their turns (an applied wider fold, or a twin).
+fn covered_blocks<'a>(live: &[&'a Block], contents: &[Value]) -> HashSet<&'a str> {
+    let mut covered: HashSet<&str> = live
+        .iter()
+        .filter(|block| {
+            contents
+                .iter()
+                .any(|turn| turnkeys::same_turn(turn, &block.summary_turn))
+        })
+        .map(|block| block.id.as_str())
+        .collect();
+    loop {
+        let found: Vec<&str> = live
+            .iter()
+            .filter(|inner| !covered.contains(inner.id.as_str()))
+            .filter(|inner| {
+                live.iter()
+                    .filter(|outer| covered.contains(outer.id.as_str()))
+                    .any(|outer| holds(outer, inner))
             })
+            .map(|inner| inner.id.as_str())
+            .collect();
+        if found.is_empty() {
+            return covered;
+        }
+        covered.extend(found);
+    }
 }
 
-fn merge_result_turns(turns: &[Value]) -> Vec<Value> {
-    let mut out: Vec<Value> = Vec::with_capacity(turns.len());
-    for turn in turns {
-        match out.last_mut() {
-            Some(last) if is_result_turn(last) && is_result_turn(turn) => {
-                if let (Some(into), Some(from)) =
-                    (last["parts"].as_array_mut(), turn["parts"].as_array())
-                {
-                    into.extend(from.iter().cloned());
-                }
-            }
-            _ => out.push(turn.clone()),
-        }
+fn holds(outer: &Block, inner: &Block) -> bool {
+    let has = |wanted: &Value| {
+        outer
+            .originals
+            .iter()
+            .any(|turn| turnkeys::same_turn(turn, wanted))
+    };
+    let turns: Vec<&Value> = inner
+        .originals
+        .iter()
+        .filter(|turn| !is_transient(turn))
+        .collect();
+    has(&inner.summary_turn) || (!turns.is_empty() && turns.into_iter().all(has))
+}
+
+fn miss_reason(
+    block: &Block,
+    contents: &[Value],
+    skip: &[Value],
+    skip_ids: &[&str],
+) -> Option<String> {
+    let wanted = wanted_turns(block, skip, skip_ids);
+    if find_wanted(contents, &wanted, block.start).is_some() {
+        return None;
     }
-    out
+    let head = wanted.first()?;
+    let Some(start) = contents
+        .iter()
+        .position(|turn| turnkeys::same_turn(turn, head))
+    else {
+        return Some(format!(
+            "first stored turn `{}` is not in the request",
+            brief(head)
+        ));
+    };
+    wanted
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find_map(|(offset, turn)| {
+            let found = contents.get(start + offset);
+            if found.is_some_and(|found| turnkeys::same_turn(turn, found)) {
+                return None;
+            }
+            let difference = found.map_or("the request ends".to_string(), |found| {
+                spanmatch::first_difference(turn, found)
+            });
+            Some(format!(
+                "turns 0..{offset} matched at {start}, turn {offset} differs: {difference}"
+            ))
+        })
 }
 
 fn brief(turn: &Value) -> String {
@@ -790,7 +857,20 @@ pub fn foldable_runs(contents: &[Value], end: usize) -> Vec<Range<usize>> {
     }
     runs.into_iter()
         .flat_map(|run| refine_pair_safe(contents, run))
+        .filter(|run| run.clone().any(|index| !is_carved(contents, index)))
         .collect()
+}
+/// The maximal runs of adjacent block summary turns in `1..end`: the ranges a tier-2 nudge offers.
+pub fn summary_runs(contents: &[Value], end: usize) -> Vec<Range<usize>> {
+    let end = end.min(contents.len());
+    let mut runs: Vec<Range<usize>> = Vec::new();
+    for index in (1..end).filter(|&index| is_summary_turn(&contents[index])) {
+        match runs.last_mut() {
+            Some(run) if run.end == index => run.end += 1,
+            _ => runs.push(index..index + 1),
+        }
+    }
+    runs
 }
 
 /// The exclusive end of the foldable range `1..end`: never the latest user message, never the tail.
@@ -877,7 +957,7 @@ fn refine_pair_safe(contents: &[Value], run: Range<usize>) -> Vec<Range<usize>> 
 
 /// Index of the latest message the user typed, the one no fold may include.
 pub fn latest_user_turn(contents: &[Value]) -> Option<usize> {
-    contents.iter().rposition(is_user_message)
+    contents.iter().rposition(is_human_turn)
 }
 
 /// A message the user typed: a user-role turn that is neither a tool result, the transient
@@ -895,6 +975,41 @@ fn is_user_message(turn: &Value) -> bool {
                     .iter()
                     .any(|part| part.get("functionResponse").is_some())
             })
+}
+
+/// Text the daemon injects as a user turn (sub-agent reports, batch notices). It is not something
+/// the user typed, so it is neither kept verbatim nor the latest user message.
+const INJECTED_PREFIXES: [&str; 2] = ["Sub-agent report from", "Batch \""];
+
+const HUMAN_TURN_FOLDABLE_TOKENS: u64 = 8_000;
+
+/// A message the user typed: a user message with a text part that is neither a system reminder nor
+/// daemon-injected text. A turn that carries a reminder and the prompt in separate parts still
+/// counts, since that is how Claude Code sends a prompt.
+pub fn is_human_turn(turn: &Value) -> bool {
+    is_user_message(turn)
+        && turn
+            .get("parts")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|part| part.get("text")?.as_str())
+            .any(|text| {
+                !text.trim().is_empty()
+                    && !text.contains("<system-reminder>")
+                    && !INJECTED_PREFIXES
+                        .iter()
+                        .any(|prefix| text.trim_start().starts_with(prefix))
+            })
+}
+
+fn is_kept_human_turn(turn: &Value) -> bool {
+    is_human_turn(turn) && tokens::turn_tokens(turn) <= HUMAN_TURN_FOLDABLE_TOKENS
+}
+
+/// A turn a fold keeps in place: a kept human turn after turn 0, which a fold may still take.
+fn is_carved(contents: &[Value], index: usize) -> bool {
+    index >= 1 && is_kept_human_turn(&contents[index])
 }
 
 pub fn is_summary_turn(turn: &Value) -> bool {
@@ -963,11 +1078,14 @@ fn validate_foldable(
     call: &CompressCall,
     contents: &[Value],
     policy: &CompressPolicy,
+    distill: bool,
 ) -> Result<(), Refusal> {
     let turns = contents.len();
-    if contents[call.start..call.end].iter().any(is_summary_turn) {
+    let span = &contents[call.start..call.end];
+    let distilling = distill && span.iter().all(is_summary_turn);
+    if !distilling && span.iter().any(is_summary_turn) {
         return Err(Refusal::Hinted(format!(
-            "range {}..{} includes a block summary; blocks never fold again, fold only turns added after them (the nudge lists them)",
+            "range {}..{} includes a block summary; blocks fold again only while a tier-2 nudge is pending (the nudge lists them), otherwise fold only turns added after them",
             call.start, call.end
         )));
     }
@@ -984,6 +1102,9 @@ fn validate_foldable(
             call.start, call.end
         )));
     }
+    if distilling {
+        return Ok(());
+    }
     if let Some(latest) = latest_user_turn(contents) {
         if (call.start..call.end).contains(&latest) {
             return Err(Refusal::Hinted(format!(
@@ -991,6 +1112,12 @@ fn validate_foldable(
                 call.start, call.end
             )));
         }
+    }
+    if (call.start..call.end).all(|index| is_carved(contents, index)) {
+        return Err(Refusal::Hinted(format!(
+            "range {}..{} holds only user messages, which stay in context verbatim",
+            call.start, call.end
+        )));
     }
     if let Some(name) = policy.protected_tools.iter().find(|name| {
         contents[call.start..call.end]
@@ -1399,7 +1526,7 @@ mod tests {
         vec![
             json!({"role": "user", "parts": [{"text": "first"}]}),
             json!({"role": "model", "parts": [{"text": "second"}]}),
-            json!({"role": "user", "parts": [{"text": "third"}]}),
+            json!({"role": "model", "parts": [{"text": "third"}]}),
             // The last user message: `call()` folds turns 1 and 2 and must leave it alone.
             json!({"role": "user", "parts": [{"text": "fourth"}]}),
         ]
@@ -1597,7 +1724,7 @@ mod tests {
         let mut contents = vec![
             json!({"role": "user", "parts": [{"text": "<system-reminder>CLAUDE.md</system-reminder>\n\nfix"}]}),
             json!({"role": "model", "parts": [{"text": "second"}]}),
-            json!({"role": "user", "parts": [{"text": "third"}]}),
+            json!({"role": "model", "parts": [{"text": "third"}]}),
             json!({"role": "user", "parts": [{"text": "fourth"}]}),
         ];
         let before = contents.clone();
@@ -1701,7 +1828,7 @@ mod tests {
         let error = refused(&mut contents, vec![range(1, 3)]);
         assert_eq!(
             error,
-            "range 1..3 includes a block summary; blocks never fold again, fold only turns added after them (the nudge lists them). \
+            "range 1..3 includes a block summary; blocks fold again only while a tier-2 nudge is pending (the nudge lists them), otherwise fold only turns added after them. \
              Fold these runs instead, one range each: start 2, end 4."
         );
     }
@@ -1735,7 +1862,7 @@ mod tests {
             json!({"role": "user", "parts": [{"text": "first"}]}),
             json!({"role": "model", "parts": [{"text": "second"}]}),
             json!({"role": "user", "parts": [{"text": "<system-reminder>r</system-reminder>"}]}),
-            json!({"role": "user", "parts": [{"text": "third"}]}),
+            json!({"role": "model", "parts": [{"text": "third"}]}),
             json!({"role": "user", "parts": [{"text": "fourth"}]}),
         ];
         let before = resent.clone();
@@ -1749,13 +1876,93 @@ mod tests {
             json!({"role": "user", "parts": [{"text": "first"}]}),
             json!({"role": "user", "parts": [{"text": "<system-reminder>r</system-reminder>"}]}),
             json!({"role": "model", "parts": [{"text": "second"}]}),
-            json!({"role": "user", "parts": [{"text": "third"}]}),
+            json!({"role": "model", "parts": [{"text": "third"}]}),
             json!({"role": "user", "parts": [{"text": "<system-reminder>s</system-reminder>"}]}),
             json!({"role": "model", "parts": [{"text": "fourth"}]}),
             json!({"role": "user", "parts": [{"text": "latest"}]}),
         ];
         assert_eq!(foldable_runs(&contents, 6), vec![2..4, 5..6]);
         assert!(foldable_runs(&contents, 1).is_empty());
+    }
+
+    fn compress_error(contents: &mut Vec<Value>, start: usize, end: usize) -> String {
+        let dir = tempdir().unwrap();
+        let mut compressor = NativeCompressor::new(dir.path()).unwrap();
+        let call = CompressCall {
+            start,
+            end,
+            summary: "s".into(),
+            topic: None,
+        };
+        compressor
+            .compress_batch(contents, vec![call], &CompressPolicy::default())
+            .unwrap_err()
+    }
+
+    #[test]
+    fn a_fold_across_a_human_turn_keeps_it_verbatim_after_the_summary() {
+        let human =
+            json!({"role": "user", "parts": [{"text": "please keep the ledger append-only"}]});
+        let resent = vec![
+            json!({"role": "user", "parts": [{"text": "first"}]}),
+            json!({"role": "model", "parts": [{"text": "a"}]}),
+            human.clone(),
+            json!({"role": "model", "parts": [{"text": "b"}]}),
+            json!({"role": "model", "parts": [{"text": "c"}]}),
+            json!({"role": "user", "parts": [{"text": "latest"}]}),
+        ];
+        assert_eq!(foldable_runs(&resent, 5), vec![1..5]);
+        assert!(compress_error(&mut resent.clone(), 2, 3).contains("holds only user messages"));
+
+        let dir = tempdir().unwrap();
+        let mut compressor = NativeCompressor::new(dir.path()).unwrap();
+        let mut contents = resent.clone();
+        let call = CompressCall {
+            start: 1,
+            end: 5,
+            summary: "s".into(),
+            topic: None,
+        };
+        compressor
+            .compress_batch(&mut contents, vec![call], &CompressPolicy::default())
+            .unwrap();
+        assert_eq!(contents.len(), 4);
+        assert!(is_summary_turn(&contents[1]));
+        assert_eq!(contents[2], human);
+        assert_eq!(compressor.blocks[0].originals.len(), 3);
+
+        let mut replayed = resent;
+        assert_eq!(compressor.apply_skipping(&mut replayed, &[]), 1);
+        assert_eq!(replayed, contents);
+    }
+
+    #[test]
+    fn an_injected_report_is_not_a_human_turn_and_does_not_pin_the_latest_user_guard() {
+        let report = json!({"role": "user", "parts": [{"text": "Sub-agent report from x: done"}]});
+        let batch = json!({"role": "user", "parts": [{"text": "Batch \"b\" finished"}]});
+        let human = json!({"role": "user", "parts": [{"text": "do the thing"}]});
+        assert!(!is_human_turn(&report));
+        assert!(!is_human_turn(&batch));
+        assert!(is_human_turn(&human));
+        let contents = vec![
+            human.clone(),
+            json!({"role": "model", "parts": [{"text": "a"}]}),
+            human,
+            report,
+        ];
+        assert_eq!(latest_user_turn(&contents), Some(2));
+    }
+
+    #[test]
+    fn a_human_turn_over_the_token_budget_stays_foldable() {
+        let long = "word ".repeat(HUMAN_TURN_FOLDABLE_TOKENS as usize * 5);
+        let contents = vec![
+            json!({"role": "user", "parts": [{"text": "first"}]}),
+            json!({"role": "user", "parts": [{"text": long}]}),
+            json!({"role": "model", "parts": [{"text": "a"}]}),
+            json!({"role": "user", "parts": [{"text": "latest"}]}),
+        ];
+        assert_eq!(foldable_runs(&contents, 3), vec![1..3]);
     }
 
     #[test]
@@ -1771,7 +1978,7 @@ mod tests {
             json!({"role": "model", "parts": [{"functionCall": {"id": "c2", "name": "read", "args": {}}}]}),
             json!({"role": "user", "parts": [{"functionResponse": {"id": "c1", "name": "read", "response": {}}}]}),
             json!({"role": "model", "parts": [{"text": "note"}]}),
-            json!({"role": "user", "parts": [{"text": "later"}]}),
+            json!({"role": "model", "parts": [{"text": "later"}]}),
             json!({"role": "user", "parts": [{"text": "<system-reminder>r</system-reminder>"}]}),
             json!({"role": "user", "parts": [{"functionResponse": {"id": "c2", "name": "read", "response": {}}}]}),
             json!({"role": "user", "parts": [{"text": "latest"}]}),
@@ -1883,9 +2090,9 @@ mod tests {
         let mut rebuilt = turns();
         rebuilt.insert(
             2,
-            json!({"role": "user", "parts": [{"text": "steer: spliced"}]}),
+            json!({"role": "model", "parts": [{"text": "steer: spliced"}]}),
         );
-        rebuilt.insert(3, json!({"role": "user", "parts": [{"text": "pair"}]}));
+        rebuilt.insert(3, json!({"role": "model", "parts": [{"text": "pair"}]}));
         assert_eq!(compressor.apply_skipping(&mut rebuilt, &[]), 1);
         assert_eq!(rebuilt.len(), 5, "{rebuilt:?}");
         assert!(rebuilt[1]["parts"][0]["text"]
@@ -1908,7 +2115,7 @@ mod tests {
         let originals = turns();
         let mut rebuilt = vec![originals[1].clone()];
         for n in 0..12 {
-            rebuilt.push(json!({"role": "user", "parts": [{"text": format!("other {n}")}]}));
+            rebuilt.push(json!({"role": "model", "parts": [{"text": format!("other {n}")}]}));
         }
         rebuilt.push(originals[2].clone());
         let before = rebuilt.clone();
@@ -1921,9 +2128,9 @@ mod tests {
         (0..6)
             .map(|n| {
                 json!({
-                    "role": "user",
+                    "role": "model",
                     "parts": [{"text": format!("t{n}")}],
-                    (turnkeys::RAW): {"role": "user", "content": format!("t{n}")}
+                    (turnkeys::RAW): {"role": "model", "content": format!("t{n}")}
                 })
             })
             .collect()
@@ -2036,7 +2243,7 @@ mod tests {
         let with_prompt = || {
             let mut turns = eight();
             turns.push(json!({"role": "model", "parts": [{"text": "answer"}]}));
-            turns.push(json!({"role": "user", "parts": [{"text": "prompt"}]}));
+            turns.push(json!({"role": "model", "parts": [{"text": "prompt"}]}));
             turns
         };
         let mut contents = with_prompt();
@@ -2059,7 +2266,7 @@ mod tests {
         let mut compressor = NativeCompressor::new(dir.path()).unwrap();
         let wide = |n: usize| -> Vec<Value> {
             (0..n)
-                .map(|i| json!({"role": "user", "parts": [{"text": format!("turn {i}")}]}))
+                .map(|i| json!({"role": "model", "parts": [{"text": format!("turn {i}")}]}))
                 .collect()
         };
         let mut first = wide(12);
@@ -2098,7 +2305,7 @@ mod tests {
 
     fn eight() -> Vec<Value> {
         (0..8)
-            .map(|n| json!({"role": "user", "parts": [{"text": format!("t{n}")}]}))
+            .map(|n| json!({"role": "model", "parts": [{"text": format!("t{n}")}]}))
             .collect()
     }
 
@@ -2327,7 +2534,7 @@ mod tests {
             json!({"role": "model", "parts": [{"functionCall": {"id": "c1", "name": "read", "args": {"path": "zoo.txt"}}}]}),
             json!({"role": "user", "parts": [{"functionResponse": {"id": "c1", "name": "read", "response": {"output": "the zebra was seen"}}}]}),
             json!({"role": "model", "parts": [{"text": "📦 [acp] Compressed turns 1–2 into block b0\n\nmarker words"}]}),
-            json!({"role": "user", "parts": [{"text": "zebra in the visible message"}]}),
+            json!({"role": "model", "parts": [{"text": "zebra in the visible message"}]}),
             json!({"role": "user", "parts": [{"text": "last"}]}),
         ]
     }
@@ -2588,6 +2795,106 @@ mod tests {
         merged.remove(3);
         assert_eq!(compressor.apply_skipping(&mut merged, &[]), 1);
         assert!(compressor.fold_report(&merged, &[]).is_none());
+    }
+    #[test]
+    fn every_block_that_missed_is_reported_not_only_the_newest() {
+        let dir = tempdir().unwrap();
+        let mut compressor = NativeCompressor::new(dir.path()).unwrap();
+        let mut contents = raw_turns();
+        compressor
+            .compress_batch(
+                &mut contents,
+                vec![range(1, 3), range(3, 5)],
+                &CompressPolicy::default(),
+            )
+            .unwrap();
+
+        let mut rebuilt = raw_turns();
+        rebuilt[1]["parts"][0]["text"] = json!("changed");
+        let missed = compressor.missed_blocks(&rebuilt, &[]);
+        assert_eq!(missed.len(), 1, "{missed:?}");
+        assert_eq!(missed[0].0, "b1");
+        assert!(missed[0].1.contains("first stored turn"), "{missed:?}");
+
+        rebuilt[3]["parts"][0]["text"] = json!("changed");
+        let ids: Vec<String> = compressor
+            .missed_blocks(&rebuilt, &[])
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(ids, ["b1", "b2"]);
+        let report = compressor.fold_report(&rebuilt, &[]).expect("a report");
+        assert_eq!(report.lines().count(), 2, "{report}");
+    }
+
+    #[test]
+    fn a_block_inside_an_applied_wider_fold_is_not_a_miss() {
+        let dir = tempdir().unwrap();
+        let mut compressor = NativeCompressor::new(dir.path()).unwrap();
+        let mut contents = raw_turns();
+        compressor
+            .compress_batch(&mut contents, vec![range(1, 3)], &CompressPolicy::default())
+            .unwrap();
+        compressor.fold_over_summary(&mut contents, range(1, 4));
+
+        let mut request = raw_turns();
+        assert_eq!(compressor.apply_skipping(&mut request, &[]), 2);
+        assert!(compressor.missed_blocks(&request, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_block_only_range_folds_only_while_distilling_and_refolds_over_a_raw_history() {
+        let dir = tempdir().unwrap();
+        let mut compressor = NativeCompressor::new(dir.path()).unwrap();
+        let mut contents = raw_turns();
+        for call in [range(1, 3), range(2, 4)] {
+            compressor
+                .compress_batch(&mut contents, vec![call], &CompressPolicy::default())
+                .unwrap();
+        }
+        assert_eq!(summary_runs(&contents, contents.len()), vec![1..3]);
+        let error = compress_error(&mut contents.clone(), 1, 3);
+        assert!(error.contains("tier-2 nudge"), "{error}");
+
+        compressor.set_distill(true);
+        compressor
+            .compress_batch(&mut contents, vec![range(1, 3)], &CompressPolicy::default())
+            .unwrap();
+        assert_eq!(contents.len(), 3);
+        let mut request = raw_turns();
+        assert_eq!(compressor.apply_skipping(&mut request, &[]), 3);
+        assert_eq!(request, contents);
+        assert!(compressor.missed_blocks(&request, &[]).is_empty());
+
+        let restore = DecompressCall {
+            block_id: "b3".into(),
+            to_file: None,
+        };
+        compressor.decompress(&mut contents, restore).unwrap();
+        assert_eq!(summary_runs(&contents, contents.len()), vec![1..3]);
+    }
+    #[test]
+    fn a_range_over_the_turns_of_a_stuck_block_is_refused() {
+        let dir = tempdir().unwrap();
+        let mut compressor = NativeCompressor::new(dir.path()).unwrap();
+        let mut contents = raw_turns();
+        compressor
+            .compress_batch(&mut contents, vec![range(1, 3)], &CompressPolicy::default())
+            .unwrap();
+        compressor.set_stuck(vec![("b1".into(), "turn 1 differs".into())]);
+
+        let mut back = raw_turns();
+        let error = compressor
+            .compress_batch(&mut back, vec![range(1, 3)], &CompressPolicy::default())
+            .unwrap_err();
+        assert!(error.contains("block b1 did not apply"), "{error}");
+        assert!(error.contains("turn 1 differs"), "{error}");
+        assert_eq!(back.len(), 6);
+
+        let folded = compressor
+            .compress_batch(&mut back, vec![range(3, 5)], &CompressPolicy::default())
+            .unwrap();
+        assert!(folded.contains("block b2"), "{folded}");
     }
     #[test]
     fn archive_blocks_moves_the_directory_aside_under_the_first_free_generation() {

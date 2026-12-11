@@ -7,8 +7,8 @@
 //! nudge and need compressible mass of at least `minPressureBenefitTokens` (default
 //! `max(5000, window / 100)`). After a nudge, another fires as soon as the context has
 //! grown by `NUDGE_GROWTH_TOKENS` since the previous one, so a model that skipped one
-//! nudge is asked again. Tiers fire once when the active block count reaches their
-//! trigger and usage is under the pressure band. A successful compress keeps the gate
+//! nudge is asked again. Tier 3 fires once at its block count under the pressure band; tier 2
+//! fires when block summaries outweigh the raw turns. A successful compress keeps the gate
 //! shut, so the next fold waits for that same growth step: a fold rewrites the provider
 //! cache from its first turn on, and folding on every step keeps the cache cold.
 //!
@@ -104,6 +104,8 @@ pub struct NudgeState {
     tier3_fired: bool,
     #[serde(default)]
     estimate_streak: u64,
+    #[serde(default)]
+    distilling: bool,
 }
 
 impl NudgeState {
@@ -112,14 +114,29 @@ impl NudgeState {
         self.observe_with(tokens, window, compressible, 0, &NudgeConfig::default())
     }
 
-    /// Decides whether a nudge is due for this turn. `tokens` is the context size the
-    /// model will see, `window` the model's context window, `compressible` the token
-    /// mass the model could still fold, `active_blocks` the folds already stored.
+    pub fn distilling(&self) -> bool {
+        self.distilling
+    }
+
     pub fn observe_with(
         &mut self,
         tokens: u64,
         window: u64,
         compressible: u64,
+        active_blocks: u64,
+        config: &NudgeConfig,
+    ) -> Option<Nudge> {
+        self.observe_summaries(tokens, window, (compressible, 0), active_blocks, config)
+    }
+
+    /// Decides whether a nudge is due for this turn. `tokens` is the context size the
+    /// model will see, `window` the model's context window, `mass` the token mass the model
+    /// could still fold as `(raw turns, adjacent block summaries)`, `active_blocks` the stored folds.
+    pub fn observe_summaries(
+        &mut self,
+        tokens: u64,
+        window: u64,
+        (compressible, summaries): (u64, u64),
         active_blocks: u64,
         config: &NudgeConfig,
     ) -> Option<Nudge> {
@@ -145,23 +162,24 @@ impl NudgeState {
         } else {
             self.estimate_streak = 0;
         }
+        let grown = tokens.saturating_sub(self.last_nudge_tokens)
+            >= if self.pending {
+                RENUDGE_GROWTH_TOKENS
+            } else {
+                NUDGE_GROWTH_TOKENS
+            };
         let kind = if emergency && compressible >= floor {
             NudgeKind::Emergency
         } else if over_limit && compressible >= floor {
             NudgeKind::Pressure
+        } else if summaries >= FIRST_NUDGE_TOKENS && summaries > compressible && grown {
+            NudgeKind::Tier2
         } else if !self.first_fired {
             if compressible < MIN_COMPRESS_RANGE || tokens < first_threshold(window) {
                 return None;
             }
             NudgeKind::First
-        } else if compressible >= floor
-            && tokens.saturating_sub(self.last_nudge_tokens)
-                >= if self.pending {
-                    RENUDGE_GROWTH_TOKENS
-                } else {
-                    NUDGE_GROWTH_TOKENS
-                }
-        {
+        } else if compressible >= floor && grown {
             NudgeKind::First
         } else if compressible >= floor
             && active_blocks >= config.tier3_trigger
@@ -181,6 +199,7 @@ impl NudgeState {
         let since_last = tokens.saturating_sub(self.last_nudge_tokens);
         self.first_fired = true;
         self.pending = true;
+        self.distilling = kind == NudgeKind::Tier2;
         self.last_nudge_tokens = tokens;
         Some(Nudge {
             kind,
@@ -199,6 +218,7 @@ impl NudgeState {
         self.pending = false;
         self.tier2_fired = false;
         self.tier3_fired = false;
+        self.distilling = false;
     }
 }
 
@@ -276,5 +296,38 @@ mod tests {
         state.reset_after_compress();
         assert!(state.observe_with(131_000, w, 90_000, 0, &config).is_none());
         assert!(state.observe_with(165_000, w, 90_000, 0, &config).is_some());
+    }
+    #[test]
+    fn block_summaries_heavier_than_the_raw_turns_fire_tier2_until_a_compress() {
+        let config = NudgeConfig::default();
+        let w = 1_000_000;
+        let tier = |state: &mut NudgeState, tokens, raw, summaries| {
+            state
+                .observe_summaries(tokens, w, (raw, summaries), 3, &config)
+                .map(|nudge| nudge.kind)
+        };
+        let mut raw_heavy = NudgeState::default();
+        assert_eq!(
+            tier(&mut raw_heavy, 160_000, 80_000, 80_000),
+            Some(NudgeKind::First)
+        );
+        let mut state = NudgeState::default();
+        assert_eq!(
+            tier(&mut state, 160_000, 6_000, 80_000),
+            Some(NudgeKind::Tier2)
+        );
+        assert!(state.distilling());
+        assert_eq!(tier(&mut state, 170_000, 6_000, 80_000), None);
+        assert_eq!(
+            tier(&mut state, 176_000, 6_000, 80_000),
+            Some(NudgeKind::Tier2)
+        );
+        state.reset_after_compress();
+        assert!(!state.distilling());
+        assert_eq!(tier(&mut state, 200_000, 6_000, 80_000), None);
+        assert_eq!(
+            tier(&mut state, 230_000, 6_000, 80_000),
+            Some(NudgeKind::Tier2)
+        );
     }
 }

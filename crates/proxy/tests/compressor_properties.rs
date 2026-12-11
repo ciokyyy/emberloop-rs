@@ -75,7 +75,12 @@ fn build(units: &[Unit], distinct: bool) -> Vec<Value> {
         match *unit {
             Unit::Text { user, word, raw } => {
                 let role = if user { "user" } else { "model" };
-                let text = format!("{}{tag}", WORDS[word]);
+                let lead = if user {
+                    "Sub-agent report from x: "
+                } else {
+                    ""
+                };
+                let text = format!("{lead}{}{tag}", WORDS[word]);
                 let mut turn = json!({"role": role, "parts": [{"text": text}]});
                 if raw {
                     turn["_raw"] = json!({"role": role, "content": text});

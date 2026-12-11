@@ -4,7 +4,7 @@
 //! (`turn_eq`, `find_span`, `is_transient`), refolding (`apply_skipping`), `fold_report`,
 //! the summary marker, `tokens_compressed`, the policy and batch validation. Each expectation states
 //! a behaviour the compressor must keep. `fixtures/compressor/conversation.json` is a 12-turn chat history with
-//! `_raw` copies, a thought signature, a steer, a proxy splice pair and a transient nudge.
+//! `_raw` copies, a thought signature, an injected batch notice, a proxy splice pair and a transient nudge.
 
 use proxy::compressor::{
     CompressCall, CompressPolicy, Compressor, DecompressCall, NativeCompressor,

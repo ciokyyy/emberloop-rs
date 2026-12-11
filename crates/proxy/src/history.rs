@@ -3,6 +3,7 @@
 //! write the caller makes after upstream accepted a request.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -37,8 +38,7 @@ pub(crate) struct History {
     /// Core turns of the last request the model saw, so a new harness conversation can carry them.
     last_history: Arc<Vec<Value>>,
     carried: Vec<Value>,
-    /// The last miss reported, so an unchanged miss is not published on every request.
-    last_fold_miss: Option<String>,
+    misses: FoldMisses,
     nudge_file: PathBuf,
     spill: PathBuf,
 }
@@ -79,6 +79,53 @@ pub(crate) struct GoldfishPersona {
     pub global_skills: Option<PathBuf>,
     pub project_root: PathBuf,
 }
+#[derive(Default)]
+struct FoldMisses(HashMap<String, (String, u32)>);
+
+impl FoldMisses {
+    fn observe(&mut self, misses: Vec<(String, String)>) -> Option<String> {
+        let mut changed = Vec::new();
+        let mut next = HashMap::with_capacity(misses.len());
+        for (id, reason) in misses {
+            let streak = match self.0.get(&id) {
+                Some((last, streak)) if *last == reason => *streak + 1,
+                Some((_, streak)) => {
+                    changed.push(format!("{id}: {reason}"));
+                    *streak + 1
+                }
+                None => {
+                    changed.push(format!("{id}: {reason}"));
+                    1
+                }
+            };
+            next.insert(id, (reason, streak));
+        }
+        self.0 = next;
+        (!changed.is_empty()).then(|| changed.join("\n"))
+    }
+
+    fn stuck(&self) -> Vec<(String, String)> {
+        let mut stuck: Vec<(String, String)> = self
+            .0
+            .iter()
+            .filter(|(_, (_, streak))| *streak >= 2)
+            .map(|(id, (reason, _))| (id.clone(), reason.clone()))
+            .collect();
+        stuck.sort();
+        stuck
+    }
+
+    fn notice(&self) -> Option<String> {
+        let lines: Vec<String> = self
+            .stuck()
+            .into_iter()
+            .map(|(id, reason)| {
+                format!("Block {id} did not apply: its turns are back in context ({reason}). Do not fold them again; the proxy keeps retrying.")
+            })
+            .collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+}
 
 impl History {
     /// Derives `nudge.json` beside the splices file, exactly as `SessionRuntime::new` does.
@@ -90,7 +137,7 @@ impl History {
             nudge: nudge::load(&nudge_file),
             last_history: Arc::new(Vec::new()),
             carried: Vec::new(),
-            last_fold_miss: None,
+            misses: FoldMisses::default(),
             nudge_file,
             spill: spill.to_path_buf(),
         })
@@ -164,14 +211,9 @@ impl History {
         // is looked for ignoring the turns the splice store would put back.
         let spliced = self.splices.turns();
         let _ = self.compressor.apply_skipping(&mut contents, &spliced);
-        let unmatched = self.compressor.fold_report(&contents, &spliced);
-        // The same miss on every request is noise: report it once until the text changes.
-        let unmatched = if self.last_fold_miss == unmatched {
-            None
-        } else {
-            self.last_fold_miss = unmatched.clone();
-            unmatched
-        };
+        let misses = self.compressor.missed_blocks(&contents, &spliced);
+        let unmatched = self.misses.observe(misses);
+        self.compressor.set_stuck(self.misses.stuck());
         let folded_call_ids = self.compressor.folded_call_ids();
         self.splices
             .apply_skipping(&mut contents, &folded_call_ids)?;
@@ -285,6 +327,7 @@ impl History {
         calls: Vec<CompressCall>,
         policy: &CompressPolicy,
     ) -> Result<String, String> {
+        self.compressor.set_distill(self.nudge.distilling());
         let folded = self.compressor.compress_batch(contents, calls, policy)?;
         self.shut_gate().map_err(|error| error.to_string())?;
         Ok(folded)
@@ -302,6 +345,29 @@ impl History {
         self.compressor.search_context(query, limit)
     }
 
+    /// `args` of a successful compress call with each range's summary replaced by the block that
+    /// stores it: the summary turn is the one carrier, the call keeps only its shape.
+    pub(crate) fn hide_stored_summaries(&self, args: &Value) -> Value {
+        let mut hidden = args.clone();
+        if hidden.get("ranges").is_some() {
+            if let Some(ranges) = hidden["ranges"].as_array_mut() {
+                ranges.iter_mut().for_each(|range| self.hide_summary(range));
+            }
+        } else {
+            self.hide_summary(&mut hidden);
+        }
+        hidden
+    }
+
+    fn hide_summary(&self, range: &mut Value) {
+        let id = range
+            .get("summary")
+            .and_then(Value::as_str)
+            .and_then(|summary| self.compressor.block_of_summary(summary));
+        if let Some(id) = id {
+            range["summary"] = Value::String(format!("(stored in block {id})"));
+        }
+    }
     pub(crate) fn status(&self) -> CompressorStatus {
         self.compressor.status()
     }
@@ -381,6 +447,7 @@ impl History {
         }
         let preserve = settings.preserve_recent_messages as usize;
         let view = crate::server::compressible_view(contents, preserve);
+        let (summary_tokens, summary_ranges) = crate::server::summary_view(contents, preserve);
         let tokens = match last_input_tokens {
             0 => turns_tokens(contents),
             used => used,
@@ -395,10 +462,10 @@ impl History {
             estimate: last_input_tokens == 0,
         };
         let mut gate = self.nudge.clone();
-        let fired = gate.observe_with(
+        let fired = gate.observe_summaries(
             tokens,
             u64::try_from(window).unwrap_or(0),
-            view.tokens,
+            (view.tokens, summary_tokens),
             active_blocks,
             &config,
         );
@@ -418,11 +485,19 @@ impl History {
                 "+{} since last nudge",
                 crate::server::kilo(fired.since_last)
             ),
-            compressible_ranges: view.ranges,
+            compressible_ranges: if fired.kind == NudgeKind::Tier2 {
+                format!("{summary_ranges}\n\n{}", view.ranges)
+            } else {
+                view.ranges
+            },
             ..PromptVars::default()
         };
         let raw = pins.text(id).unwrap_or_default();
-        let text = render_text(id, raw, &vars)?;
+        let mut text = render_text(id, raw, &vars)?;
+        if let Some(notice) = self.misses.notice() {
+            text.push_str("\n\n");
+            text.push_str(&notice);
+        }
         // The nudge turn is proxy-only: a fold must not store it, and no wire may see it.
         contents.to_mut().push(turnkeys::nudge_turn(&text));
         let report = NudgeReport {
@@ -822,7 +897,7 @@ mod tests {
         history.commit_gate(observed.clone()).unwrap();
         let mut contents: Vec<Value> = (0..6)
             .map(|index| {
-                json!({"role": "user", "parts": [{"text": format!("turn {index} {}", "x".repeat(400))}]})
+                json!({"role": "model", "parts": [{"text": format!("turn {index} {}", "x".repeat(400))}]})
             })
             .collect();
         let call = CompressCall {
@@ -986,7 +1061,7 @@ mod tests {
         let (_dir, mut history) = history();
         let mut contents = (0..12)
             .map(|index| {
-                json!({"role": "user", "parts": [{"text": format!("turn {index} {}", "x".repeat(400))}]})
+                json!({"role": "model", "parts": [{"text": format!("turn {index} {}", "x".repeat(400))}]})
             })
             .collect::<Vec<_>>();
         let before = turns_tokens(&contents);
@@ -1045,5 +1120,52 @@ mod tests {
         assert!(contents
             .iter()
             .any(|turn| turn["parts"][0]["text"] == "latest prompt"));
+    }
+
+    #[test]
+    fn a_block_that_misses_twice_is_stuck_and_a_repeat_is_logged_once() {
+        let mut misses = FoldMisses::default();
+        let miss = || vec![("b1".to_string(), "turn 1 differs".to_string())];
+        assert_eq!(misses.observe(miss()).unwrap(), "b1: turn 1 differs");
+        assert!(misses.stuck().is_empty() && misses.notice().is_none());
+        assert!(misses.observe(miss()).is_none());
+        assert_eq!(misses.stuck(), miss());
+        assert!(misses.notice().unwrap().contains("Block b1 did not apply"));
+        assert!(misses.observe(Vec::new()).is_none());
+        assert!(misses.stuck().is_empty());
+    }
+
+    #[test]
+    fn a_folded_call_keeps_its_shape_and_loses_the_summary_text() {
+        use crate::compressor::{CompressCall, CompressPolicy};
+        let (_dir, mut history) = history();
+        let mut contents: Vec<Value> = (0..4)
+            .map(|index| json!({"role": "model", "parts": [{"text": format!("turn {index}")}]}))
+            .collect();
+        let call = |summary: &str| CompressCall {
+            start: 0,
+            end: 2,
+            summary: summary.into(),
+            topic: Some("t".into()),
+        };
+        history
+            .fold(
+                &mut contents,
+                vec![call("long summary")],
+                &CompressPolicy::default(),
+            )
+            .unwrap();
+        let ranges =
+            json!({"ranges": [{"start": 0, "end": 2, "summary": "long summary", "topic": "t"}]});
+        let hidden = history.hide_stored_summaries(&ranges);
+        assert_eq!(hidden["ranges"][0]["summary"], "(stored in block b1)");
+        assert_eq!(hidden["ranges"][0]["topic"], "t");
+        let single = json!({"start": 0, "end": 2, "summary": "long summary"});
+        assert_eq!(
+            history.hide_stored_summaries(&single)["summary"],
+            "(stored in block b1)"
+        );
+        let unknown = json!({"start": 0, "end": 2, "summary": "never stored"});
+        assert_eq!(history.hide_stored_summaries(&unknown), unknown);
     }
 }
