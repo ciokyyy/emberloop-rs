@@ -43,6 +43,8 @@ async fn an_account_home_is_signed_in_only_while_it_holds_a_token() {
     login.sign_out().await.unwrap();
     assert!(!login.signed_in());
     assert!(home.join(".claude.json").exists());
+    std::fs::write(home.join("oauth-token"), "sk-ant-oat01-legacy").unwrap();
+    assert!(!login.signed_in(), "a setup token is no longer a sign-in");
 }
 
 /// A stand-in for `claude auth login`: it either waits for a code or writes a credential and exits.
@@ -62,17 +64,24 @@ async fn a_running_login_is_adopted_instead_of_refused() {
     let started = login.start("").await.unwrap();
     let again = login.start("").await.unwrap();
     assert_eq!(again.id, started.id);
+    let incomplete = login.complete(&started.id, "no-hash").await.err().unwrap();
+    assert_eq!(incomplete.status, axum::http::StatusCode::CONFLICT);
+    assert_eq!(
+        login.status(&started.id).await.unwrap().state,
+        "running",
+        "a refused code must leave the login waiting"
+    );
     login.cancel(&started.id).await.unwrap();
 }
 
 #[tokio::test]
 #[allow(clippy::disallowed_methods)] // polls the spawned CLI, no fake clock to drive it
-async fn a_printed_token_is_stored_and_never_shown() {
+async fn a_written_credential_ends_the_login_as_signed_in() {
     let dir = tempdir().unwrap();
     let homes = dir.path().join("claude-homes");
     let cli = fake_cli(
         dir.path(),
-        "printf '\\033]8;;https://claude.com/cai/oauth/authorize?code=true\\033\\\\link\\n'; sleep 1; printf 'Token: \\033[1msk-ant-oat01-abc_123\\033[0m\\n'; sleep 30",
+        "printf '\\033]8;;https://claude.ai/oauth/authorize?code=true\\033\\\\link\\n'; sleep 1; printf '{\"claudeAiOauth\":{\"accessToken\":\"sk-ant-oat01-abc_123\"}}' > \"$HOME/.credentials.json\"; sleep 30",
     );
     let login = ClaudeLogin::new(cli, &homes);
     let started = login.start("").await.unwrap();
@@ -80,10 +89,8 @@ async fn a_printed_token_is_stored_and_never_shown() {
         let view = login.status(&started.id).await.unwrap();
         if view.state != "running" {
             assert_eq!(view.state, "succeeded", "{view:?}");
-            assert_eq!(view.url, "https://claude.com/cai/oauth/authorize?code=true");
+            assert_eq!(view.url, "https://claude.ai/oauth/authorize?code=true");
             assert!(!view.output.contains("sk-ant-oat"), "{view:?}");
-            let saved = std::fs::read_to_string(homes.join("default/oauth-token")).unwrap();
-            assert_eq!(saved, "sk-ant-oat01-abc_123");
             assert!(login.signed_in());
             login.sign_out().await.unwrap();
             assert!(!login.signed_in());
@@ -125,8 +132,7 @@ async fn the_real_cli_prints_a_sign_in_url() {
         let view = login.status(&started.id).await.unwrap();
         if !view.url.is_empty() {
             assert!(
-                view.url
-                    .starts_with("https://claude.com/cai/oauth/authorize"),
+                view.url.starts_with("https://claude.") && view.url.contains("/oauth/authorize"),
                 "{view:?}"
             );
             login.cancel(&started.id).await.unwrap();
@@ -140,21 +146,34 @@ async fn the_real_cli_prints_a_sign_in_url() {
 #[tokio::test]
 #[allow(clippy::disallowed_methods)] // polls the spawned CLI, no fake clock to drive it
 async fn a_rejected_code_ends_the_login_with_the_cli_message() {
-    let dir = tempdir().unwrap();
-    let cli = fake_cli(
-        dir.path(),
-        "printf 'OAuth error: That code was rejected.  Press Enter to retry.\\n'; sleep 30",
-    );
-    let login = ClaudeLogin::new(cli, dir.path().join("claude-homes"));
-    let started = login.start("").await.unwrap();
-    for _ in 0..50 {
-        let view = login.status(&started.id).await.unwrap();
-        if view.state != "running" {
-            assert_eq!(view.state, "failed");
-            assert_eq!(view.error, "OAuth error: That code was rejected.");
-            return;
+    for (body, error) in [
+        (
+            "printf 'OAuth error: That code was rejected.  Press Enter to retry.\\n'; sleep 30",
+            "OAuth error: That code was rejected.",
+        ),
+        (
+            "printf \"Couldn't log in: That code wasn't accepted. Sign in again.\\n\"; sleep 30",
+            "Couldn't log in: That code wasn't accepted. Sign in again.",
+        ),
+    ] {
+        let dir = tempdir().unwrap();
+        let cli = fake_cli(dir.path(), body);
+        let login = ClaudeLogin::new(cli, dir.path().join("claude-homes"));
+        let started = login.start("").await.unwrap();
+        for _ in 0..50 {
+            let view = login.status(&started.id).await.unwrap();
+            if view.state != "running" {
+                assert_eq!(view.state, "failed");
+                assert_eq!(view.error, error);
+                assert!(view.output.contains("That code"), "{view:?}");
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert_ne!(
+            login.status(&started.id).await.unwrap().state,
+            "running",
+            "{error}"
+        );
     }
-    panic!("the login never ended");
 }

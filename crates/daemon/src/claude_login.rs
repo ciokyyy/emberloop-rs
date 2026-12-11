@@ -13,13 +13,14 @@ use tokio::sync::Mutex;
 const LOGIN_LIFETIME_SECS: u64 = 10 * 60;
 const OUTPUT_MAX: usize = 8 * 1024;
 const RAW_MAX: usize = 64 * 1024;
-const TOKEN_FILE: &str = "oauth-token";
-const SIGN_IN: &str = "https://claude.com/cai/oauth/authorize";
+const CREDENTIALS: &str = ".credentials.json";
+const SIGN_IN: &str = "oauth/authorize";
 
 struct Active {
     view: Mutex<LoginView>,
     stdin: Mutex<Option<ChildStdin>>,
     child: Mutex<Option<Child>>,
+    before: Option<SystemTime>,
 }
 
 pub struct ClaudeLogin {
@@ -48,12 +49,11 @@ impl ClaudeLogin {
     }
 
     pub fn credentials(&self) -> PathBuf {
-        self.home().join(".credentials.json")
+        self.home().join(CREDENTIALS)
     }
 
     pub fn signed_in(&self) -> bool {
-        std::fs::read_to_string(self.home().join(TOKEN_FILE)).is_ok_and(|t| !t.trim().is_empty())
-            || access_token(&self.credentials()).is_some()
+        access_token(&self.credentials()).is_some()
     }
 
     pub async fn provider(&self) -> ProviderView {
@@ -90,10 +90,11 @@ impl ClaudeLogin {
             }
         }
         std::fs::create_dir_all(self.home()).map_err(LoginError::server)?;
+        let before = modified(&self.credentials());
         let mut child = Command::new("script")
             .args([
                 "-qfc",
-                "stty cols 500; exec \"$CLAUDE_BIN\" setup-token",
+                "stty cols 500; exec \"$CLAUDE_BIN\" auth login",
                 "/dev/null",
             ])
             .env("CLAUDE_BIN", &self.bin)
@@ -118,6 +119,7 @@ impl ClaudeLogin {
             view: Mutex::new(view.clone()),
             stdin: Mutex::new(stdin),
             child: Mutex::new(Some(child)),
+            before,
         });
         *self.active.lock().await = Some(Arc::clone(&login));
         tokio::spawn(supervise(login, self.home()));
@@ -162,6 +164,15 @@ impl ClaudeLogin {
                 return Err(LoginError::conflict("the Claude login is not running"));
             }
         }
+        if !code
+            .trim()
+            .split_once('#')
+            .is_some_and(|(prefix, suffix)| !prefix.is_empty() && !suffix.is_empty())
+        {
+            return Err(LoginError::conflict(
+                "the code is incomplete: copy all of it, including the # in the middle",
+            ));
+        }
         {
             let mut stdin = login.stdin.lock().await;
             let stdin = stdin.as_mut().ok_or_else(|| {
@@ -183,7 +194,7 @@ impl ClaudeLogin {
     }
 
     pub async fn sign_out(&self) -> Result<(), LoginError> {
-        for path in [self.credentials(), self.home().join(TOKEN_FILE)] {
+        for path in [self.credentials(), self.home().join("oauth-token")] {
             match std::fs::remove_file(&path) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -194,8 +205,7 @@ impl ClaudeLogin {
     }
 }
 
-/// Reads the pty until the CLI exits or prints the long-lived token, then reports the outcome.
-/// The token is written to `<home>/oauth-token` and never shown in the output.
+/// Reads the pty until the CLI exits or writes its credential file, then reports the outcome.
 async fn supervise(login: Arc<Active>, home: PathBuf) {
     let (stdout, stderr) = match login.child.lock().await.as_mut() {
         Some(child) => (child.stdout.take(), child.stderr.take()),
@@ -204,36 +214,27 @@ async fn supervise(login: Arc<Active>, home: PathBuf) {
     if let Some(stderr) = stderr {
         tokio::spawn(pump_stderr(Arc::clone(&login), stderr));
     }
-    let token = match stdout {
-        Some(stdout) => read_output(&login, stdout).await,
-        None => None,
+    let written = match stdout {
+        Some(stdout) => tokio::select! {
+            written = read_output(&login, stdout, &home) => written,
+            () = watch_credentials(&login, &home) => true,
+        },
+        None => false,
     };
-    {
-        let mut child = login.child.lock().await;
-        match (token.is_some(), child.as_mut()) {
-            (true, Some(child)) => {
-                let _ = child.start_kill();
-            }
-            (false, Some(child)) => {
-                let _ = child.wait().await;
-            }
-            _ => {}
-        }
-    }
+    stop(&login, written).await;
     let mut view = login.view.lock().await;
     if view.state != "running" {
         return;
     }
-    let saved = match token {
-        Some(token) => {
-            save_token(&home, &token).map_err(|e| format!("the token could not be saved: {e}"))
-        }
-        None if !view.error.is_empty() => Err(view.error.clone()),
-        None => Err("The claude CLI did not print a token. Try again.".to_string()),
-    };
-    (view.state, view.error) = match saved {
-        Ok(()) => ("succeeded".into(), String::new()),
-        Err(error) => ("failed".into(), error),
+    (view.state, view.error) = if credentials_ready(&login, &home) {
+        ("succeeded".into(), String::new())
+    } else if !view.error.is_empty() {
+        ("failed".into(), view.error.clone())
+    } else {
+        (
+            "failed".into(),
+            "The claude CLI did not finish signing in. Try again.".to_string(),
+        )
     };
 }
 
@@ -244,8 +245,8 @@ async fn pump_stderr(login: Arc<Active>, mut stderr: tokio::process::ChildStderr
     }
 }
 
-/// Collects the sign-in URL into the view; returns the token once the pty prints it.
-async fn read_output(login: &Active, mut stdout: tokio::process::ChildStdout) -> Option<String> {
+/// Collects the sign-in URL by its path, since the OAuth host has moved once already.
+async fn read_output(login: &Active, mut stdout: tokio::process::ChildStdout, home: &Path) -> bool {
     let (mut raw, mut chunk) = (Vec::new(), [0u8; 4096]);
     while let Ok(n @ 1..) = stdout.read(&mut chunk).await {
         raw.extend_from_slice(&chunk[..n]);
@@ -254,29 +255,43 @@ async fn read_output(login: &Active, mut stdout: tokio::process::ChildStdout) ->
         }
         let text = String::from_utf8_lossy(&raw).into_owned();
         let mut view = login.view.lock().await;
-        if let (true, Some(at)) = (view.url.is_empty(), text.find(SIGN_IN)) {
-            let rest = &text[at..];
-            let end = rest
-                .find(|c: char| c.is_whitespace() || c.is_control())
-                .unwrap_or(rest.len());
-            view.url = rest[..end].to_string();
+        if view.url.is_empty() {
+            view.url = sign_in_url(&text).unwrap_or_default();
         }
         drop(view);
-        let clean = strip_ansi(&text);
-        if let Some(found) = find_token(&clean) {
-            return Some(found);
+        let fresh = strip_ansi(&String::from_utf8_lossy(&chunk[..n]));
+        if !fresh.contains("sk-ant-") {
+            push(login, &fresh).await;
         }
-        if let Some(at) = clean.find("OAuth error:") {
+        if credentials_ready(login, home) {
+            return true;
+        }
+        let clean = strip_ansi(&text);
+        let rejected = ["OAuth error:", "Couldn't log in:"]
+            .iter()
+            .filter_map(|marker| clean.find(marker))
+            .min();
+        if let Some(at) = rejected {
             let message = clean[at..].split("Press Enter").next().unwrap_or_default();
             login.view.lock().await.error =
                 message.split_whitespace().collect::<Vec<_>>().join(" ");
             if let Some(child) = login.child.lock().await.as_mut() {
                 let _ = child.start_kill();
             }
-            return None;
+            return false;
         }
     }
-    None
+    false
+}
+
+fn sign_in_url(text: &str) -> Option<String> {
+    let at = text.find(SIGN_IN)?;
+    let start = text[..at].rfind("https://")?;
+    let rest = &text[start..];
+    let end = rest
+        .find(|c: char| c.is_whitespace() || c.is_control())
+        .unwrap_or(rest.len());
+    Some(rest[..end].to_string())
 }
 
 /// Terminal escape sequences become spaces, so text they split stays split.
@@ -314,19 +329,35 @@ fn strip_ansi(text: &str) -> String {
     out
 }
 
-/// A complete token is followed by a non-token character (the pty ends the line with a newline).
-fn find_token(text: &str) -> Option<String> {
-    let rest = &text[text.find("sk-ant-oat")?..];
-    let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))?;
-    Some(rest[..end].to_string())
+async fn stop(login: &Active, kill: bool) {
+    let mut child = login.child.lock().await;
+    match child.as_mut() {
+        Some(child) if kill => {
+            let _ = child.start_kill();
+        }
+        Some(child) => {
+            let _ = child.wait().await;
+        }
+        None => {}
+    }
 }
 
-fn save_token(home: &Path, token: &str) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let temp = home.join("oauth-token.tmp");
-    std::fs::write(&temp, token)?;
-    std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600))?;
-    std::fs::rename(temp, home.join(TOKEN_FILE))
+#[allow(clippy::disallowed_methods)] // real-time poll of a live CLI; no clock to inject
+async fn watch_credentials(login: &Active, home: &Path) {
+    while !credentials_ready(login, home) {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+}
+
+fn credentials_ready(login: &Active, home: &Path) -> bool {
+    let file = home.join(CREDENTIALS);
+    modified(&file) != login.before && access_token(&file).is_some()
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
 }
 
 fn expired(view: &LoginView) -> bool {

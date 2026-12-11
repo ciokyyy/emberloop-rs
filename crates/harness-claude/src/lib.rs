@@ -172,13 +172,6 @@ impl ClaudeHarness {
         )];
         env.push(("HOME".into(), config_dir.display().to_string()));
         env.push(("CLAUDE_CONFIG_DIR".into(), config_dir.display().to_string()));
-        if let Ok(token) =
-            std::fs::read_to_string(self.homes.join(ACCOUNT_HOME).join("oauth-token"))
-        {
-            if !token.trim().is_empty() {
-                env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), token.trim().into()));
-            }
-        }
         env.push((
             "ANTHROPIC_BASE_URL".into(),
             format!("{}/claude", wiring.proxy_url.trim_end_matches('/')),

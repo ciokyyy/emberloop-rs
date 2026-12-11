@@ -231,6 +231,12 @@
   );
 
   const flowOf = (id: string) => (id === 'agy' ? login : id === 'openai-codex' ? codex : id === 'claude' ? claude : null);
+  const cliStatus = (text = '') =>
+    text
+      .split(/[\r\n]+/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 8)
+      .pop() ?? '';
   function start(id: string) {
     if (id === 'agy') return signIn();
     if (id === 'claude') return startClaude();
@@ -397,6 +403,9 @@
                           Complete
                         </button>
                       </div>
+                      {#if cliStatus(claude.output)}
+                        <p class="mt-1.5 truncate text-[11px] text-fg-3">{cliStatus(claude.output)}</p>
+                      {/if}
                     {:else}
                       <p class="mt-2 text-[12px] text-fg-3">Waiting for the CLI to print the sign-in link…</p>
                     {/if}
