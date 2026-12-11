@@ -538,7 +538,10 @@ async fn handle_generation(
     let injected = inject_steer(&runtime, wire, &mut request, &queue).await;
     let window = context_window(state, session_id).await;
     let settings = state.inner.settings.read().await.clone();
-    let global_rules = read_rules(runtime.config_root.as_deref());
+    let global_rules = with_base_url_line(
+        &settings.base_url,
+        read_rules(runtime.config_root.as_deref()),
+    );
     let rules = read_rules(runtime.project_root.as_deref());
     let step = Prepare {
         wire,
@@ -968,6 +971,21 @@ async fn context_window(state: &ProxyState, session_id: &str) -> usize {
     match state.inner.sessions.get(session_id).await {
         Some(meta) => state.inner.models.window(&meta.model).await.unwrap_or(0),
         None => 0,
+    }
+}
+
+fn with_base_url_line(base_url: &str, rules: String) -> String {
+    let base_url = base_url.trim().trim_end_matches('/');
+    if base_url.is_empty() {
+        return rules;
+    }
+    let line = format!(
+        "Emberloop is served at {base_url}. Use it for every callback, redirect or link the user must open."
+    );
+    if rules.is_empty() {
+        line
+    } else {
+        format!("{line}\n\n{rules}")
     }
 }
 

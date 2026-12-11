@@ -6,6 +6,7 @@ pub mod driver;
 pub mod files;
 pub mod fs;
 pub mod mcp_host;
+pub mod mcp_oauth;
 pub mod models;
 pub mod persist;
 pub mod personas;

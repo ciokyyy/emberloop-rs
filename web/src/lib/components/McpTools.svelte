@@ -50,7 +50,12 @@
     }
   }
 
-  onMount(reload);
+  onMount(() => {
+    reload();
+    const refresh = () => document.visibilityState === 'visible' && reload();
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  });
 
   function add() {
     editing = null;
@@ -68,6 +73,41 @@
     error = '';
     try {
       await api.removeMcpServer(server.name);
+      await reload();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      busy = '';
+    }
+  }
+
+  async function login(server: McpServer) {
+    if (busy) return;
+    const tab = window.open('', '_blank');
+    if (!tab) {
+      error = 'Allow pop-ups for this page, then press Log in again.';
+      return;
+    }
+    busy = server.name;
+    error = '';
+    try {
+      const { url } = await api.mcpLogin(server.name);
+      tab.opener = null;
+      tab.location.href = url;
+    } catch (cause) {
+      tab.close();
+      error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      busy = '';
+    }
+  }
+
+  async function logout(server: McpServer) {
+    if (busy) return;
+    busy = server.name;
+    error = '';
+    try {
+      await api.mcpLogout(server.name);
       await reload();
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
@@ -131,6 +171,17 @@
             >
               {server.scope}
             </span>
+            {#if server.can_login}
+              <button
+                class="shrink-0 rounded-md border border-border px-2 py-0.5 text-[11px] text-fg-2 hover:text-fg-1 disabled:opacity-50"
+                type="button"
+                disabled={busy !== ''}
+                aria-label={`${server.logged_in ? 'Log out of' : 'Log in to'} ${server.name}`}
+                onclick={() => (server.logged_in ? logout(server) : login(server))}
+              >
+                {server.logged_in ? 'Log out' : 'Log in'}
+              </button>
+            {/if}
             <Switch
               label={`${server.name} enabled`}
               title={server.gated

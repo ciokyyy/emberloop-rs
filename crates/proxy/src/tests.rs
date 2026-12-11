@@ -4928,6 +4928,56 @@ async fn rules_are_reread_every_turn_global_before_project() {
     }
 }
 
+#[tokio::test]
+async fn the_base_url_line_precedes_global_rules_and_stands_alone_without_them() {
+    const LINE: &str = "Emberloop is served at https://agent.example.com. Use it for every callback, redirect or link the user must open.";
+    let config_dir = tempdir().unwrap();
+    let config_root = config_dir.path().to_path_buf();
+    let fixture = fixture_config(FakeUpstream::new(), |config| {
+        config.with_config_root(Some(config_root))
+    })
+    .await;
+    let root = fixture.projects.get("proj_1").await.unwrap().root;
+    let last_system = |fixture: &Fixture| {
+        fixture.fake.body(fixture.fake.calls() - 1)["systemInstruction"]["parts"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let turn = || async {
+        let (status, _) = send(
+            &fixture.state,
+            &fixture.token,
+            "v1internal:generateContent",
+            body(conversation()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        last_system(&fixture)
+    };
+    std::fs::write(root.join("RULES.md"), "# Project rules\n\nUse tabs.").unwrap();
+
+    assert!(!turn().await.contains("Emberloop is served at"));
+
+    fixture.settings.write().await.base_url = "https://agent.example.com/".into();
+    assert!(turn()
+        .await
+        .ends_with(&format!("{LINE}\n\n# Project rules\n\nUse tabs.")));
+
+    std::fs::write(
+        config_dir.path().join("RULES.md"),
+        "# Global rules\n\nBe kind.",
+    )
+    .unwrap();
+    let system = turn().await;
+    assert!(
+        system.ends_with(&format!(
+            "{LINE}\n\n# Global rules\n\nBe kind.\n\n# Project rules\n\nUse tabs."
+        )),
+        "{system}"
+    );
+}
+
 async fn mark_goldfish(fixture: &Fixture, persona: &str) {
     let mut meta = fixture.sessions.get("ses_1").await.unwrap();
     meta.reviewer = Some(store::sessions::ReviewerAssignment {

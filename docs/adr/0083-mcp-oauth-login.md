@@ -1,0 +1,9 @@
+# MCP servers log in with OAuth through one callback address
+
+A `url` entry in `mcp.json` could only send static `headers`, so a server that needs OAuth took a pasted token that expired. rmcp's `auth` feature now runs the OAuth 2.1 flow (PKCE, dynamic client registration, refresh). The MCP tools tab's Log in posts to `/api/mcp/servers/{name}/login`, the browser comes back to `<base_url>/api/mcp/oauth/callback`, and tokens land in `<config root>/mcp-auth/<server>.json` (mode 0600, never `mcp.json`). A connection reads that file when the entry has no `Authorization` header; a provider that rejects the refresh token removes the file, so the row shows Log in again.
+
+The callback reuses `base_url` (a tailnet address today) instead of a new setting or a loopback listener, because the user's browser is rarely on the daemon host. The same setting feeds one derived line in every request's system text, so an agent gets the address instead of probing the host; the line is a prefix of the Global Rules string. No `EMBERLOOP_BASE_URL` is exported to Sessions: that name is the daemon's own input flag and the runner has no settings.
+
+Trade-offs: `/api` stays unauthenticated (D5), so anyone who reaches `base_url` can start a login and bind their own tokens to a server name; the docs keep the tailnet-only warning. A `session`-scope server may refresh the shared file from a second process, so the docs say to use `root` scope. Private-address MCP hosts stay refused by rmcp's SSRF guard. Pending logins live in memory (ten minutes, 16 at most). The file is one per server and a `DELETE` of the login waits for an in-flight refresh. Securing the API for a public `base_url` is not done here.
+
+Modules: crates/tools/src/mcpclient/oauth.rs, crates/tools/src/mcpclient.rs, crates/api/src/mcp_oauth.rs, crates/proxy/src/server.rs

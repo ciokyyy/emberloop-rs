@@ -24,6 +24,7 @@ use crate::{ToolError, ToolResult};
 
 mod cache;
 mod design;
+pub mod oauth;
 mod sse;
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -89,6 +90,7 @@ struct Entry {
 struct Server {
     name: String,
     entry: Entry,
+    mcp_file: Option<PathBuf>,
     /// Why this server cannot be used; it still answers with the reason.
     error: Option<String>,
     /// When this server last failed to connect and why; a url entry also backs off on it.
@@ -96,6 +98,13 @@ struct Server {
 }
 
 impl Server {
+    fn oauth_file(&self) -> Option<PathBuf> {
+        self.mcp_file
+            .as_deref()
+            .filter(|_| !has_authorization(&self.entry))
+            .and_then(|file| oauth::auth_file(file, &self.name))
+    }
+
     fn recent_failure(&self) -> Option<String> {
         self.entry.url.as_ref()?;
         self.last_failure().filter(|_| {
@@ -193,6 +202,8 @@ pub struct ServerInfo {
     pub args: Vec<String>,
     pub url: Option<String>,
     pub headers: BTreeMap<String, String>,
+    pub can_login: bool,
+    pub logged_in: bool,
 }
 
 /// Every server in `mcp.json`, disabled ones included; a missing file has none.
@@ -218,6 +229,8 @@ pub fn servers(file: &Path) -> Result<Vec<ServerInfo>, String> {
         if name == figcraft::SERVER {
             force_session(&mut entry);
         }
+        let can_login = can_login(file, name, &entry);
+        let logged_in = oauth::logged_in(file, name);
         listed.push(ServerInfo {
             name: name.clone(),
             kind: if entry.command.is_some() {
@@ -232,6 +245,8 @@ pub fn servers(file: &Path) -> Result<Vec<ServerInfo>, String> {
             args: entry.args,
             url: entry.url,
             headers: entry.headers,
+            can_login,
+            logged_in,
         });
     }
     listed.sort_by(|left, right| left.name.cmp(&right.name));
@@ -292,6 +307,7 @@ impl McpRegistry {
                 name: figcraft::SERVER.to_string(),
                 entry,
                 error: None,
+                mcp_file: None,
                 failed: std::sync::Mutex::new(None),
             }));
         }
@@ -329,6 +345,7 @@ impl McpRegistry {
                 name: name.clone(),
                 entry,
                 error,
+                mcp_file: Some(file.to_path_buf()),
                 failed: std::sync::Mutex::new(None),
             }));
         }
@@ -562,6 +579,9 @@ impl McpRegistry {
     }
 
     pub async fn stop(&self, server: &str) -> bool {
+        if let Some(server) = self.servers.iter().find(|it| it.name == server) {
+            server.clear_failure();
+        }
         self.connected.write().await.remove(server).is_some()
     }
 
@@ -576,6 +596,7 @@ impl McpRegistry {
                 name: name.to_string(),
                 entry,
                 error,
+                mcp_file: None,
                 failed: std::sync::Mutex::new(None),
             })],
             error: None,
@@ -1124,12 +1145,52 @@ fn signature(call_name: &str, tool: &Tool) -> String {
 }
 
 async fn connect_http(server: &Server, url: &str) -> ToolResult<Connected> {
-    let transport = StreamableHttpClientTransport::from_config(http_config(server, url)?);
-    let service = tokio::time::timeout(CONNECT_TIMEOUT, ().serve(transport))
-        .await
+    let config = http_config(server, url)?;
+    let file = server.oauth_file();
+    let fail = |error: &(dyn std::error::Error + 'static)| {
+        if file.is_some() && oauth::login_required(error) {
+            ToolError::msg(format!(
+                "mcp server {:?}: login required; open the MCP tools tab and press Log in",
+                server.name
+            ))
+        } else {
+            connect_failed(server, url, error)
+        }
+    };
+    let client = match &file {
+        Some(file) => oauth::client(url, file)
+            .await
+            .map_err(|error| fail(&error))?,
+        None => None,
+    };
+    let served = match client {
+        Some(client) => {
+            let transport = StreamableHttpClientTransport::with_client(client, config);
+            tokio::time::timeout(CONNECT_TIMEOUT, ().serve(transport)).await
+        }
+        None => {
+            let transport = StreamableHttpClientTransport::from_config(config);
+            tokio::time::timeout(CONNECT_TIMEOUT, ().serve(transport)).await
+        }
+    };
+    let service = served
         .map_err(|_| connect_timed_out(server, url))?
-        .map_err(|error| connect_failed(server, url, error))?;
+        .map_err(|error| fail(&error))?;
     connected(server, Arc::new(service), None).await
+}
+
+fn has_authorization(entry: &Entry) -> bool {
+    entry
+        .headers
+        .keys()
+        .any(|name| name.eq_ignore_ascii_case("authorization"))
+}
+
+fn can_login(file: &Path, name: &str, entry: &Entry) -> bool {
+    entry.url.is_some()
+        && entry.transport == Transport::Http
+        && !has_authorization(entry)
+        && oauth::auth_file(file, name).is_some()
 }
 
 async fn connect_sse(server: &Server, url: &str) -> ToolResult<Connected> {
@@ -1608,5 +1669,203 @@ mod tests {
             .await
             .expect("a fresh session answers");
         assert_eq!(after, "pong");
+    }
+
+    async fn protected_server(authority: Arc<oauth::fake::Authority>) -> Http {
+        async fn require_bearer(
+            request: axum::extract::Request,
+            next: axum::middleware::Next,
+        ) -> axum::response::Response {
+            let allowed = request
+                .headers()
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| value.starts_with("Bearer access-"));
+            if allowed {
+                return next.run(request).await;
+            }
+            axum::response::Response::builder()
+                .status(401)
+                .header("www-authenticate", "Bearer")
+                .body(axum::body::Body::empty())
+                .expect("response")
+        }
+        let sessions = Arc::new(LocalSessionManager::default());
+        let headers = Seen::default();
+        let service = StreamableHttpService::new(
+            || Ok(Echo),
+            Arc::clone(&sessions),
+            StreamableHttpServerConfig::default(),
+        );
+        let router = axum::Router::new()
+            .nest_service("/mcp", service)
+            .layer(axum::middleware::from_fn(require_bearer))
+            .layer(axum::middleware::from_fn_with_state(
+                Arc::clone(&headers),
+                capture_headers,
+            ))
+            .merge(oauth::fake::router(authority));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("listener");
+        let address = listener.local_addr().expect("address");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+        Http {
+            url: format!("http://{address}/mcp"),
+            sessions,
+            headers,
+        }
+    }
+
+    fn write_login(fixture: &Fixture, access: &str, received_at: u64) -> PathBuf {
+        let file = oauth::auth_file(&fixture.file, "jobs").expect("file");
+        std::fs::create_dir_all(file.parent().unwrap()).expect("dir");
+        let stored = json!({
+            "client_id": "cid",
+            "token_response": {
+                "access_token": access,
+                "token_type": "bearer",
+                "refresh_token": "refresh-9",
+                "expires_in": 3600
+            },
+            "granted_scopes": [],
+            "token_received_at": received_at
+        });
+        std::fs::write(&file, stored.to_string()).expect("write");
+        file
+    }
+
+    fn now() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs()
+    }
+
+    const LOGIN_REQUIRED: &str = "login required; open the MCP tools tab and press Log in";
+
+    #[tokio::test]
+    async fn a_url_server_that_answers_401_without_a_login_asks_for_one() {
+        let server = protected_server(Default::default()).await;
+        let fixture = fixture(json!({"jobs": {"url": server.url}}));
+
+        let error = registry(&fixture)
+            .call("jobs.echo", &json!({}))
+            .await
+            .expect_err("401")
+            .to_string();
+
+        assert_eq!(error, format!("mcp server \"jobs\": {LOGIN_REQUIRED}"));
+    }
+
+    #[tokio::test]
+    async fn a_stored_login_connects_and_an_expired_one_is_refreshed_and_saved() {
+        let server = protected_server(Default::default()).await;
+        let fixture = fixture(json!({"jobs": {"url": server.url}}));
+        write_login(&fixture, "access-9", now());
+        let reply = registry(&fixture).call("jobs.echo", &json!({})).await;
+        assert_eq!(reply.expect("stored token"), "pong");
+
+        let file = write_login(&fixture, "access-expired", 1);
+        let reply = registry(&fixture).call("jobs.echo", &json!({})).await;
+        assert_eq!(reply.expect("refreshed"), "pong");
+        assert!(std::fs::read_to_string(file).unwrap().contains("access-1"));
+    }
+
+    #[tokio::test]
+    async fn a_rejected_refresh_asks_for_a_login_drops_the_file_and_leaks_no_token() {
+        let authority = Arc::new(oauth::fake::Authority::default());
+        authority
+            .reject_refresh
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let server = protected_server(authority).await;
+        let fixture = fixture(json!({"jobs": {"url": server.url}}));
+        let file = write_login(&fixture, "access-expired", 1);
+
+        let error = registry(&fixture)
+            .call("jobs.echo", &json!({}))
+            .await
+            .expect_err("rejected")
+            .to_string();
+
+        assert!(error.ends_with(LOGIN_REQUIRED), "{error}");
+        assert!(!error.contains("refresh-9") && !error.contains("access-expired"));
+        assert!(!file.exists(), "the row must show Log in again");
+        assert!(!oauth::logged_in(&fixture.file, "jobs"));
+    }
+
+    #[tokio::test]
+    async fn an_authorization_header_never_reads_the_login_file() {
+        let server = protected_server(Default::default()).await;
+        let fixture = fixture(json!({"jobs": {
+            "url": server.url,
+            "headers": {"authorization": "Bearer nope"}
+        }}));
+        let file = write_login(&fixture, "access-9", now());
+
+        let error = registry(&fixture)
+            .call("jobs.echo", &json!({}))
+            .await
+            .expect_err("401")
+            .to_string();
+
+        assert!(!error.contains(LOGIN_REQUIRED), "{error}");
+        assert!(file.exists());
+        let seen = server.headers.lock().unwrap().clone();
+        assert!(
+            seen.iter().all(|(_, value)| value == "Bearer nope"),
+            "{seen:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_login_ends_the_failure_back_off_at_once() {
+        let server = protected_server(Default::default()).await;
+        let fixture = fixture(json!({"jobs": {"url": server.url}}));
+        let registry = registry(&fixture);
+        registry
+            .call("jobs.echo", &json!({}))
+            .await
+            .expect_err("first call fails");
+
+        write_login(&fixture, "access-9", now());
+        registry.stop("jobs").await;
+
+        let reply = registry.call("jobs.echo", &json!({})).await;
+        assert_eq!(reply.expect("no 30 s wait"), "pong");
+    }
+
+    #[test]
+    fn only_a_streamable_http_entry_without_an_authorization_header_can_log_in() {
+        let fixture = fixture(json!({
+            "plain": {"url": "https://a.example/mcp"},
+            "pasted": {"url": "https://a.example/mcp", "headers": {"Authorization": "Bearer x"}},
+            "legacy": {"url": "https://a.example/sse", "transport": "sse"},
+            "local": {"command": "tool"},
+        }));
+        write_login(&fixture, "access-9", now());
+        std::fs::rename(
+            oauth::auth_file(&fixture.file, "jobs").unwrap(),
+            oauth::auth_file(&fixture.file, "plain").unwrap(),
+        )
+        .expect("rename");
+
+        let listed = servers(&fixture.file).expect("servers");
+        let flags: Vec<_> = listed
+            .iter()
+            .map(|it| (it.name.as_str(), it.can_login, it.logged_in))
+            .collect();
+
+        assert_eq!(
+            flags,
+            [
+                ("legacy", false, false),
+                ("local", false, false),
+                ("pasted", false, false),
+                ("plain", true, true),
+            ]
+        );
     }
 }

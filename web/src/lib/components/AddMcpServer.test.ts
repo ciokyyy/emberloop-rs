@@ -96,7 +96,9 @@ const box = {
   command: null,
   args: [],
   url: 'https://box/mcp',
-  headers: { Authorization: 'Bearer t' }
+  headers: { Authorization: 'Bearer t' },
+  can_login: false,
+  logged_in: false
 };
 
 it('edits a server and keeps its stored headers', async () => {

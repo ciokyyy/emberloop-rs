@@ -10,7 +10,9 @@ vi.mock('$lib/api', () => ({
     updateProject: vi.fn(),
     listProjects: vi.fn(),
     addMcpServer: vi.fn(),
-    removeMcpServer: vi.fn()
+    removeMcpServer: vi.fn(),
+    mcpLogin: vi.fn(),
+    mcpLogout: vi.fn()
   }
 }));
 
@@ -19,8 +21,8 @@ const project = { id: 'p1', name: 'emberloop-rs', root: '/project', tools: [] };
 beforeEach(() => {
   vi.mocked(api.listCraft).mockResolvedValue([]);
   vi.mocked(api.listMcpServers).mockResolvedValue([
-    { name: 'box', kind: 'http', summary: 'Tailnet box', scope: 'global', gated: false, enabled: true, url: 'https://box.ts.net/mcp', args: [], headers: {} },
-    { name: 'shell', kind: 'stdio', summary: '', scope: 'project', gated: true, enabled: false, command: 'node', args: ['index.js'], headers: {} }
+    { name: 'box', kind: 'http', summary: 'Tailnet box', scope: 'global', gated: false, enabled: true, url: 'https://box.ts.net/mcp', args: [], headers: {}, can_login: true, logged_in: false },
+    { name: 'shell', kind: 'stdio', summary: '', scope: 'project', gated: true, enabled: false, command: 'node', args: ['index.js'], headers: {}, can_login: false, logged_in: false }
   ]);
 });
 
@@ -79,7 +81,7 @@ it('switches an unlisted server on by adding it to the Project tools', async () 
 it('flips a listed server in place and keeps its url', async () => {
   const onupdate = vi.fn();
   vi.mocked(api.listMcpServers).mockResolvedValue([
-    { name: 'box', kind: 'http', summary: 'Tailnet box', scope: 'project', gated: true, enabled: true, headers: {}, args: [] }
+    { name: 'box', kind: 'http', summary: 'Tailnet box', scope: 'project', gated: true, enabled: true, headers: {}, args: [], can_login: false, logged_in: false }
   ]);
   const listed = {
     ...project,
@@ -107,7 +109,7 @@ it('flips a listed server in place and keeps its url', async () => {
 
 it('shows a failed save and keeps the switch where it was', async () => {
   vi.mocked(api.listMcpServers).mockResolvedValue([
-    { name: 'box', kind: 'http', summary: 'Tailnet box', scope: 'project', gated: true, enabled: true, headers: {}, args: [] }
+    { name: 'box', kind: 'http', summary: 'Tailnet box', scope: 'project', gated: true, enabled: true, headers: {}, args: [], can_login: false, logged_in: false }
   ]);
   vi.mocked(api.updateProject).mockRejectedValue(new Error('Project is busy'));
   render(McpTools, { project, onupdate: vi.fn() });
@@ -177,4 +179,66 @@ it('shows a failed remove', async () => {
   await fireEvent.click(await screen.findByRole('button', { name: 'Remove shell' }));
 
   expect(await screen.findByText('mcp.json is locked')).toBeTruthy();
+});
+
+it('offers Log in to a server that can log in, Log out once it has, and nothing to the others', async () => {
+  vi.mocked(api.listMcpServers).mockResolvedValue([
+    { name: 'box', kind: 'http', summary: '', scope: 'global', gated: false, enabled: true, url: 'https://box.ts.net/mcp', args: [], headers: {}, can_login: true, logged_in: false },
+    { name: 'done', kind: 'http', summary: '', scope: 'global', gated: false, enabled: true, url: 'https://done.ts.net/mcp', args: [], headers: {}, can_login: true, logged_in: true },
+    { name: 'shell', kind: 'stdio', summary: '', scope: 'project', gated: true, enabled: false, command: 'node', args: [], headers: {}, can_login: false, logged_in: false }
+  ]);
+  render(McpTools, { project, onupdate: vi.fn() });
+
+  expect(await screen.findByRole('button', { name: 'Log in to box' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Log out of done' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Log (in to|out of) shell/ })).toBeNull();
+});
+
+it('opens the tab in the click and points it at the consent page', async () => {
+  const tab = { location: { href: '' }, opener: {}, close: vi.fn() };
+  const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+  vi.mocked(api.mcpLogin).mockResolvedValue({ url: 'https://provider.example/consent' });
+  render(McpTools, { project, onupdate: vi.fn() });
+
+  await fireEvent.click(await screen.findByRole('button', { name: 'Log in to box' }));
+
+  await vi.waitFor(() => expect(tab.location.href).toBe('https://provider.example/consent'));
+  expect(open).toHaveBeenCalledWith('', '_blank');
+  expect(api.mcpLogin).toHaveBeenCalledWith('box');
+  expect(tab.close).not.toHaveBeenCalled();
+});
+
+it('closes the blank tab and shows the daemon text when Log in fails', async () => {
+  const tab = { location: { href: '' }, opener: {}, close: vi.fn() };
+  vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+  vi.mocked(api.mcpLogin).mockRejectedValue(new Error('Set Base URL in Settings before logging in to an MCP server.'));
+  render(McpTools, { project, onupdate: vi.fn() });
+
+  await fireEvent.click(await screen.findByRole('button', { name: 'Log in to box' }));
+
+  expect(await screen.findByText(/Set Base URL in Settings/)).toBeTruthy();
+  expect(tab.close).toHaveBeenCalled();
+});
+
+it('says so when the browser blocks the tab, and does not call the daemon', async () => {
+  vi.spyOn(window, 'open').mockReturnValue(null);
+  render(McpTools, { project, onupdate: vi.fn() });
+
+  await fireEvent.click(await screen.findByRole('button', { name: 'Log in to box' }));
+
+  expect(await screen.findByText(/Allow pop-ups/)).toBeTruthy();
+  expect(api.mcpLogin).not.toHaveBeenCalled();
+});
+
+it('logs out and reloads the list', async () => {
+  vi.mocked(api.listMcpServers).mockResolvedValueOnce([
+    { name: 'box', kind: 'http', summary: '', scope: 'global', gated: false, enabled: true, url: 'https://box.ts.net/mcp', args: [], headers: {}, can_login: true, logged_in: true }
+  ]);
+  vi.mocked(api.mcpLogout).mockResolvedValue(undefined);
+  render(McpTools, { project, onupdate: vi.fn() });
+
+  await fireEvent.click(await screen.findByRole('button', { name: 'Log out of box' }));
+
+  await vi.waitFor(() => expect(api.mcpLogout).toHaveBeenCalledWith('box'));
+  expect(await screen.findByRole('button', { name: 'Log in to box' })).toBeTruthy();
 });

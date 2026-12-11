@@ -2532,6 +2532,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "oauth2"
+version = "5.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "51e219e79014df21a225b1860a479e2dcd7cbd9130f4defd4bd0e191ea31d67d"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "getrandom 0.2.17",
+ "http 1.6.0",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "sha2 0.10.9",
+ "thiserror 1.0.69",
+ "url",
+]
+
+[[package]]
 name = "omp-web"
 version = "19.4.11"
 source = "git+https://github.com/can1357/oh-my-pi?rev=6db4edd21a3df136a0609e4f59028674f1f761f3#6db4edd21a3df136a0609e4f59028674f1f761f3"
@@ -3448,6 +3467,7 @@ dependencies = [
  "indexmap 2.14.2",
  "jiff 1.1.1",
  "libc",
+ "oauth2",
  "pastey",
  "percent-encoding",
  "pin-project-lite",
@@ -3467,6 +3487,7 @@ dependencies = [
  "tracing",
  "unicode-general-category",
  "unicode-normalization",
+ "url",
  "uuid",
 ]
 
@@ -4513,6 +4534,7 @@ dependencies = [
 name = "tools"
 version = "0.0.40"
 dependencies = [
+ "async-trait",
  "axum",
  "emberloop-core",
  "futures",
@@ -4799,6 +4821,7 @@ dependencies = [
  "idna",
  "percent-encoding",
  "serde",
+ "serde_derive",
 ]
 
 [[package]]

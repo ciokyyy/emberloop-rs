@@ -34,6 +34,8 @@ use crate::state::{AppState, Settings};
         update_mcp_server,
         remove_mcp_server,
         test_mcp_server,
+        crate::mcp_oauth::start_login,
+        crate::mcp_oauth::logout,
         list_mcp_servers,
         list_sessions,
         create_session,
@@ -102,6 +104,7 @@ use crate::state::{AppState, Settings};
             McpServerDto,
             McpServerRequest,
             McpTestDto,
+            crate::mcp_oauth::McpLoginDto,
             CreateProjectRequest,
             CloneProjectRequest,
             UpdateProjectRequest,
@@ -757,6 +760,8 @@ pub struct McpServerDto {
     pub args: Vec<String>,
     pub url: Option<String>,
     pub headers: HashMap<String, String>,
+    pub can_login: bool,
+    pub logged_in: bool,
 }
 
 #[utoipa::path(
@@ -807,6 +812,8 @@ pub async fn list_mcp_servers(
                 args: server.args,
                 url: server.url,
                 headers: server.headers.into_iter().collect(),
+                can_login: server.can_login,
+                logged_in: server.logged_in,
             }
         })
         .collect();
@@ -837,7 +844,7 @@ pub struct McpTestDto {
     pub error: Option<String>,
 }
 
-fn mcp_file(state: &AppState) -> Result<PathBuf, (StatusCode, String)> {
+pub(crate) fn mcp_file(state: &AppState) -> Result<PathBuf, (StatusCode, String)> {
     let root = state.config_root.as_deref().ok_or((
         StatusCode::CONFLICT,
         "This daemon has no config root, so MCP servers cannot be saved.".to_string(),
@@ -845,8 +852,9 @@ fn mcp_file(state: &AppState) -> Result<PathBuf, (StatusCode, String)> {
     Ok(root.join("mcp.json"))
 }
 
-fn server_name(name: &str) -> Result<(), (StatusCode, String)> {
+pub(crate) fn server_name(name: &str) -> Result<(), (StatusCode, String)> {
     if !name.is_empty()
+        && !matches!(name, "." | "..")
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
@@ -1046,6 +1054,9 @@ pub async fn update_mcp_server(
         Ok(())
     })
     .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    if previous.get("url") != entry.get("url") {
+        crate::mcp_oauth::forget_login(&state, &file, &name).await?;
+    }
     state.mcp_host.forget(&name).await;
     if let Some(project) = payload.project.as_deref() {
         if let Err(error) = set_project_tool(&state, project, &name, payload.gated).await {
@@ -1084,6 +1095,7 @@ pub async fn remove_mcp_server(
         Ok(())
     })
     .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    crate::mcp_oauth::forget_login(&state, &file, &name).await?;
     state.mcp_host.forget(&name).await;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1718,6 +1730,11 @@ pub fn build_router(state: AppState) -> Router {
             get(list_mcp_servers).post(add_mcp_server),
         )
         .route("/api/mcp/servers/test", post(test_mcp_server))
+        .route(
+            "/api/mcp/servers/{name}/login",
+            post(crate::mcp_oauth::start_login).delete(crate::mcp_oauth::logout),
+        )
+        .route("/api/mcp/oauth/callback", get(crate::mcp_oauth::callback))
         .route(
             "/api/mcp/servers/{name}",
             patch(update_mcp_server).delete(remove_mcp_server),
@@ -2507,7 +2524,7 @@ mod openapi_tests {
         let paths = doc.paths.paths;
         assert_eq!(
             paths.len(),
-            55,
+            56,
             "paths: {:?}",
             paths.keys().collect::<Vec<_>>()
         );
@@ -2520,7 +2537,7 @@ mod openapi_tests {
                     .count()
             })
             .sum::<usize>();
-        assert_eq!(operations, 72);
+        assert_eq!(operations, 74);
 
         for path in [
             "/api/skills",

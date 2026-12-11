@@ -69,9 +69,9 @@ async fn mcp_servers_list() {
     assert_eq!(
         listed,
         serde_json::json!([
-            {"name": "box", "kind": "http", "summary": "Tailnet box", "scope": "global", "gated": false, "enabled": true, "command": null, "args": [], "url": "https://box.tail.ts.net/mcp", "headers": {}},
-            {"name": "hidden", "kind": "stdio", "summary": "", "scope": "project", "gated": true, "enabled": false, "command": "y", "args": [], "url": null, "headers": {}},
-            {"name": "shell", "kind": "stdio", "summary": "", "scope": "project", "gated": true, "enabled": true, "command": "node", "args": ["index.js"], "url": null, "headers": {}}
+            {"name": "box", "kind": "http", "summary": "Tailnet box", "scope": "global", "gated": false, "enabled": true, "command": null, "args": [], "url": "https://box.tail.ts.net/mcp", "headers": {}, "can_login": true, "logged_in": false},
+            {"name": "hidden", "kind": "stdio", "summary": "", "scope": "project", "gated": true, "enabled": false, "command": "y", "args": [], "url": null, "headers": {}, "can_login": false, "logged_in": false},
+            {"name": "shell", "kind": "stdio", "summary": "", "scope": "project", "gated": true, "enabled": true, "command": "node", "args": ["index.js"], "url": null, "headers": {}, "can_login": false, "logged_in": false}
         ])
     );
 }

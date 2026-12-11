@@ -44,6 +44,8 @@ export const api = {
   removeMcpServer: (name: string) => call('delete', '/api/mcp/servers/{name}', { path: { name } }),
   testMcpServer: (server: McpServerRequest) =>
     call('post', '/api/mcp/servers/test', { json: server }),
+  mcpLogin: (name: string) => call('post', '/api/mcp/servers/{name}/login', { path: { name } }),
+  mcpLogout: (name: string) => call('delete', '/api/mcp/servers/{name}/login', { path: { name } }),
 
   listSessions: (projectId?: string) => call('get', '/api/sessions', { query: { projectId } }),
   createSession: (

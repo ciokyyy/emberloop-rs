@@ -319,6 +319,80 @@
         }
       }
     },
+    "/api/mcp/servers/{name}/login": {
+      "post": {
+        "tags": [
+          "crate::mcp_oauth"
+        ],
+        "operationId": "start_login",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name in mcp.json",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the browser goes to approve",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpLoginDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a Streamable HTTP url entry, or it sets its own Authorization header"
+          },
+          "404": {
+            "description": "Server not found"
+          },
+          "409": {
+            "description": "No Base URL in Settings, or no config root"
+          },
+          "502": {
+            "description": "The provider refused discovery or registration"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "crate::mcp_oauth"
+        ],
+        "operationId": "logout",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name in mcp.json",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Tokens removed; also when there were none"
+          },
+          "400": {
+            "description": "Bad server name"
+          },
+          "409": {
+            "description": "No config root"
+          },
+          "500": {
+            "description": "The token file cannot be removed"
+          }
+        }
+      }
+    },
     "/api/models": {
       "get": {
         "tags": [],
@@ -2922,6 +2996,17 @@
           }
         }
       },
+      "McpLoginDto": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        }
+      },
       "McpServerDto": {
         "type": "object",
         "required": [
@@ -2932,7 +3017,9 @@
           "gated",
           "enabled",
           "args",
-          "headers"
+          "headers",
+          "can_login",
+          "logged_in"
         ],
         "properties": {
           "args": {
@@ -2940,6 +3027,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "can_login": {
+            "type": "boolean"
           },
           "command": {
             "type": [
@@ -2964,6 +3054,9 @@
           },
           "kind": {
             "type": "string"
+          },
+          "logged_in": {
+            "type": "boolean"
           },
           "name": {
             "type": "string"

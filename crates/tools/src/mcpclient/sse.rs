@@ -283,6 +283,7 @@ mod tests {
             name: "legacy".to_string(),
             entry,
             error: None,
+            mcp_file: None,
             failed: Mutex::new(None),
         };
 

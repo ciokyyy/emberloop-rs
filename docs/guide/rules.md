@@ -26,6 +26,14 @@ Every Session of the Project gets the Rules, including read-only Goldfish
 reviewers. Global Rules load first and Project Rules last, so the Project has the
 final word.
 
+When **Base URL** is set in Settings, every request's system text also starts the Global Rules with one line the daemon writes, `Emberloop is served at <Base URL>. Use it for every callback, redirect or link the user must open.` It is not in `RULES.md` and does not count toward the 8 KiB cap. Without a Base URL the line is absent.
+
+To keep an agent from probing the host for Tailscale or open ports, add a Global Rule. This one suits a daemon that sits behind Tailscale:
+
+```markdown
+- Emberloop runs on this host and is reached over Tailscale at the address in the system text. Never run `tailscale`, `cloudflared` or open ports; use that address for callbacks and links.
+```
+
 ## Example
 
 `RULES.md`:

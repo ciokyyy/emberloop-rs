@@ -151,6 +151,7 @@
     {#if error}
       <p class="text-[12px] text-status-failed">{error}</p>
     {/if}
+    <p class="text-[11px] text-fg-4">A server that needs OAuth: save it, then press Log in.</p>
     <AlertDialog.Footer>
       <Button disabled={testing || !name} onclick={test}>
         {testing ? 'Testing…' : 'Test connection'}

@@ -116,6 +116,22 @@ export interface paths {
         patch: operations["update_mcp_server"];
         trace?: never;
     };
+    "/api/mcp/servers/{name}/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start_login"];
+        delete: operations["logout"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -1045,8 +1061,12 @@ export interface components {
             userCode?: string;
             verificationUri?: string;
         };
+        McpLoginDto: {
+            url: string;
+        };
         McpServerDto: {
             args: string[];
+            can_login: boolean;
             command?: string | null;
             enabled: boolean;
             gated: boolean;
@@ -1054,6 +1074,7 @@ export interface components {
                 [key: string]: string;
             };
             kind: string;
+            logged_in: boolean;
             name: string;
             scope: string;
             summary: string;
@@ -1898,6 +1919,99 @@ export interface operations {
                 content?: never;
             };
             /** @description mcp.json cannot be read or written */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Server name in mcp.json */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the browser goes to approve */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpLoginDto"];
+                };
+            };
+            /** @description Not a Streamable HTTP url entry, or it sets its own Authorization header */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Server not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No Base URL in Settings, or no config root */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The provider refused discovery or registration */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Server name in mcp.json */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tokens removed; also when there were none */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad server name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No config root */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The token file cannot be removed */
             500: {
                 headers: {
                     [name: string]: unknown;

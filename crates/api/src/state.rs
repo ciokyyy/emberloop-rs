@@ -250,6 +250,7 @@ pub struct AppState {
     pub supervisor: crate::supervision::Supervisor,
     pub push: Arc<crate::push::Push>,
     pub mcp_host: Arc<McpHost>,
+    pub mcp_logins: Arc<tools::mcpclient::oauth::Logins>,
     pub archive_db: Option<Arc<ArchiveDb>>,
 }
 
@@ -308,6 +309,7 @@ impl AppState {
             supervisor: crate::supervision::Supervisor::new(),
             push,
             mcp_host,
+            mcp_logins: Arc::default(),
             archive_db,
         }
     }

@@ -191,7 +191,7 @@
             <input class="field" value={settings.base_url} placeholder="https://box.ts.net"
               onchange={(event) => change({ base_url: (event.currentTarget as HTMLInputElement).value })} />
             <span class="text-[12px] text-fg-3">
-              The address this browser uses to reach the daemon, for share links. Leave empty to use this page's address.
+              The address a browser uses to reach the daemon. It builds share links, the OAuth callback for MCP server logins and the address every agent is told. Without it, logins are refused and agents get no address; share links fall back to this page's address.
             </span>
           </label>
         </div>
