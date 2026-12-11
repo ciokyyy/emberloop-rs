@@ -77,18 +77,18 @@ Running coding agents directly against providers fragments critical infrastructu
 
 - **Anchored file editing & project search** — Serves line-numbered `read` (range paging, `:raw`, images, `ctx:` handles, `el://skills/<name>`, `el://docs/<topic>`), hashline `edit` (including atomic multi-file patches), `write`, and project-jailed `grep` and `find`
 - **Shell, background jobs & stateful Python `execute` REPL** — Runs `bash` (with automatic `rtk` output compression when installed, sourced `$EMBERLOOP_ENV_FILE`, and browser discovery for `agent-browser` (Chrome headless shell by default, `obscura` opt-in)), `background` (`list`, `read`, `wait`, `stop`), and `execute` (persistent Python REPL bridging `tools.*`, `tools.parallel`, `tools.save`/`run`, `tools.store`/`load`, `tools.exec_path`, plus configured `mcp.json` servers over stdio, Streamable HTTP or legacy SSE, such as `figcraft`)
-- **Search & call recovery** — Provides BM25 `ctx_search` over spilled output, `websearch` (Brave, Exa, DeepSeek), BM25 `skill_search`, and `retry_call` to re-run failed tool calls with targeted patches
+- **Search & call recovery** — Provides `websearch` (Brave, Exa, DeepSeek), BM25 `skill_search`, and `retry_call` to re-run failed tool calls with targeted patches
 
 ### 🤖 Pluggable Harnesses & Providers (`crates/harness*`, `crates/core`)
 
 - **Antigravity ACP (`harness-agy`)** — Runs `agy_acp_server.par` with live model and reasoning-effort discovery over ACP
-- **pi ACP (`harness-pi`)** — Drives `pi --mode acp` in isolated per-Session `HOME`s over SSE for `opencode-go`, `openai-codex` (ChatGPT OAuth), and 26 bundled API-key providers
+- **pi ACP (`harness-pi`)** — Drives `pi --mode acp` in isolated per-Session `HOME`s over SSE for `opencode-go`, `openai-codex` (ChatGPT OAuth), and 29 bundled API-key providers
 - **Claude Code (`harness-claude`)** — Drives `claude` over `stream-json` with OAuth `.credentials.json` rotation sync and `--resume` continuity
 - **Generic ACP (`harness-acp`)** — Shared ACP driver supporting live `configure_model` and `thought_level` changes
 
 ### 👥 Subagents, Tiers & Fallback Ladders (`crates/api`, `crates/daemon`)
 
-- **Five specialized roles** — `spec` and `standards` singleton reviewers (ticket + starting-point audit, `edit` removed), `worker` (full editing and shell), `scout` (read-only research with `edit`/`write` removed and shell restricted to a read-only allowlist), and `goldfish` (stateless one-shot reviewer with named personas, stripped system context, a 7-tool allowlist, and a strict Project/skills/Session-dir read jail)
+- **Six specialized roles** — `spec`, `standards` and `design` singleton reviewers (ticket + starting-point audit, `edit` removed), `worker` (full editing and shell), `scout` (read-only research with `edit`/`write` removed and shell restricted to a read-only allowlist), and `goldfish` (stateless one-shot reviewer with named personas, stripped system context, five tools, and a strict Project/skills/Session-dir read jail)
 - **Tiers, ladders & barrier batches** — Routes `worker`, `scout`, and `goldfish` through abstract tiers (`smol`, `mid`, `top`), retries/escalates along ordered `FallbackLadder`s (`spec_reviewer`, `standards_reviewer`, `design_reviewer`, `subagent_tiers`, `goldfish_tiers`), and synchronizes sibling reports behind `batch` barriers via `spawn`, `steer`, `stop`, `result`, and `submit`
 
 ### 📚 Skills, Prompt Store & Retrospective (`crates/prompts`, `crates/daemon`)
@@ -96,9 +96,13 @@ Running coding agents directly against providers fragments critical infrastructu
 - **Skill catalog & modules** — Discovers `SKILL.md` bundles from global (`~/.agents/skills`) and project (`.agents/skills`) roots, freezes `skill-catalog.md` at Session start to preserve prompt caches, groups skills via `skill-modules.json`, tracks downloads in `skills-lock.json`, and guards agent-origin edits via `el://skills/<root>/<name>/...` with 10-version backups and per-skill locks
 - **Telemetry digest** — `emberloop-daemon digest` produces secret-redacted Session and skill usage reports (`index.md` + per-Session files) consumed by `/ember-retro`
 
+### 🗄️ Session Storage & Archive (`crates/store`)
+
+- **Hot files, cold archive** — A Session idle for 12 hours is folded into `<data-root>/archive.db` by the hourly sweep: `events/`, `splices.jsonl` and `spill/` become zstd blobs (identical bytes stored once, each read back and compared before the hot file is deleted), opening the Session writes them back, and every event (prompts, steers, compressions, tool inputs and outputs, errors, usage) also gets a row for SQL search and retro analysis.
+
 ### 🌐 Embedded Web UI & PWA (`web/`)
 
-- **Live operator console** — Embedded into `emberloop-daemon` via `rust-embed` with live SSE Session streams, collapsible tool/thinking runs, context-ring breakdown, `/cache` prompt-cache analyzer, composer attachments and `/skill` slash expansion, subagent tree/report cards, provider OAuth & API-key settings, usage history, skills viewer/editor, `/design` FigCraft live viewer, External Binaries status monitor (`agy`, `claude`, `pi`, `rtk`, `figcraft`), and installable PWA Web Push notifications
+- **Live operator console** — Embedded into `emberloop-daemon` via `rust-embed` with live SSE Session streams, collapsible tool/thinking runs, context-ring breakdown, `/cache` prompt-cache analyzer, composer attachments and `/skill` slash expansion, subagent tree/report cards, provider OAuth & API-key settings, usage history, a subscription quota line under the Session header (Claude, Antigravity and Codex models), skills viewer/editor, `/design` FigCraft live viewer, External Binaries status monitor (`agy`, `claude`, `pi`, `rtk`, `figcraft`), and installable PWA Web Push notifications
 
 ### 🛠️ Tech Stack
 
@@ -202,7 +206,7 @@ flowchart TD
 
 ### 🔧 4. MCP Tool Server, Python `execute` Bridge & Subagent Orchestration
 
-`emberloop-daemon mcp` exposes the workspace `Toolbox` over `rmcp` stdio so ACP and non-ACP harnesses receive identical capabilities, while `spawn`/`steer`/`stop`/`result`/`submit` coordinate five isolated subagent roles:
+`emberloop-daemon mcp` exposes the workspace `Toolbox` over `rmcp` stdio so ACP and non-ACP harnesses receive identical capabilities, while `spawn`/`steer`/`stop`/`result`/`submit` coordinate six isolated subagent roles:
 
 ```mermaid
 flowchart LR
@@ -213,13 +217,13 @@ flowchart LR
   TB --> PY["execute Python REPL<br/>tools.* / parallel / save / store / exec_path"]
   PY -->|mcp.json stdio or http| EX["figcraft"]
   TB -->|output over cap| SP[("spill/: ctx handle")]
-  SP --> CX["ctx_search (BM25) & read ctx:..."]
+  SP --> CX["read ctx:<handle> pages"]
 
   TB --> SUB["Subagent Controller<br/>spawn / steer / stop / result / submit"]
-  SUB --> R1["spec & standards<br/>singleton reviewers, no edit"]
+  SUB --> R1["spec, standards & design<br/>singleton reviewers, no edit"]
   SUB --> R2["worker<br/>full tools via tier ladder"]
   SUB --> R3["scout<br/>read-only + read-only bash allowlist"]
-  SUB --> R4["goldfish<br/>stateless persona, 7 tools, strict jail"]
+  SUB --> R4["goldfish<br/>stateless persona, 5 tools, strict jail"]
   R1 & R2 & R3 & R4 -->|batch barrier + FallbackLadder| ST["Delivered to Parent as Steer"]
 ```
 
@@ -247,7 +251,7 @@ Further internal notes live in [docs/architecture.md](docs/architecture.md) and 
 
 ### 🧰 MCP Tools, Proxy Wire Tools & Subagent Matrix
 
-| Surface | Tool | Purpose | `worker` | `scout` | `spec` / `standards` | `goldfish` |
+| Surface | Tool | Purpose | `worker` | `scout` | `spec` / `standards` / `design` | `goldfish` |
 | --- | --- | --- | --- | --- | --- | --- |
 | **Proxy wire** | `compress` | Fold turn ranges into spill blocks | Yes | Yes | Yes | No |
 | **Proxy wire** | `decompress` | Restore folded block turns | Yes | Yes | Yes | No |
@@ -261,7 +265,6 @@ Further internal notes live in [docs/architecture.md](docs/architecture.md) and 
 | **MCP** | `bash` | Shell with `rtk` rewrite & `$EMBERLOOP_ENV_FILE` | Yes | Read-only allowlist | Yes | No |
 | **MCP** | `background` | `list` / `read` / `wait` / `stop` detached commands | Yes | Yes | Yes | No |
 | **MCP** | `execute` | Persistent Python REPL bridging `tools.*` & `mcp.json` | Yes | Yes | Yes | No |
-| **MCP** | `ctx_search` | BM25 search across spilled output | Yes | Yes | Yes | Yes |
 | **MCP** | `websearch` | Web search (Brave, Exa, DeepSeek) | Yes | Yes | Yes | Yes |
 | **MCP** | `skill_search` | BM25 search across global + project skills | Yes | Yes | Yes | No |
 | **MCP** | `retry_call` | Retry failed `spawn`/`steer`/`write`/`edit` with patches | Yes | Yes | Yes | No |
@@ -273,10 +276,10 @@ Further internal notes live in [docs/architecture.md](docs/architecture.md) and 
 - **Antigravity ACP (`agy`)** — `agy_acp_server.par` with live model and reasoning-effort discovery
 - **Claude Code (`claude`)** — `claude` CLI over `stream-json` with OAuth `.credentials.json` sync and `--resume`
 - **Generic ACP (`acp`)** — Any ACP-compatible binary with live model and thought-level selection
-- **pi ACP (`pi`)** — Isolated per-Session `HOME` over SSE supporting `opencode-go`, `openai-codex` (ChatGPT OAuth), and 26 API-key providers in `crates/core/src/providers.rs`:
+- **pi ACP (`pi`)** — Isolated per-Session `HOME` over SSE supporting `opencode-go`, `openai-codex` (ChatGPT OAuth), and 29 API-key providers in `crates/core/src/providers.rs`:
 
 <details>
-<summary><strong>All 26 bundled API-key providers + OAuth endpoint in crates/core/src/providers.rs</strong></summary>
+<summary><strong>All 29 bundled API-key providers + OAuth endpoint in crates/core/src/providers.rs</strong></summary>
 
 | Provider ID | Name | Upstream Base URL |
 | --- | --- | --- |
@@ -321,6 +324,7 @@ Further internal notes live in [docs/architecture.md](docs/architecture.md) and 
 | **Sessions & Subagents** | `GET/POST /api/sessions`, `GET/DELETE/PATCH /api/sessions/{id}`, `POST /api/sessions/{id}/prompt`, `/steer`, `/cancel`, `/subagents`, `GET /api/sessions/{id}/file`, `/events` (SSE), `/history`, `/usage` |
 | **Skills, Personas & Prompts** | `GET /api/personas`, `GET /api/skills`, `GET /api/skills/{name}`, `GET /api/skills/{name}/history`, `GET /api/prompts`, `GET/PUT/DELETE /api/prompts/{id}` |
 | **Settings, Models & Status** | `GET/PUT /api/settings`, `GET /api/tool-keys`, `PUT /api/tool-keys/{name}`, `GET /api/models`, `POST /api/models/refresh`, `GET /api/version`, `GET /api/status/system`, `/binaries`, `/tokens`, `/sessions/events` |
+| **Providers & Usage** | `GET /api/providers`, `PUT/DELETE /api/providers/{id}/key`, `GET /api/providers/{provider}/usage`, `POST /api/providers/{agy,claude,openai-codex}/login` + `GET/DELETE /api/providers/{provider}/login/{id}` + `POST /api/providers/{agy,claude}/login/{id}/complete`, `DELETE /api/providers/agy/accounts/{id}` |
 | **Proxy & Health** | `ANY /proxy/{token}/{*rest}`, `GET /health`, `GET /openapi.json` |
 
 </details>
