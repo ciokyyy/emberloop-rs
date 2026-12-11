@@ -161,6 +161,10 @@ fn the_policy_fits_the_request_budget_and_names_no_hidden_tool() {
         policy.contains("then patch one or more files per `edit` call"),
         "the policy must describe one multi-file edit call"
     );
+    assert!(
+        policy.contains("Be ambitiously efficient"),
+        "the policy must tell the agent to filter before it reads"
+    );
 }
 
 #[test]

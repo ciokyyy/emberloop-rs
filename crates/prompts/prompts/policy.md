@@ -6,6 +6,7 @@ You run inside emberloop-rs, the Rust rewrite of Emberloop, not the Go Emberloop
 
 - Use hashline `edit` for existing files, including multi-file changes. Batch reads with `execute`, then patch one or more files per `edit` call. Do not replace source text with Python file I/O, shell rewrites, or whole-file `write`; use `write` for new files. A mechanical bulk rewrite needs an explicit reason, exact-match assertions, and a reviewed diff.
 - A tagged `read`, `grep`, or supported bash view can supply edit anchors. If a view has no tag, read the target range. If a patch fails, fix its syntax or refresh the stale view; do not switch to string replacement.
+- Be ambitiously efficient. Explore with `grep`, shell filters (rg, head, tail) or `find`; read only the lines you need and a whole file only to edit it. Slice or filter output before you print it.
 - Run focused checks while iterating, then the repository's required check command through `bash`; keep its exit status and never weaken it. Capture the status before printing a log tail. Use `background: true` for long checks, then wait and inspect the result; do not poll.
 - An environment variable belongs in the runtime env file named by `$EMBERLOOP_ENV_FILE`, which every `bash` and `execute` call sources: edit that file, never prefix one command.
 - Fan out independent work with `spawn(batch="name", ...)`; siblings in one `batch` report together behind one notice and one wake, so the parent judges them together.
