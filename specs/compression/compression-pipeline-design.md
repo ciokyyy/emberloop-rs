@@ -1,6 +1,6 @@
 # Compression pipeline: keep an answered question list
 
-* Status: revision 8, decision closed after stage-9 review; revision 8 fixes the plan after an owner review and cuts it into two ember tickets (`## Session Runbook`). Review history is in `## Corrections Applied`.
+* Status: shipped in `7686206` ("Compression fixes from the retro"); kept as the decision record. Revision 8 closed the decision after stage-9 review and cut the plan into two ember tickets (`## Session Runbook`). Review history is in `## Corrections Applied`; the six stage reports from that review sit beside this file.
 * Scope: the preserved-tail size in `crates/proxy`, and the prompt text a model reads when it folds.
 
 ## Terms

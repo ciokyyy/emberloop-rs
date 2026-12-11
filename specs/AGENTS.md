@@ -10,3 +10,4 @@ Phase 1 specification, architectural decision records, issue breakdown, and UI p
 - `phase-1/diagram.html` — three figures: the parts and their wires, one steered turn, and the ticket build order
 - `phase-2/AGENTS.md` — phase 2: pi-rust and claude harnesses, subagents, `execute`, MCP client, Tauri
 - `phase-1/mock/sidebar.html` — sidebar prototype: Project and New session on top, Sessions in the middle, Usage, Providers and Settings as an icon tray at the bottom; Lucide icons, Emberloop tokens
+- `specs/compression/compression-pipeline-design.md` — shipped plan for the fold prompt and preserved tail, with the six EGM stage reports that reviewed it
