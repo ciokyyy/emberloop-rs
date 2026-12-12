@@ -126,7 +126,7 @@ impl BinariesChecker {
             data_root: data_root.to_path_buf(),
             cache_file,
             client,
-            gh: std::env::var_os("EMBERLOOP_GH").map_or_else(|| PathBuf::from("gh"), PathBuf::from),
+            gh: std::env::var_os("WICK_GH").map_or_else(|| PathBuf::from("gh"), PathBuf::from),
             endpoints: Endpoints::default(),
             cache: Mutex::new(cache),
             ttl: CACHE_TTL,

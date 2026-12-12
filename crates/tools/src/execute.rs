@@ -504,7 +504,7 @@ struct Bridge {
 }
 
 fn python_bin() -> String {
-    std::env::var("EL_PYTHON")
+    std::env::var("WICK_EL_PYTHON")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "python3".to_string())
@@ -545,7 +545,7 @@ fn prepare_bridge(
     let tmp = crate::background::shell_quote(&crate::background::exit_tmp_path(exit_path));
     let exit = crate::background::shell_quote(exit_path);
     let script = format!(
-        "{prelude}\"$@\" 2>&1; __el_rc=$?; printf '%d\\n' \"$__el_rc\" > {tmp} && mv -f {tmp} {exit}; exit \"$__el_rc\""
+        "{prelude}\"$@\" 2>&1; __wick_rc=$?; printf '%d\\n' \"$__wick_rc\" > {tmp} && mv -f {tmp} {exit}; exit \"$__wick_rc\""
     );
     let mut cmd = Command::new("sh");
     cmd.arg("-c")
@@ -1348,8 +1348,8 @@ _run_depth = 0
 _BASE_SPECS = {
     "read": {"sig": "read(path, limit, offset)", "desc": "Read a file, directory, URL or skill path. A goldfish reads only the Project, the skill roots and its own Session directory."},
     "grep": {"sig": "grep(pattern, case_insensitive, context, glob, max_results, output_mode, path)", "desc": "Search files with regex."},
-    "edit": {"sig": "edit(input)", "desc": "Apply line-anchored hashline edits. A skill changes through its root-named el://skills path."},
-    "write": {"sig": "write(path, content)", "desc": "Write a whole file, creating parent directories. ~ expands from HOME. A skill is written through its root-named el://skills path."},
+    "edit": {"sig": "edit(input)", "desc": "Apply line-anchored hashline edits. A skill changes through its root-named wick://skills path."},
+    "write": {"sig": "write(path, content)", "desc": "Write a whole file, creating parent directories. ~ expands from HOME. A skill is written through its root-named wick://skills path."},
     "bash": {"sig": "bash(command, background, timeout)", "desc": "Run a shell command in the project root."},
     "background": {"sig": "background(action, id, offset, timeout)", "desc": "Manage background commands."},
     "find": {"sig": "find(query, grep_keywords, limit, mode, path)", "desc": "Semantic/lexical code finder with modes."},
@@ -1749,7 +1749,7 @@ print(json.dumps(out))
         let dir = tempfile::tempdir().unwrap();
         let spill = tempfile::tempdir().unwrap();
         let env = dir.path().join("env");
-        fs::write(&env, "export EMBERLOOP_TEST_TOKEN=abc\n").unwrap();
+        fs::write(&env, "export WICK_TEST_TOKEN=abc\n").unwrap();
         let tb = Arc::new(
             Toolbox::new(ToolConfig {
                 env_file: Some(env),
@@ -1760,7 +1760,7 @@ print(json.dumps(out))
 
         let out = run(
             Arc::clone(&tb),
-            &json!({"code": "import os\nprint(os.environ.get('EMBERLOOP_TEST_TOKEN'))"}),
+            &json!({"code": "import os\nprint(os.environ.get('WICK_TEST_TOKEN'))"}),
         )
         .await
         .unwrap();
@@ -2541,7 +2541,7 @@ print(json.dumps(out))
 
         let foreground = run(
             Arc::clone(&tb),
-            &json!({"code": "import os\nprint(os.environ['EMBERLOOP_SESSION_DIR'])\nprint(os.environ['EMBERLOOP_GLOBAL_SKILLS'])"}),
+            &json!({"code": "import os\nprint(os.environ['WICK_SESSION_DIR'])\nprint(os.environ['WICK_GLOBAL_SKILLS'])"}),
         )
         .await
         .unwrap();
@@ -2550,7 +2550,7 @@ print(json.dumps(out))
 
         let started = run(
             Arc::clone(&tb),
-            &json!({"code": "import os\nprint(os.environ['EMBERLOOP_SESSION_DIR'])", "background": true}),
+            &json!({"code": "import os\nprint(os.environ['WICK_SESSION_DIR'])", "background": true}),
         )
         .await
         .unwrap();

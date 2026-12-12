@@ -6,9 +6,9 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use emberloop_daemon::{mcp_tool_config, Config, Daemon};
 use serde_json::json;
 use tools::mcp_host::McpHost;
+use wick_daemon::{mcp_tool_config, Config, Daemon};
 
 const FAKE_MCP: &str = r#"
 import json, os, sys
@@ -36,17 +36,14 @@ fn config(dir: &Path) -> Config {
         global_skills: dir.join("home/.agents/skills"),
         upstream: None,
         allow_remote: false,
-        idle_timeout: emberloop_daemon::idle::DEFAULT_IDLE_TIMEOUT,
+        idle_timeout: wick_daemon::idle::DEFAULT_IDLE_TIMEOUT,
         base_url: None,
     }
 }
 
 #[test]
 fn mcp_tool_config_derives_the_host_url_from_the_session_url() {
-    std::env::set_var(
-        "EMBERLOOP_SESSION_URL",
-        "http://127.0.0.1:9/api/sessions/s1",
-    );
+    std::env::set_var("WICK_SESSION_URL", "http://127.0.0.1:9/api/sessions/s1");
     let dir = tempfile::tempdir().unwrap();
     let config = mcp_tool_config(
         dir.path().to_path_buf(),
@@ -55,7 +52,7 @@ fn mcp_tool_config_derives_the_host_url_from_the_session_url() {
         None,
         None,
     );
-    std::env::remove_var("EMBERLOOP_SESSION_URL");
+    std::env::remove_var("WICK_SESSION_URL");
     assert_eq!(
         config.session_url.as_deref(),
         Some("http://127.0.0.1:9/api/sessions/s1")

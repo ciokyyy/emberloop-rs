@@ -1,12 +1,16 @@
 [package]
-name = "emberloop-daemon"
+name = "wick-daemon"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "wick"
+path = "src/main.rs"
+
 [dependencies]
 pi-ai = { git = "https://github.com/ciokyyy/pi-rust", rev = "f56313f44ab78c6ee762d904dbf90d0fa0bffeaf" }
-emberloop-core = { workspace = true }
+wick-core = { workspace = true }
 store = { workspace = true }
 prompts = { workspace = true }
 proxy = { workspace = true }

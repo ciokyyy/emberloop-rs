@@ -172,7 +172,7 @@
   let moreOpen = $state(false);
   let moreBox: HTMLElement | undefined = $state();
 
-  const COLLAPSED_KEY = 'emberloop-rs:collapsed-families';
+  const COLLAPSED_KEY = 'wick-loop:collapsed-families';
   const readCollapsed = (): Set<string> => {
     try {
       const saved = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]');

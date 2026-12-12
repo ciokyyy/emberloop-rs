@@ -18,7 +18,7 @@ Find compressions and tool errors with any SQLite client (the `sqlite3` CLI may 
 
 ```python
 import sqlite3
-db = sqlite3.connect("file:/root/.local/share/emberloop-rs/archive.db?mode=ro", uri=True)
+db = sqlite3.connect("file:/root/.local/share/wick-loop/archive.db?mode=ro", uri=True)
 print(db.execute("""
   SELECT e.session_id, e.seq, snippet(evt_fts, 0, '[', ']', '...', 12)
   FROM evt_fts JOIN evt e ON e.id = evt_fts.rowid

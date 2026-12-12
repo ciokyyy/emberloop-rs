@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used)]
-use emberloop_core::steer::{SteerQueue, SteerState, SubagentReport};
+use wick_core::steer::{SteerQueue, SteerState, SubagentReport};
 
 #[tokio::test]
 async fn identical_submissions_remain_separate_and_survive_restart() {
@@ -27,7 +27,7 @@ async fn identical_submissions_remain_separate_and_survive_restart() {
         .iter()
         .all(|entry| entry.state == SteerState::Pending));
     assert_eq!(restored[2].report.as_ref(), Some(&report));
-    let queues = emberloop_core::steer::SteerQueues::with_dir(dir.path());
+    let queues = wick_core::steer::SteerQueues::with_dir(dir.path());
     std::fs::create_dir_all(dir.path().join("parent")).unwrap();
     std::fs::copy(
         dir.path().join("steer_queue.json"),

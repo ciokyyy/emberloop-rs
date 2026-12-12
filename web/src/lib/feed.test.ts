@@ -32,9 +32,9 @@ describe('feed reducer', () => {
 
   it('names an agy or pi tool without its server prefix and summarises it from its input', () => {
     const state = run(
-      ev('tool_started', { id: 't2', name: 'el_bash', input: { command: 'ls -la' } }),
+      ev('tool_started', { id: 't2', name: 'wick_bash', input: { command: 'ls -la' } }),
       ev('tool_finished', { id: 't2', output: 'List directory' }, 2),
-      ev('tool_started', { id: 't3', name: 'mcp__el__read', input: { path: 'src/lib.rs' } }, 3),
+      ev('tool_started', { id: 't3', name: 'mcp__wick__read', input: { path: 'src/lib.rs' } }, 3),
       ev('tool_finished', { id: 't3', output: '1  fn main()' }, 4)
     );
     expect(state.items[0]).toMatchObject({ kind: 'tool', tool: 'bash', summary: 'ls -la', finished: true });
@@ -63,7 +63,7 @@ describe('feed reducer', () => {
   });
   it('reads a Claude tool result given as text blocks', () => {
     const state = run(
-      ev('tool_started', { id: 'c1', name: 'mcp__el__bash', input: { command: 'ls' } }),
+      ev('tool_started', { id: 'c1', name: 'mcp__wick__bash', input: { command: 'ls' } }),
       ev('tool_finished', { id: 'c1', output: [{ type: 'text', text: 'a.txt' }, { type: 'text', text: 'b.txt' }] }, 2)
     );
     expect(state.items[0]).toMatchObject({ kind: 'tool', tool: 'bash', body: 'a.txt\nb.txt', finished: true });
@@ -90,7 +90,7 @@ describe('feed reducer', () => {
     const state = run(
       ev('assistant_chunk', { text: 'first' }, 1),
       ev('steer_queued', { id: 'q3', text: 'hold on' }, 2),
-      ev('tool_started', { id: 't1', name: 'el_bash', input: { command: 'ls' } }, 3),
+      ev('tool_started', { id: 't1', name: 'wick_bash', input: { command: 'ls' } }, 3),
       ev('tool_finished', { id: 't1', output: 'ok' }, 4),
       ev('steer_delivered', { id: 'q3', route: 'injected' }, 5)
     );
@@ -102,7 +102,7 @@ describe('feed reducer', () => {
       ev('thinking_chunk', { text: 'first ' }, 1),
       ev('steer_queued', { id: 'q4', text: 'hold on' }, 2),
       ev('thinking_chunk', { text: 'second' }, 3),
-      ev('tool_started', { id: 't1', name: 'el_bash', input: { command: 'ls' } }, 4)
+      ev('tool_started', { id: 't1', name: 'wick_bash', input: { command: 'ls' } }, 4)
     );
     expect(state.items.map((item) => item.kind)).toEqual(['thinking', 'steer', 'tool']);
     expect(state.items[0]).toMatchObject({ kind: 'thinking', text: 'first second', live: false });
@@ -209,13 +209,13 @@ describe('feed reducer', () => {
 
   it('merges repeated tool_started events and reads agy output objects', () => {
     const state = run(
-      ev('tool_started', { id: 'c1', name: 'mcp__el__read', input: {} }, 1),
+      ev('tool_started', { id: 'c1', name: 'mcp__wick__read', input: {} }, 1),
       ev('tool_started', { id: 'c1', name: '', input: { path: 'a.rs' } }, 2),
       ev('tool_finished', { id: 'c1', status: 'completed', output: { text: 'line' } }, 3)
     );
     expect(state.items).toHaveLength(1);
     expect(state.items[0]).toMatchObject({
-      name: 'mcp__el__read',
+      name: 'mcp__wick__read',
       input: '{"path":"a.rs"}',
       output: 'line',
       status: 'completed'
@@ -322,7 +322,7 @@ it('replaces optimistic user and steer items in place when server events arrive'
 });
 
 it('keeps one row when the daemon appends the saved attachment lines', () => {
-  const attachment = '\nAttached file saved at .emberloop/files/s1/notes.pdf';
+  const attachment = '\nAttached file saved at .wick/files/s1/notes.pdf';
   const seeded = {
     ...emptyFeedState(),
     items: [
@@ -343,7 +343,7 @@ it('merges display metadata from tool_started and tool_finished without losing t
   const state = run(
     ev('tool_started', {
       id: 'e1',
-      name: 'el_execute',
+      name: 'wick_execute',
       input: { code: 'print(1)' },
       display: { title: 'Checking logs' },
     }),
@@ -362,7 +362,7 @@ it('merges display metadata from tool_started and tool_finished without losing t
 it('measures thinking elapsedMs when a tool call closes the live thinking span', () => {
   const state = run(
     { ...ev('thinking_chunk', { text: 'Inspecting files.' }, 1), at: 1000 },
-    { ...ev('tool_started', { id: 'r1', name: 'el_read', input: { path: 'a.rs' } }, 2), at: 5500 }
+    { ...ev('tool_started', { id: 'r1', name: 'wick_read', input: { path: 'a.rs' } }, 2), at: 5500 }
   );
   expect(state.items[0]).toMatchObject({ kind: 'thinking', live: false, elapsedMs: 4500 });
 });

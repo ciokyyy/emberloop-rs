@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Emberloop",
-  "short_name": "Emberloop",
+  "name": "Wick",
+  "short_name": "Wick",
   "description": "Agent sessions for your projects.",
   "start_url": "/",
   "scope": "/",

@@ -51,12 +51,12 @@ Subagent reports look like incoming subagent messages, not messages authored by 
 
 ## Go reference findings
 
-The reference checkout is `/root/projects/emberloop`, inspected read-only with the user's permission.
+The reference checkout is `/root/projects/wick`, inspected read-only with the user's permission.
 
-- `emberloop-web/el/tools/submit.go` defines child-submit validation and text limits.
-- `emberloop-web/el/tools/webproxy.go::webProxyChildSubmit` sends the child payload to the Session submit route.
-- `emberloop-web/runs_exec.go::handleSessionSubmit` accepts child reports, deduplicates identical content, and asks the Group delivery machinery to deliver them.
-- `emberloop-web/report_delivery.go::findReportDeliveryForLocked` identifies an existing delivery by Group and child, rather than by submission. `enqueueGroupReports` skips a child with an existing delivery, and `enqueueReport` returns without creating another delivery. This is a one-shot delivery path that must not be copied for long-lived reviewers.
+- `wick-web/el/tools/submit.go` defines child-submit validation and text limits.
+- `wick-web/el/tools/webproxy.go::webProxyChildSubmit` sends the child payload to the Session submit route.
+- `wick-web/runs_exec.go::handleSessionSubmit` accepts child reports, deduplicates identical content, and asks the Group delivery machinery to deliver them.
+- `wick-web/report_delivery.go::findReportDeliveryForLocked` identifies an existing delivery by Group and child, rather than by submission. `enqueueGroupReports` skips a child with an existing delivery, and `enqueueReport` returns without creating another delivery. This is a one-shot delivery path that must not be copied for long-lived reviewers.
 - The Go bug was inspected in source, not reproduced against a running daemon. No Go code was changed.
 
 ## Acceptance checks for implementation

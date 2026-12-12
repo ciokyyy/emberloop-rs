@@ -1,12 +1,12 @@
 # Support
 
-emberloop-rs is maintained by one person on a best-effort basis. Use these
+wick-loop is maintained by one person on a best-effort basis. Use these
 routes:
 
-- **Bug**: open a [bug report](https://github.com/ciokyyy/emberloop-rs/issues/new?template=bug_report.yml).
+- **Bug**: open a [bug report](https://github.com/ciokyyy/wick-loop/issues/new?template=bug_report.yml).
   Include the tag or commit, the command you ran, and the output.
 - **Feature request**: open a
-  [feature request](https://github.com/ciokyyy/emberloop-rs/issues/new?template=feature_request.yml).
+  [feature request](https://github.com/ciokyyy/wick-loop/issues/new?template=feature_request.yml).
 - **Question or setup problem**: open an issue with the question template fields
   filled in; read `README.md` first.
 - **Security vulnerability**: follow [SECURITY.md](SECURITY.md). Never in a

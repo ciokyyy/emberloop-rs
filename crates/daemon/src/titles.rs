@@ -1,13 +1,13 @@
 use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Duration};
 
 use api::state::Settings;
-use emberloop_core::events::{EventBus, EventKind, SessionEvent};
 use pi_ai::{
     auth::{AuthOverrides, AuthResolver, FileCredentialStore},
     Context, Message, Model, ModelRegistry, StopReason, StreamOptions,
 };
 use store::SessionsStore;
 use tokio::sync::{Mutex, RwLock};
+use wick_core::events::{EventBus, EventKind, SessionEvent};
 
 #[derive(Clone)]
 pub(crate) struct Titles {

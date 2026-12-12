@@ -1,9 +1,9 @@
 use axum::http::StatusCode;
-use emberloop_core::events::{EventKind, SessionEvent};
-use emberloop_core::steer::{SteerImage, SteerKind};
 use serde::Deserialize;
 use std::time::{SystemTime, UNIX_EPOCH};
 use utoipa::ToSchema;
+use wick_core::events::{EventKind, SessionEvent};
+use wick_core::steer::{SteerImage, SteerKind};
 
 use crate::state::AppState;
 
@@ -179,7 +179,7 @@ pub(crate) async fn steer(state: &AppState, id: &str, payload: SteerRequest) -> 
         driver: state.driver.as_ref(),
         session_id: id,
     };
-    let _ = emberloop_core::steer::deliver_idle(&queue, &waker, &state.event_bus, id).await;
+    let _ = wick_core::steer::deliver_idle(&queue, &waker, &state.event_bus, id).await;
 
     Ok(())
 }

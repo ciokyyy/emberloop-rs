@@ -1,6 +1,6 @@
 //! LLM-free Session digests: facts only, for the retro skill.
 //!
-//! `emberloop-daemon digest` reads the data root, folds subagent Sessions into their parent and
+//! `wick digest` reads the data root, folds subagent Sessions into their parent and
 //! writes Markdown that names what happened: prompts, steers, tool calls, errors and usage, plus
 //! skill stats and skill changes that no `write`/`edit` line explains.
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
-use emberloop_core::events::{EventKind, SessionEvent};
 use serde_json::Value;
 use store::{DataRoot, Project, SessionMeta};
+use wick_core::events::{EventKind, SessionEvent};
 
 use crate::Config;
 
@@ -66,17 +66,17 @@ pub struct Roots {
 
 impl Roots {
     pub fn resolve(config: &Config) -> Self {
-        let data_root = std::env::var_os("EMBERLOOP_SESSION_DIR")
+        let data_root = std::env::var_os("WICK_SESSION_DIR")
             .map(PathBuf::from)
             .and_then(|dir| dir.parent().and_then(Path::parent).map(Path::to_path_buf))
             .unwrap_or_else(|| config.data_root.clone());
-        let global = std::env::var_os("EMBERLOOP_GLOBAL_SKILLS")
+        let global = std::env::var_os("WICK_GLOBAL_SKILLS")
             .map(PathBuf::from)
             .unwrap_or_else(|| config.global_skills.clone());
         Self {
             data_root,
             global,
-            env_file: std::env::var_os("EMBERLOOP_ENV_FILE").map(PathBuf::from),
+            env_file: std::env::var_os("WICK_ENV_FILE").map(PathBuf::from),
         }
     }
 }

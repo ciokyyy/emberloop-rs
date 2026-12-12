@@ -121,7 +121,7 @@ fn page(status: StatusCode, text: &str) -> (StatusCode, Html<String>) {
     (
         status,
         Html(format!(
-            "<!doctype html><meta charset=utf-8><title>Emberloop</title><p>{}</p>",
+            "<!doctype html><meta charset=utf-8><title>Wick</title><p>{}</p>",
             escape(text)
         )),
     )

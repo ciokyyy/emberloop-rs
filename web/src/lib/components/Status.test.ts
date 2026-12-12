@@ -43,11 +43,11 @@ const SYSTEM_SAMPLE: SystemStatus = {
   },
   runtime: { activeSessions: 3, workingSessions: 1, archivedSessions: 12 },
   processes: [
-    { pid: 101, name: 'emberloopd', detail: 'daemon · 1 active', cpuPercent: 4.2, rssBytes: 128 * 1024 ** 2, state: 'live' },
+    { pid: 101, name: 'wickd', detail: 'daemon · 1 active', cpuPercent: 4.2, rssBytes: 128 * 1024 ** 2, state: 'live' },
     { pid: 202, name: 'agy-proxy', detail: 'session s1', cpuPercent: 12.1, rssBytes: 256 * 1024 ** 2, state: 'working' }
   ],
   storage: {
-    rootPath: '/root/.local/share/emberloop-rs',
+    rootPath: '/root/.local/share/wick-loop',
     totalUsedBytes: 512 * 1024 ** 2,
     diskTotalBytes: 100 * 1024 ** 3,
     diskPercent: 0.5,
@@ -85,7 +85,7 @@ const TOKENS_NOV: TokenStatus = {
       harness: 'claude',
       harnessLabel: 'Claude',
       projectId: 'p1',
-      projectName: 'emberloop-rs',
+      projectName: 'wick-loop',
       calls: 100,
       inputTokens: 120_000,
       outputTokens: 60_000,
@@ -174,7 +174,7 @@ beforeEach(() => {
 it('renders System metrics, processes, storage and toggles live polling', async () => {
   render(Status);
   expect(await screen.findByText(/devbox · linux\/x86_64 · v0\.0\.99/)).toBeTruthy();
-  expect(screen.getByText('emberloopd')).toBeTruthy();
+  expect(screen.getByText('wickd')).toBeTruthy();
   expect(screen.getByText('agy-proxy')).toBeTruthy();
   expect(screen.getByText('Sessions')).toBeTruthy();
   expect(screen.getByText('35%')).toBeTruthy();
@@ -233,7 +233,7 @@ it('switches to Tokens tab, filters with chips, groups, steps month, and omits d
   const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
   render(Status);
-  await screen.findByText('emberloopd');
+  await screen.findByText('wickd');
 
   await fireEvent.click(screen.getByRole('tab', { name: 'Tokens' }));
   expect(await screen.findByText('What uses the most tokens')).toBeTruthy();

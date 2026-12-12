@@ -1,5 +1,5 @@
-use emberloop_core::events::SessionEvent;
 use tokio::sync::broadcast::error::RecvError;
+use wick_core::events::SessionEvent;
 
 use crate::state::AppState;
 

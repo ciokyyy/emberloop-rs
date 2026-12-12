@@ -134,7 +134,7 @@ async fn a_loaded_session_forwards_antigravity_meta_and_mcp_servers() {
     );
     assert_eq!(
         req["params"]["_meta"]["antigravity"]["eagerMcpServers"],
-        serde_json::json!(["el"])
+        serde_json::json!(["wick"])
     );
-    assert_eq!(req["params"]["mcpServers"][0]["name"], "el");
+    assert_eq!(req["params"]["mcpServers"][0]["name"], "wick");
 }

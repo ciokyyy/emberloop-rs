@@ -9,19 +9,19 @@ use std::time::Duration;
 
 use axum::body::{to_bytes, Body};
 use axum::http::{Method, Request, StatusCode};
-use emberloop_daemon::{Config, Daemon};
 use futures::StreamExt;
 use harness::{Harness, HarnessEvent, HarnessWiring};
 use harness_claude::ClaudeHarness;
 use serde_json::{json, Value};
 use tower::ServiceExt;
+use wick_daemon::{Config, Daemon};
 
 /// A claude config dir that is logged in. Its `.credentials.json` and `.claude.json` are copied
 /// into the config dir the harness gives the Session, and nothing else is read.
 fn login_home() -> PathBuf {
     PathBuf::from(
-        std::env::var("LIVE_CLAUDE_HOME")
-            .expect("LIVE_CLAUDE_HOME must name a logged-in claude config dir"),
+        std::env::var("WICK_LIVE_CLAUDE_HOME")
+            .expect("WICK_LIVE_CLAUDE_HOME must name a logged-in claude config dir"),
     )
 }
 
@@ -65,7 +65,7 @@ fn write_skill(root: &Path, name: &str, description: &str, body: &str) {
 }
 
 #[tokio::test]
-#[ignore = "needs a logged-in claude CLI (LIVE_CLAUDE_HOME, optional LIVE_CLAUDE_BIN)"]
+#[ignore = "needs a logged-in claude CLI (WICK_LIVE_CLAUDE_HOME, optional WICK_LIVE_CLAUDE_BIN)"]
 async fn a_claude_turn_searches_a_skill_and_writes_one_through_the_daemon() {
     let dir = tempfile::tempdir().unwrap();
     let base = std::fs::canonicalize(dir.path()).unwrap();
@@ -81,7 +81,7 @@ async fn a_claude_turn_searches_a_skill_and_writes_one_through_the_daemon() {
     );
 
     let config = Config {
-        idle_timeout: emberloop_daemon::idle::DEFAULT_IDLE_TIMEOUT,
+        idle_timeout: wick_daemon::idle::DEFAULT_IDLE_TIMEOUT,
         port: 0,
         host: "127.0.0.1".to_string(),
         data_root: base.join("data"),
@@ -125,7 +125,7 @@ async fn a_claude_turn_searches_a_skill_and_writes_one_through_the_daemon() {
     let wiring = HarnessWiring {
         proxy_url: format!("http://{addr}/proxy/{}", daemon.token_for(&session_id)),
         mcp_command: Some(vec![
-            env!("CARGO_BIN_EXE_emberloop-daemon").to_string(),
+            env!("CARGO_BIN_EXE_wick").to_string(),
             "--config-root".into(),
             config_root.display().to_string(),
             "mcp".into(),
@@ -142,7 +142,7 @@ async fn a_claude_turn_searches_a_skill_and_writes_one_through_the_daemon() {
         resume_token: None,
         workdir: Some(project.clone()),
     };
-    let claude = std::env::var("LIVE_CLAUDE_BIN").unwrap_or_else(|_| "claude".into());
+    let claude = std::env::var("WICK_LIVE_CLAUDE_BIN").unwrap_or_else(|_| "claude".into());
     let live = ClaudeHarness::new(claude, homes)
         .spawn(&session_id, wiring)
         .await
@@ -150,7 +150,7 @@ async fn a_claude_turn_searches_a_skill_and_writes_one_through_the_daemon() {
     let mut events = live.events();
     live.send(
         "Use the skill_search tool to find the skill about zebras. Then use the write tool at \
-         el://skills/project/zebra-tips/SKILL.md to create a skill named zebra-tips with the \
+         wick://skills/project/zebra-tips/SKILL.md to create a skill named zebra-tips with the \
          description 'Short zebra tips' and the body '# zebra-tips' followed by one line of \
          advice. Reply with the name of the skill you found and the path of the one you created.",
         Vec::new(),

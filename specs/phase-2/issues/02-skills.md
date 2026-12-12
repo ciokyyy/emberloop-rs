@@ -21,7 +21,7 @@ Deviations from the text below:
 - The `review.skills` prompt keeps the Hermes wording, with `skill_view` changed to `read`, `skills_list` to `skill_search`, the curator-lock clause removed, and non-agent skills never patched.
 - The usage line per `skill_manage` call takes the name and op of its first op.
 
-Live test: `crates/daemon/tests/skills_live.rs` (`#[ignore]`). Run it with `LIVE_CLAUDE_HOME=<logged-in claude config dir> cargo test -p emberloop-daemon --test skills_live -- --ignored`. It passed 3 of 3 runs. The test copies the login files into a temp config dir and never touches `~/.agents/skills`.
+Live test: `crates/daemon/tests/skills_live.rs` (`#[ignore]`). Run it with `WICK_LIVE_CLAUDE_HOME=<logged-in claude config dir> cargo test -p wick-daemon --test skills_live -- --ignored`. It passed 3 of 3 runs. The test copies the login files into a temp config dir and never touches `~/.agents/skills`.
 
 Out of scope, unchanged: curator, install-time scan, install command, BM25 top-N catalog, dense search, UI.
 
@@ -85,7 +85,7 @@ Port of `tools/skill_manager_tool.py`. Ops array, one call may hold several ops,
 ### E. Access to the global skills root (crates/tools + daemon)
 
 - Problem: `jail.rs` refuses any path outside the Project root, so `read`, `grep`, `find`, `edit` and `write` cannot reach `~/.agents/skills`. Second problem: the MCP process runs with the harness's pi-home as `HOME` (`crates/daemon/src/lib.rs:672` comment), so the tools cannot derive the real home themselves.
-- `Config.global_skills` in the daemon (default `$HOME/.agents/skills` of the daemon process, computed next to `default_config_root`, `lib.rs:242`). The daemon passes it to the MCP subcommand as `--global-skills <path>` in `harness_wiring` (`lib.rs:566`) and to `run_mcp` (`lib.rs:670`); `toolbox_for` (`lib.rs:529`) and `SessionRunner` get it too. Standalone `emberloop-mcp` without the flag has no global root.
+- `Config.global_skills` in the daemon (default `$HOME/.agents/skills` of the daemon process, computed next to `default_config_root`, `lib.rs:242`). The daemon passes it to the MCP subcommand as `--global-skills <path>` in `harness_wiring` (`lib.rs:566`) and to `run_mcp` (`lib.rs:670`); `toolbox_for` (`lib.rs:529`) and `SessionRunner` get it too. Standalone `wick-mcp` without the flag has no global root.
 - `ToolConfig.global_skills: Option<PathBuf>` (default `None`). `ProjectJail::with_extra_root` accepts a path when its resolved form is under the Project root, or under the canonical global skills root, or under the canonical target of a direct child of that root (a symlinked skill). The children are listed per call; the library is small. Everything else stays refused, symlinks included.
 - `skill_manage` and `discover` take the roots from the `Toolbox` and do their own path checks; they do not rely on the jail.
 

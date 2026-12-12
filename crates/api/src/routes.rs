@@ -2,7 +2,6 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
-use emberloop_core::id::generate_id;
 use prompts::PromptInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -10,6 +9,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use store::{Project, ProjectTool, SessionMeta};
 use utoipa::{OpenApi, ToSchema};
+use wick_core::id::generate_id;
 
 use crate::models::ModelEntry;
 use crate::sse::{session_events_handler, EventsQuery};
@@ -171,7 +171,7 @@ use crate::state::{AppState, Settings};
         )
     ),
     tags(
-        (name = "emberloop", description = "emberloop-rs REST API")
+        (name = "wick", description = "wick-loop REST API")
     )
 )]
 pub struct ApiDoc;
@@ -1700,7 +1700,7 @@ pub struct VersionDto {
 )]
 pub async fn version() -> Json<VersionDto> {
     Json(VersionDto {
-        version: option_env!("EMBERLOOP_BUILD_VERSION")
+        version: option_env!("WICK_BUILD_VERSION")
             .unwrap_or(env!("CARGO_PKG_VERSION"))
             .to_owned(),
     })
@@ -1830,11 +1830,11 @@ mod prompt_routes_tests {
     use super::*;
     use axum::body::Body;
     use axum::http::Request;
-    use emberloop_core::events::EventBus;
     use std::sync::Arc;
     use store::{DataRoot, ProjectsStore, SessionsStore};
     use tempfile::tempdir;
     use tower::ServiceExt;
+    use wick_core::events::EventBus;
 
     async fn app() -> Router {
         let dir = tempdir().unwrap();
@@ -1922,7 +1922,7 @@ mod prompt_routes_tests {
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(
             json(response).await["version"],
-            option_env!("EMBERLOOP_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+            option_env!("WICK_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
         );
     }
 
@@ -2246,7 +2246,7 @@ mod prompt_routes_tests {
 
         let mut delivered = false;
         while let Ok(event) = published.try_recv() {
-            if event.kind == emberloop_core::events::EventKind::SteerDelivered {
+            if event.kind == wick_core::events::EventKind::SteerDelivered {
                 assert_eq!(event.data["route"], "sent at idle");
                 delivered = true;
             }
@@ -2296,8 +2296,8 @@ mod prompt_routes_tests {
 
         let mut queued = 0;
         while let Ok(event) = published.try_recv() {
-            assert_ne!(event.kind, emberloop_core::events::EventKind::Prompt);
-            if event.kind == emberloop_core::events::EventKind::SteerQueued {
+            assert_ne!(event.kind, wick_core::events::EventKind::Prompt);
+            if event.kind == wick_core::events::EventKind::SteerQueued {
                 assert_eq!(event.data["text"], "hold on");
                 queued += 1;
             }
@@ -2359,12 +2359,12 @@ mod skill_search_tests {
     use super::*;
     use axum::body::Body;
     use axum::http::Request;
-    use emberloop_core::events::EventBus;
     use std::path::Path;
     use std::sync::Arc;
     use store::{DataRoot, ProjectsStore, SessionsStore};
     use tempfile::tempdir;
     use tower::ServiceExt;
+    use wick_core::events::EventBus;
 
     fn write_skill(root: &Path, name: &str, description: &str, hidden: bool) {
         let folder = root.join(name);

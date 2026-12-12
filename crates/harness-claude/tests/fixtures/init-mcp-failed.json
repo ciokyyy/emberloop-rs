@@ -6,7 +6,7 @@
   "tools": [],
   "mcp_servers": [
     {
-      "name": "el",
+      "name": "wick",
       "status": "failed",
       "source": "dynamic"
     }

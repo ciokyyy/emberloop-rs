@@ -1,5 +1,5 @@
 //! A scripted stdio MCP server for the client tests: answers the handshake,
-//! lists whatever `FAKE_MCP_TOOLS` names, and echoes each tool call's
+//! lists whatever `WICK_FAKE_MCP_TOOLS` names, and echoes each tool call's
 //! arguments back as text, so a test can assert what the client sent.
 #![allow(clippy::disallowed_methods)]
 use std::io::{BufRead, Write};
@@ -14,11 +14,11 @@ fn default_tools() -> Value {
 }
 
 fn main() {
-    if let Some(log) = std::env::var_os("FAKE_MCP_ARGV_LOG") {
+    if let Some(log) = std::env::var_os("WICK_FAKE_MCP_ARGV_LOG") {
         let argv: Vec<String> = std::env::args().skip(1).collect();
         let _ = std::fs::write(log, argv.join(" "));
     }
-    if let Some(path) = std::env::var_os("FAKE_MCP_CHILD_PID_FILE") {
+    if let Some(path) = std::env::var_os("WICK_FAKE_MCP_CHILD_PID_FILE") {
         let child = std::process::Command::new("sleep")
             .arg("30")
             .stdin(std::process::Stdio::null())
@@ -29,7 +29,7 @@ fn main() {
             let _ = std::fs::write(path, child.id().to_string());
         }
     }
-    if let Some(log) = std::env::var_os("FAKE_MCP_START_LOG") {
+    if let Some(log) = std::env::var_os("WICK_FAKE_MCP_START_LOG") {
         if let Ok(mut file) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -38,20 +38,20 @@ fn main() {
             let _ = writeln!(file, "start");
         }
     }
-    if std::env::var_os("FAKE_MCP_EXIT").is_some() {
+    if std::env::var_os("WICK_FAKE_MCP_EXIT").is_some() {
         std::process::exit(1);
     }
-    if let Some(ms) = std::env::var("FAKE_MCP_DELAY_MS")
+    if let Some(ms) = std::env::var("WICK_FAKE_MCP_DELAY_MS")
         .ok()
         .and_then(|raw| raw.parse().ok())
     {
         std::thread::sleep(std::time::Duration::from_millis(ms));
     }
-    let tools = std::env::var("FAKE_MCP_TOOLS")
+    let tools = std::env::var("WICK_FAKE_MCP_TOOLS")
         .ok()
         .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
         .unwrap_or_else(default_tools);
-    let exit_after = std::env::var("FAKE_MCP_EXIT_AFTER")
+    let exit_after = std::env::var("WICK_WICK_FAKE_MCP_EXIT_AFTER")
         .ok()
         .and_then(|raw| raw.parse::<u32>().ok());
     let mut calls = 0u32;
@@ -93,7 +93,7 @@ fn main() {
 }
 
 fn call_reply(name: &str, params: &Value) -> Value {
-    if let Some(log) = std::env::var_os("FAKE_MCP_CALL_LOG") {
+    if let Some(log) = std::env::var_os("WICK_FAKE_MCP_CALL_LOG") {
         let args = params.get("arguments").cloned().unwrap_or(json!({}));
         if let Ok(mut file) = std::fs::OpenOptions::new()
             .create(true)
@@ -119,13 +119,13 @@ fn call_reply(name: &str, params: &Value) -> Value {
 
 /// `get_architecture` and `trace_path` answer JSON, so `find` can parse and render them.
 fn graph_reply(name: &str) -> Value {
-    if let Some(ms) = std::env::var("FAKE_MCP_GRAPH_DELAY_MS")
+    if let Some(ms) = std::env::var("WICK_FAKE_MCP_GRAPH_DELAY_MS")
         .ok()
         .and_then(|raw| raw.parse().ok())
     {
         std::thread::sleep(std::time::Duration::from_millis(ms));
     }
-    let text = match std::env::var("FAKE_MCP_GRAPH_MODE").as_deref() {
+    let text = match std::env::var("WICK_FAKE_MCP_GRAPH_MODE").as_deref() {
         Ok("empty") => "{}",
         Ok("truncated") => "{\"modules\":[",
         Ok("error") => {

@@ -222,9 +222,9 @@ fn mcp_servers(command: Option<Vec<String>>) -> Vec<McpServer> {
             let command = parts.first().cloned()?;
             let args = parts.split_off(1);
             Some(vec![McpServer::Stdio(
-                McpServerStdio::new("el", command).args(args).env(vec![
-                    EnvVariable::new("EMBERLOOP_MAX_CALL_SECS", MAX_CALL_SECS),
-                    EnvVariable::new("EMBERLOOP_CAPTURE_MCP_OUTPUT", "1"),
+                McpServerStdio::new("wick", command).args(args).env(vec![
+                    EnvVariable::new("WICK_MAX_CALL_SECS", MAX_CALL_SECS),
+                    EnvVariable::new("WICK_CAPTURE_MCP_OUTPUT", "1"),
                 ]),
             )])
         })
@@ -237,7 +237,7 @@ fn session_meta() -> serde_json::Map<String, serde_json::Value> {
         "antigravity".into(),
         serde_json::json!({
             "enabledTools": [],
-            "eagerMcpServers": ["el"],
+            "eagerMcpServers": ["wick"],
             "mcpMaxOutputBytes": i32::MAX
         }),
     );
@@ -287,7 +287,7 @@ mod tests {
         let harness = AgyHarness::new("/bin/agy", "/tmp/agy-home");
         let wiring = HarnessWiring {
             proxy_url: "http://127.0.0.1:9000/p/token".into(),
-            mcp_command: Some(vec!["emberloop-mcp".into(), "--root".into(), "/p".into()]),
+            mcp_command: Some(vec!["wick-mcp".into(), "--root".into(), "/p".into()]),
             env: vec![("EXTRA".into(), "1".into())],
             model: None,
             thought_level: None,
@@ -316,11 +316,11 @@ mod tests {
 
     #[test]
     fn mcp_command_becomes_a_stdio_server() {
-        let servers = mcp_servers(Some(vec!["emberloop-mcp".into(), "--root".into()]));
+        let servers = mcp_servers(Some(vec!["wick-mcp".into(), "--root".into()]));
         assert!(matches!(servers.as_slice(), [McpServer::Stdio(server)]
-            if server.name == "el" && server.args == ["--root"]
-                && server.env.iter().any(|var| var.name == "EMBERLOOP_MAX_CALL_SECS" && var.value == "170")
-                && server.env.iter().any(|var| var.name == "EMBERLOOP_CAPTURE_MCP_OUTPUT" && var.value == "1")));
+            if server.name == "wick" && server.args == ["--root"]
+                && server.env.iter().any(|var| var.name == "WICK_MAX_CALL_SECS" && var.value == "170")
+                && server.env.iter().any(|var| var.name == "WICK_CAPTURE_MCP_OUTPUT" && var.value == "1")));
     }
 
     #[test]
@@ -329,7 +329,7 @@ mod tests {
         assert_eq!(meta["antigravity"]["mcpMaxOutputBytes"], i32::MAX);
         assert_eq!(
             meta["antigravity"]["eagerMcpServers"],
-            serde_json::json!(["el"])
+            serde_json::json!(["wick"])
         );
     }
 }

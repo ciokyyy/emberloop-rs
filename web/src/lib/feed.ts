@@ -74,7 +74,7 @@ export function statusOf(value: unknown): SessionStatus {
 }
 
 function toolName(data: Record<string, unknown>): string {
-  return text(data.name ?? data.tool).replace(/^(?:mcp__)?el_+/, '');
+  return text(data.name ?? data.tool).replace(/^(?:mcp__)?wick_+/, '');
 }
 
 function toolInputText(value: unknown): string {

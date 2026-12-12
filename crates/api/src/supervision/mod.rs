@@ -9,11 +9,6 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use emberloop_core::{
-    events::{EventKind, SessionEvent},
-    id::generate_id,
-    steer::{SteerEntry, SteerState, SubagentReport, DEFAULT_BATCH_DEADLINE_MS},
-};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -23,6 +18,11 @@ use std::time::Duration;
 use store::{sessions::ReviewerAssignment, SessionMeta};
 use tokio::sync::Mutex;
 use utoipa::ToSchema;
+use wick_core::{
+    events::{EventKind, SessionEvent},
+    id::generate_id,
+    steer::{SteerEntry, SteerState, SubagentReport, DEFAULT_BATCH_DEADLINE_MS},
+};
 
 pub type Error = (StatusCode, String);
 
@@ -522,7 +522,7 @@ impl Supervisor {
             .as_deref()
             .map(validate_batch_name)
             .transpose()?;
-        if emberloop_core::steer::is_reviewer_role(&input.role) {
+        if wick_core::steer::is_reviewer_role(&input.role) {
             if input.tier.is_some() {
                 return Err(bad(REVIEWER_TIER_ERROR));
             }
@@ -1139,7 +1139,7 @@ async fn wake_parent(state: &AppState, id: &str) -> Result<(), String> {
         driver: state.driver.as_ref(),
         session_id: id,
     };
-    emberloop_core::steer::deliver_idle(&queue, &waker, &state.event_bus, id)
+    wick_core::steer::deliver_idle(&queue, &waker, &state.event_bus, id)
         .await
         .map(|_| ())
 }

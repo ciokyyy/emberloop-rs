@@ -11,7 +11,7 @@ use crate::state::AppState;
 
 use axum::extract::{Path, State};
 use axum::Json;
-use emberloop_core::events::{EventKind, SessionEvent};
+use wick_core::events::{EventKind, SessionEvent};
 
 /// A page of history behind the tail window: the newest `limit` blocks (runs of chunks, whole tool calls, prompts) with
 /// `seq < before`. The client asks for one page per click, so its cost never

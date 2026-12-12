@@ -1,11 +1,11 @@
-# Emberloop
+# Wick
 
-Emberloop orchestrates AI coding Sessions across harnesses, proxies, and tools inside a Project.
+Wick orchestrates AI coding Sessions across harnesses, proxies, and tools inside a Project.
 
 ## Language
 
 **Project**:
-A folder Emberloop runs Sessions in, with a name, a root path and the MCP tools it enables. Re-adding a folder makes a new Project with a new id.
+A folder Wick runs Sessions in, with a name, a root path and the MCP tools it enables. Re-adding a folder makes a new Project with a new id.
 _Avoid_: workspace, repo
 
 **Project page**:
@@ -53,7 +53,7 @@ The cold copy of a Session's files, one SQLite file `archive.db` shared by every
 _Avoid_: backup, snapshot
 
 **MCP host**:
-The one long-lived pool, inside the daemon, that owns the MCP servers Sessions share instead of starting their own. A Session's `emberloop-daemon mcp` process asks it to list tools and to run a call; it never starts a shared server itself.
+The one long-lived pool, inside the daemon, that owns the MCP servers Sessions share instead of starting their own. A Session's `wick mcp` process asks it to list tools and to run a call; it never starts a shared server itself.
 _Avoid_: hub, gateway, proxy
 
 **Sharing scope**:

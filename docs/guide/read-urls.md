@@ -9,7 +9,7 @@
 3. HTML is rendered to Markdown. When the page renders to nothing or a bot wall answers, it tries a Markdown alternate, `llms.txt`, a feed or a linked doc.
 4. Last, it asks a remote reader: Firecrawl, then Parallel (each only with a key), then Jina (works without a key).
 
-The header line names the way that won: `[url] 120 lines via jina as text/markdown`. `:raw` returns the fetched body with no rendering. Loopback addresses are refused unless `EL_URL_ALLOW_LOOPBACK=1`.
+The header line names the way that won: `[url] 120 lines via jina as text/markdown`. `:raw` returns the fetched body with no rendering. Loopback addresses are refused unless `WICK_EL_URL_ALLOW_LOOPBACK=1`.
 
 ## Keys
 
@@ -20,7 +20,7 @@ Open Settings, Tool keys, and paste a key. No restart needed.
 - Jina: `JINA_API_KEY` (raises its limits)
 - GitHub: `GITHUB_TOKEN` (lifts the 60 requests an hour limit of the GitHub handler)
 
-`EL_FIRECRAWL_ENDPOINT`, `EL_PARALLEL_ENDPOINT` and `EL_JINA_ENDPOINT` replace a service's base URL.
+`WICK_EL_FIRECRAWL_ENDPOINT`, `WICK_EL_PARALLEL_ENDPOINT` and `WICK_EL_JINA_ENDPOINT` replace a service's base URL.
 
 ## Example
 

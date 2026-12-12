@@ -1,6 +1,6 @@
-# AGENTS.md — emberloop-rs
+# AGENTS.md — wick-loop
 
-Project preamble: emberloop-rs is a Rust rewrite of Emberloop, started fresh and not a port. Tools are served over MCP, and one proxy owns everything on the model wire (billion context, Ponytail text, steering). Every harness plugs into both through one small trait. Phase 1 is `agy` only, with Projects, Sessions, `read`/`edit`/`bash`/`background`/`grep` and a trimmed copy of the Emberloop UI (SvelteKit, Tailwind v4, shadcn-svelte). The spec is the source of truth; implementation lives in `crates/` and `web/`.
+Project preamble: wick-loop is a Rust rewrite of Emberloop, started fresh and not a port. Tools are served over MCP, and one proxy owns everything on the model wire (billion context, Ponytail text, steering). Every harness plugs into both through one small trait. Phase 1 is `agy` only, with Projects, Sessions, `read`/`edit`/`bash`/`background`/`grep` and a trimmed copy of the Emberloop UI (SvelteKit, Tailwind v4, shadcn-svelte). The spec is the source of truth; implementation lives in `crates/` and `web/`.
 
 Web tooling is bun: `bun`, `bunx` and `bun.lock` everywhere, never npm or another package manager. Every control in `web/` is a shadcn-svelte component over `bits-ui`: add one with `bunx shadcn-svelte add <name>` and use it as generated, never a native `<select>`-style widget or a hand-rolled one.
 
@@ -33,7 +33,7 @@ A threshold is never raised to make a change pass; the function is split instead
 
 ## Release and update
 
-Everyone updates with `emberloop-daemon update`, in a Session or from a terminal: it only queues an orderly restart. Run `scripts/check`, then `scripts/release` to build the next version into `target/release-dist`; `scripts/release --publish` uploads it as the GitHub release `emberloop-daemon update` reads. For a build not yet released, `emberloop-daemon update --file <binary>`. Do not stop the daemon to force the update. See `crates/daemon/AGENTS.md` for the update, resume, and verification contract.
+Everyone updates with `wick update`, in a Session or from a terminal: it only queues an orderly restart. Run `scripts/check`, then `scripts/release` to build the next version into `target/release-dist`; `scripts/release --publish` uploads it as the GitHub release `wick update` reads. For a build not yet released, `wick update --file <binary>`. Do not stop the daemon to force the update. See `crates/daemon/AGENTS.md` for the update, resume, and verification contract.
 
 ## Test-first
 

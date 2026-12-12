@@ -12,7 +12,7 @@ const folder = (path: string) => ({
   isGit: false,
   isProject: false
 });
-const CLONE_LOCATION = 'emberloop.cloneLocation';
+const CLONE_LOCATION = 'wick.cloneLocation';
 
 beforeEach(() => {
   localStorage.clear();
@@ -104,11 +104,11 @@ it('clones with the first allowed root and remembers the location', async () => 
   render(NewSessionDialog, { ...props, open: true, newProject: true, onclone });
   await fireEvent.click(screen.getByRole('tab', { name: 'Clone from GitHub' }));
   await fireEvent.input(screen.getByLabelText(/Repository URL/), {
-    target: { value: 'https://github.com/yannelli/emberloop-rs.git' }
+    target: { value: 'https://github.com/yannelli/wick-loop.git' }
   });
-  expect(await screen.findByText('Clones into /root/projects/emberloop-rs')).toBeTruthy();
+  expect(await screen.findByText('Clones into /root/projects/wick-loop')).toBeTruthy();
   await fireEvent.click(screen.getByText('Clone project'));
-  expect(onclone).toHaveBeenCalledWith('https://github.com/yannelli/emberloop-rs.git', '/root/projects');
+  expect(onclone).toHaveBeenCalledWith('https://github.com/yannelli/wick-loop.git', '/root/projects');
   await vi.waitFor(() => expect(localStorage.getItem(CLONE_LOCATION)).toBe('/root/projects'));
 });
 

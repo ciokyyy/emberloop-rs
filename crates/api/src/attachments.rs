@@ -10,10 +10,10 @@ use ct_codecs::{Base64, Decoder};
 use crate::routes::{PromptFileDto, PromptImageDto};
 
 /// Project-relative directory holding every Session's attachments.
-pub const DIRECTORY: &str = ".emberloop/files";
+pub const DIRECTORY: &str = ".wick/files";
 const GITIGNORE_ENTRY: &str = "files/\n";
 
-/// Writes every attachment under `<root>/.emberloop/files/<session>` and answers the Project-relative
+/// Writes every attachment under `<root>/.wick/files/<session>` and answers the Project-relative
 /// path of each non-image file, in payload order. An image is saved too but not named: it is already
 /// in context.
 pub fn save(
@@ -120,7 +120,7 @@ fn split_extension(name: &str) -> (&str, &str) {
 
 /// Keeps attachments out of the Project's `git status` without touching its own `.gitignore`.
 fn ignore_attachments(root: &Path) -> io::Result<()> {
-    let path = root.join(".emberloop/.gitignore");
+    let path = root.join(".wick/.gitignore");
     let current = fs::read_to_string(&path).unwrap_or_default();
     if current
         .lines()

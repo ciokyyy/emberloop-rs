@@ -34,7 +34,7 @@ impl Splice {
         let tool_result_id = tool_result_id.into();
         Self {
             id: tool_result_id.clone(),
-            marker: format!("emberloop-splice:{tool_result_id}"),
+            marker: format!("wick-splice:{tool_result_id}"),
             tool_result_id,
             turns,
             append_parts: Vec::new(),
@@ -410,7 +410,7 @@ mod tests {
             }}]}),
             json!({"role": "user", "parts": [{"functionResponse": {
                 "id": "c1", "name": "acp_status",
-                "response": {"splice": "emberloop-splice:c1", "result": "status"}
+                "response": {"splice": "wick-splice:c1", "result": "status"}
             }}]}),
         ];
         let mut store = SpliceStore::open(&path);

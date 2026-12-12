@@ -78,7 +78,7 @@ const CLI_DISABLING_ENV: &[(&str, &str)] = &[
 
 const LOOPBACK: &str = "127.0.0.1,localhost";
 const DEFAULT_MODEL: &str = "sonnet";
-const MCP_SERVER: &str = "el";
+const MCP_SERVER: &str = "wick";
 pub const ACCOUNT_HOME: &str = "default";
 
 pub struct ClaudeHarness {
@@ -112,7 +112,7 @@ impl ClaudeHarness {
         let goldfish = wiring
             .env
             .iter()
-            .any(|(key, value)| key == "EMBERLOOP_SUBAGENT_ROLE" && value == "goldfish");
+            .any(|(key, value)| key == "WICK_SUBAGENT_ROLE" && value == "goldfish");
         let cwd = match &wiring.workdir {
             Some(dir) if !goldfish => {
                 std::fs::create_dir_all(dir)?;
@@ -656,7 +656,7 @@ mod tests {
     fn wiring() -> HarnessWiring {
         HarnessWiring {
             proxy_url: "http://127.0.0.1:9/proxy/tok".into(),
-            mcp_command: Some(vec!["emberloop".into(), "mcp".into()]),
+            mcp_command: Some(vec!["wick".into(), "mcp".into()]),
             env: Vec::new(),
             model: Some("claude/opus".into()),
             thought_level: Some("high".into()),
@@ -717,8 +717,8 @@ mod tests {
         );
         let config: serde_json::Value =
             serde_json::from_str(&launch.args[launch.args.len() - 1]).unwrap();
-        assert_eq!(config["mcpServers"]["el"]["command"], "emberloop");
-        assert_eq!(config["mcpServers"]["el"]["alwaysLoad"], true);
+        assert_eq!(config["mcpServers"]["wick"]["command"], "wick");
+        assert_eq!(config["mcpServers"]["wick"]["alwaysLoad"], true);
         let env: Vec<&str> = launch.env.iter().map(|(key, _)| key.as_str()).collect();
         assert!(launch.env.contains(&(
             "ANTHROPIC_BASE_URL".to_string(),
@@ -807,7 +807,7 @@ mod tests {
         std::fs::write(project.join("AGENTS.md"), "PROJECT-MARKER\n").unwrap();
         let mut wiring = wiring();
         wiring.workdir = Some(project.clone());
-        wiring.env = vec![("EMBERLOOP_SUBAGENT_ROLE".into(), "goldfish".into())];
+        wiring.env = vec![("WICK_SUBAGENT_ROLE".into(), "goldfish".into())];
         let launch = harness(dir.path()).launch("s1", &wiring).unwrap();
         assert!(launch.cwd.ends_with("s1/agent-work"), "{:?}", launch.cwd);
         assert_ne!(launch.cwd, project);
@@ -900,7 +900,7 @@ mod tests {
                 HarnessEvent::ThoughtChunk("checking".into()),
                 HarnessEvent::ToolStarted {
                     id: "toolu_1".into(),
-                    name: "mcp__el__bash".into(),
+                    name: "mcp__wick__bash".into(),
                     input: serde_json::json!({"command": "ls"}),
                     title: None,
                 },
@@ -946,14 +946,14 @@ mod tests {
         let Some(Output::Init(init)) = parser::parse_line(&line).into_iter().next() else {
             panic!("fixture is not an init line");
         };
-        assert!(!init.connected("el"));
+        assert!(!init.connected("wick"));
         let Some(Output::Init(ok)) = parser::parse_line(&fixture("init-connected.json"))
             .into_iter()
             .next()
         else {
             panic!("fixture is not an init line");
         };
-        assert!(ok.connected("el"));
+        assert!(ok.connected("wick"));
     }
 
     #[test]

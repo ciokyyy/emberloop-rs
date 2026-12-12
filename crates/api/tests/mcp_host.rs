@@ -4,7 +4,6 @@
 use api::{build_router, AppState};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use emberloop_core::events::EventBus;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
@@ -12,6 +11,7 @@ use store::{DataRoot, Project, ProjectTool, ProjectsStore, SessionMeta, Sessions
 use tempfile::tempdir;
 use tools::mcp_host::McpHost;
 use tower::ServiceExt;
+use wick_core::events::EventBus;
 
 const FAKE_MCP: &str = r#"
 import json, sys

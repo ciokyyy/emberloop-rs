@@ -16,7 +16,7 @@ Job: see what the agent does right now, trust it, steer it, and read back later 
 
 ## Product Purpose
 
-emberloop-rs is a local daemon with a web UI. It runs agent Sessions through several harnesses behind one proxy that owns the model wire: translation, context compression, steering and usage metering. Success: the owner can leave a Session running, return, and understand its state in seconds without opening raw logs.
+wick-loop is a local daemon with a web UI. It runs agent Sessions through several harnesses behind one proxy that owns the model wire: translation, context compression, steering and usage metering. Success: the owner can leave a Session running, return, and understand its state in seconds without opening raw logs.
 
 ## Positioning
 
@@ -43,11 +43,11 @@ One UI and one tool surface for every model family (claude, agy/gemini, pi/deeps
 
 ## Brand Commitments
 
-Name: Emberloop (this repo: emberloop-rs). Dark UI ("Astryx dark" boards). No logo or voice rules beyond that are recorded.
+Name: Wick (this repo: wick-loop). Dark UI ("Astryx dark" boards). No logo or voice rules beyond that are recorded.
 
 ## Evidence on Hand
 
-- 189 real Sessions under `~/.local/share/emberloop-rs/sessions/` (pi 81, claude 62, agy 46).
+- 189 real Sessions under `~/.local/share/wick-loop/sessions/` (pi 81, claude 62, agy 46).
 - `design.figcraft` pages: Session dialogs, Chrome, Components, Skills, Usage/Providers/Settings, Status. No tool-feed mock exists yet.
 - No users other than the owner, no testimonials, no benchmarks. Do not invent any.
 

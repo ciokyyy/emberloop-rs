@@ -4,7 +4,7 @@ use tempfile::tempdir;
 
 fn vars() -> PromptVars {
     PromptVars {
-        project_name: "emberloop".into(),
+        project_name: "wick".into(),
         project_root: "/tmp/project".into(),
         level: "full".into(),
         date: "2026-11-05".into(),
@@ -257,7 +257,7 @@ fn placeholders_render_from_vars() {
         )
         .unwrap();
     let rendered = store.render(POLICY, &vars()).unwrap();
-    assert_eq!(rendered, "emberloop at /tmp/project (full)");
+    assert_eq!(rendered, "wick at /tmp/project (full)");
 }
 
 #[test]
@@ -494,7 +494,7 @@ fn status_template_pins_raw_and_renders_per_request() {
 #[test]
 fn superpowers_points_at_the_skill_and_an_override_wins() {
     assert!(PROMPT_IDS.contains(&SUPERPOWERS));
-    assert!(default_text(SUPERPOWERS).contains("el://skills/ember-flow/SKILL.md"));
+    assert!(default_text(SUPERPOWERS).contains("wick://skills/ember-flow/SKILL.md"));
     assert!(!default_text(SUPERPOWERS).contains("EXTREMELY-IMPORTANT"));
 
     let dir = tempdir().unwrap();

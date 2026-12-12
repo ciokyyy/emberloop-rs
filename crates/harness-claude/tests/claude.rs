@@ -11,11 +11,11 @@ const FAKE: &str = env!("CARGO_BIN_EXE_fake-claude");
 fn wiring(dir: &Path, mode: &str) -> HarnessWiring {
     HarnessWiring {
         proxy_url: "http://127.0.0.1:9/p/tok".into(),
-        mcp_command: Some(vec!["emberloop".into(), "mcp".into()]),
+        mcp_command: Some(vec!["wick".into(), "mcp".into()]),
         env: vec![
-            ("FAKE_CLAUDE_MODE".into(), mode.into()),
+            ("WICK_FAKE_CLAUDE_MODE".into(), mode.into()),
             (
-                "FAKE_CLAUDE_LOG".into(),
+                "WICK_FAKE_CLAUDE_LOG".into(),
                 dir.join("runs.jsonl").display().to_string(),
             ),
         ],

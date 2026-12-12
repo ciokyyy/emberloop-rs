@@ -1,14 +1,14 @@
 <div align="center">
 
-<img src="docs/logo.png" alt="Emberloop" width="128" />
+<img src="docs/logo.png" alt="Wick" width="128" />
 
-# 🔥 emberloop-rs
+# 🔥 wick-loop
 
-[![CI](https://img.shields.io/github/actions/workflow/status/ciokyyy/emberloop-rs/ci.yml?branch=master&logo=githubactions&logoColor=white&label=CI)](https://github.com/ciokyyy/emberloop-rs/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/ciokyyy/emberloop-rs?logo=github&label=Release)](https://github.com/ciokyyy/emberloop-rs/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/ciokyyy/wick-loop/ci.yml?branch=master&logo=githubactions&logoColor=white&label=CI)](https://github.com/ciokyyy/wick-loop/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ciokyyy/wick-loop?logo=github&label=Release)](https://github.com/ciokyyy/wick-loop/releases/latest)
 [![Rust](https://img.shields.io/badge/Rust-stable-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-APACHE)
-[![GitHub stars](https://img.shields.io/github/stars/ciokyyy/emberloop-rs?style=social)](https://github.com/ciokyyy/emberloop-rs/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/ciokyyy/wick-loop?style=social)](https://github.com/ciokyyy/wick-loop/stargazers)
 
 **Local coding-agent daemon in Rust where one proxy owns the model wire.**
 
@@ -20,7 +20,7 @@
 
 ## 👋 Overview
 
-`emberloop-rs` is a local coding-agent daemon written in Rust that serves an embedded SvelteKit UI on loopback, runs Sessions through pluggable agent harnesses (`agy`, `pi`, `claude`, and generic ACP), and routes every model request through one local proxy so context compression, steering, tool policy, prompt pinning, and usage metering live in one place.
+`wick-loop` is a local coding-agent daemon written in Rust that serves an embedded SvelteKit UI on loopback, runs Sessions through pluggable agent harnesses (`agy`, `pi`, `claude`, and generic ACP), and routes every model request through one local proxy so context compression, steering, tool policy, prompt pinning, and usage metering live in one place.
 
 Every core capability is owned by one Rust crate. A rule written once in the proxy, tool server, or prompt store applies identically across every harness and model provider without per-agent adapters.
 
@@ -31,7 +31,7 @@ Every core capability is owned by one Rust crate. A rule written once in the pro
 Running coding agents directly against providers fragments critical infrastructure across every CLI and SDK:
 
 - **Before:** Each harness invents its own context compaction, drops or mutates steering messages mid-turn, drifts prompts mid-run (breaking provider prompt caches), loses history when you switch models or agents, and exposes inconsistent filesystem/shell tools.
-- **After:** `emberloop-rs` sits at the wire boundary. Harnesses run with empty built-in system prompts while the proxy injects Session-pinned policies, enforces billion-context folding and `ctx:` spill handles without breaking prompt caches, re-attaches queued steers byte-identically, sanitizes turns across harness/model switches (`carry`), and gives every harness the exact same `rmcp` tool server.
+- **After:** `wick-loop` sits at the wire boundary. Harnesses run with empty built-in system prompts while the proxy injects Session-pinned policies, enforces billion-context folding and `ctx:` spill handles without breaking prompt caches, re-attaches queued steers byte-identically, sanitizes turns across harness/model switches (`carry`), and gives every harness the exact same `rmcp` tool server.
 
 ---
 
@@ -39,7 +39,7 @@ Running coding agents directly against providers fragments critical infrastructu
 
 - **Engineers running long-horizon coding Sessions** across multiple model providers and agent harnesses (`agy`, `pi`, `claude`, ACP) from one self-hosted loopback UI and PWA
 - **Teams standardizing agent workflows** via shared skills (`SKILL.md`), goldfish reviewer personas, fallback model ladders, and automated `scripts/check` verification
-- **Not for** multi-tenant public SaaS hosting without an authenticating reverse proxy — `emberloop-daemon` assumes a single local operator and binds `127.0.0.1` by default
+- **Not for** multi-tenant public SaaS hosting without an authenticating reverse proxy — `wick` assumes a single local operator and binds `127.0.0.1` by default
 
 ---
 
@@ -75,8 +75,8 @@ Running coding agents directly against providers fragments critical infrastructu
 
 ### 🔧 MCP Tool Server & Python REPL (`crates/tools`)
 
-- **Anchored file editing & project search** — Serves line-numbered `read` (range paging, `:raw`, images, `ctx:` handles, `el://skills/<name>`, `el://docs/<topic>`), hashline `edit` (including atomic multi-file patches), `write`, and project-jailed `grep` and `find`
-- **Shell, background jobs & stateful Python `execute` REPL** — Runs `bash` (with automatic `rtk` output compression when installed, sourced `$EMBERLOOP_ENV_FILE`, and browser discovery for `agent-browser` (Chrome headless shell by default, `obscura` opt-in)), `background` (`list`, `read`, `wait`, `stop`), and `execute` (persistent Python REPL bridging `tools.*`, `tools.parallel`, `tools.save`/`run`, `tools.store`/`load`, `tools.exec_path`, plus configured `mcp.json` servers over stdio, Streamable HTTP or legacy SSE, such as `figcraft`)
+- **Anchored file editing & project search** — Serves line-numbered `read` (range paging, `:raw`, images, `ctx:` handles, `wick://skills/<name>`, `wick://docs/<topic>`), hashline `edit` (including atomic multi-file patches), `write`, and project-jailed `grep` and `find`
+- **Shell, background jobs & stateful Python `execute` REPL** — Runs `bash` (with automatic `rtk` output compression when installed, sourced `$WICK_ENV_FILE`, and browser discovery for `agent-browser` (Chrome headless shell by default, `obscura` opt-in)), `background` (`list`, `read`, `wait`, `stop`), and `execute` (persistent Python REPL bridging `tools.*`, `tools.parallel`, `tools.save`/`run`, `tools.store`/`load`, `tools.exec_path`, plus configured `mcp.json` servers over stdio, Streamable HTTP or legacy SSE, such as `figcraft`)
 - **Search & call recovery** — Provides `websearch` (Brave, Exa, DeepSeek), BM25 `skill_search`, and `retry_call` to re-run failed tool calls with targeted patches
 
 ### 🤖 Pluggable Harnesses & Providers (`crates/harness*`, `crates/core`)
@@ -93,8 +93,8 @@ Running coding agents directly against providers fragments critical infrastructu
 
 ### 📚 Skills, Prompt Store & Retrospective (`crates/prompts`, `crates/daemon`)
 
-- **Skill catalog & modules** — Discovers `SKILL.md` bundles from global (`~/.agents/skills`) and project (`.agents/skills`) roots, freezes `skill-catalog.md` at Session start to preserve prompt caches, groups skills via `skill-modules.json`, tracks downloads in `skills-lock.json`, and guards agent-origin edits via `el://skills/<root>/<name>/...` with 10-version backups and per-skill locks
-- **Telemetry digest** — `emberloop-daemon digest` produces secret-redacted Session and skill usage reports (`index.md` + per-Session files) consumed by `/ember-retro`
+- **Skill catalog & modules** — Discovers `SKILL.md` bundles from global (`~/.agents/skills`) and project (`.agents/skills`) roots, freezes `skill-catalog.md` at Session start to preserve prompt caches, groups skills via `skill-modules.json`, tracks downloads in `skills-lock.json`, and guards agent-origin edits via `wick://skills/<root>/<name>/...` with 10-version backups and per-skill locks
+- **Telemetry digest** — `wick digest` produces secret-redacted Session and skill usage reports (`index.md` + per-Session files) consumed by `/ember-retro`
 
 ### 🗄️ Session Storage & Archive (`crates/store`)
 
@@ -102,40 +102,40 @@ Running coding agents directly against providers fragments critical infrastructu
 
 ### 🌐 Embedded Web UI & PWA (`web/`)
 
-- **Live operator console** — Embedded into `emberloop-daemon` via `rust-embed` with live SSE Session streams, collapsible tool/thinking runs, context-ring breakdown, `/cache` prompt-cache analyzer, composer attachments and `/skill` slash expansion, subagent tree/report cards, provider OAuth & API-key settings, usage history, a subscription quota line under the Session header (Claude, Antigravity and Codex models), skills viewer/editor, `/design` FigCraft live viewer, External Binaries status monitor (`agy`, `claude`, `pi`, `rtk`, `figcraft`), and installable PWA Web Push notifications
+- **Live operator console** — Embedded into `wick` via `rust-embed` with live SSE Session streams, collapsible tool/thinking runs, context-ring breakdown, `/cache` prompt-cache analyzer, composer attachments and `/skill` slash expansion, subagent tree/report cards, provider OAuth & API-key settings, usage history, a subscription quota line under the Session header (Claude, Antigravity and Codex models), skills viewer/editor, `/design` FigCraft live viewer, External Binaries status monitor (`agy`, `claude`, `pi`, `rtk`, `figcraft`), and installable PWA Web Push notifications
 
 ### 🛠️ Tech Stack
 
 **Backend (Rust Workspace)**
 
 [![Rust](https://img.shields.io/badge/Rust-stable-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![Tokio](https://img.shields.io/badge/dynamic/toml?url=https://raw.githubusercontent.com/ciokyyy/emberloop-rs/master/Cargo.toml&query=$.workspace.dependencies.tokio.version&label=tokio&logo=rust&logoColor=white)](https://tokio.rs/)
-[![Axum](https://img.shields.io/badge/dynamic/toml?url=https://raw.githubusercontent.com/ciokyyy/emberloop-rs/master/Cargo.toml&query=$.workspace.dependencies.axum.version&label=axum&logo=rust&logoColor=white)](https://docs.rs/axum/)
-[![rmcp](https://img.shields.io/badge/dynamic/toml?url=https://raw.githubusercontent.com/ciokyyy/emberloop-rs/master/Cargo.toml&query=$.workspace.dependencies.rmcp.version&label=rmcp&logo=modelcontextprotocol&logoColor=white)](https://docs.rs/rmcp/)
-[![utoipa](https://img.shields.io/badge/dynamic/toml?url=https://raw.githubusercontent.com/ciokyyy/emberloop-rs/master/Cargo.toml&query=$.workspace.dependencies.utoipa.version&label=OpenAPI&logo=openapiinitiative&logoColor=white)](https://docs.rs/utoipa/)
-[![rust-embed](https://img.shields.io/badge/dynamic/toml?url=https://raw.githubusercontent.com/ciokyyy/emberloop-rs/master/Cargo.toml&query=$.workspace.dependencies['rust-embed']&label=rust-embed&logo=rust&logoColor=white)](https://docs.rs/rust-embed/)
+[![Tokio](https://img.shields.io/badge/dynamic/toml?url=https://raw.githubusercontent.com/ciokyyy/wick-loop/master/Cargo.toml&query=$.workspace.dependencies.tokio.version&label=tokio&logo=rust&logoColor=white)](https://tokio.rs/)
+[![Axum](https://img.shields.io/badge/dynamic/toml?url=https://raw.githubusercontent.com/ciokyyy/wick-loop/master/Cargo.toml&query=$.workspace.dependencies.axum.version&label=axum&logo=rust&logoColor=white)](https://docs.rs/axum/)
+[![rmcp](https://img.shields.io/badge/dynamic/toml?url=https://raw.githubusercontent.com/ciokyyy/wick-loop/master/Cargo.toml&query=$.workspace.dependencies.rmcp.version&label=rmcp&logo=modelcontextprotocol&logoColor=white)](https://docs.rs/rmcp/)
+[![utoipa](https://img.shields.io/badge/dynamic/toml?url=https://raw.githubusercontent.com/ciokyyy/wick-loop/master/Cargo.toml&query=$.workspace.dependencies.utoipa.version&label=OpenAPI&logo=openapiinitiative&logoColor=white)](https://docs.rs/utoipa/)
+[![rust-embed](https://img.shields.io/badge/dynamic/toml?url=https://raw.githubusercontent.com/ciokyyy/wick-loop/master/Cargo.toml&query=$.workspace.dependencies['rust-embed']&label=rust-embed&logo=rust&logoColor=white)](https://docs.rs/rust-embed/)
 
 **Frontend (`web/` Embedded PWA)**
 
-[![Svelte](https://img.shields.io/github/package-json/dependency-version/ciokyyy/emberloop-rs/dev/svelte?filename=web/package.json&logo=svelte&logoColor=white&label=Svelte)](https://svelte.dev/)
-[![SvelteKit](https://img.shields.io/github/package-json/dependency-version/ciokyyy/emberloop-rs/dev/@sveltejs/kit?filename=web/package.json&logo=svelte&logoColor=white&label=SvelteKit)](https://kit.svelte.dev/)
-[![Tailwind CSS](https://img.shields.io/github/package-json/dependency-version/ciokyyy/emberloop-rs/dev/tailwindcss?filename=web/package.json&logo=tailwindcss&logoColor=white&label=Tailwind%20CSS)](https://tailwindcss.com/)
-[![bits-ui](https://img.shields.io/github/package-json/dependency-version/ciokyyy/emberloop-rs/bits-ui?filename=web/package.json&logo=svelte&logoColor=white&label=bits-ui)](https://bits-ui.com/)
-[![TypeScript](https://img.shields.io/github/package-json/dependency-version/ciokyyy/emberloop-rs/dev/typescript?filename=web/package.json&logo=typescript&logoColor=white&label=TypeScript)](https://www.typescriptlang.org/)
-[![Vite](https://img.shields.io/github/package-json/dependency-version/ciokyyy/emberloop-rs/dev/vite?filename=web/package.json&logo=vite&logoColor=white&label=Vite)](https://vite.dev/)
-[![Vitest](https://img.shields.io/github/package-json/dependency-version/ciokyyy/emberloop-rs/dev/vitest?filename=web/package.json&logo=vitest&logoColor=white&label=Vitest)](https://vitest.dev/)
+[![Svelte](https://img.shields.io/github/package-json/dependency-version/ciokyyy/wick-loop/dev/svelte?filename=web/package.json&logo=svelte&logoColor=white&label=Svelte)](https://svelte.dev/)
+[![SvelteKit](https://img.shields.io/github/package-json/dependency-version/ciokyyy/wick-loop/dev/@sveltejs/kit?filename=web/package.json&logo=svelte&logoColor=white&label=SvelteKit)](https://kit.svelte.dev/)
+[![Tailwind CSS](https://img.shields.io/github/package-json/dependency-version/ciokyyy/wick-loop/dev/tailwindcss?filename=web/package.json&logo=tailwindcss&logoColor=white&label=Tailwind%20CSS)](https://tailwindcss.com/)
+[![bits-ui](https://img.shields.io/github/package-json/dependency-version/ciokyyy/wick-loop/bits-ui?filename=web/package.json&logo=svelte&logoColor=white&label=bits-ui)](https://bits-ui.com/)
+[![TypeScript](https://img.shields.io/github/package-json/dependency-version/ciokyyy/wick-loop/dev/typescript?filename=web/package.json&logo=typescript&logoColor=white&label=TypeScript)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/github/package-json/dependency-version/ciokyyy/wick-loop/dev/vite?filename=web/package.json&logo=vite&logoColor=white&label=Vite)](https://vite.dev/)
+[![Vitest](https://img.shields.io/github/package-json/dependency-version/ciokyyy/wick-loop/dev/vitest?filename=web/package.json&logo=vitest&logoColor=white&label=Vitest)](https://vitest.dev/)
 
 ---
 
 ## 🧱 Architecture & Diagrams
 
-Four subsystems own almost all behaviour in `emberloop-rs`, each keeping its state in one place:
+Four subsystems own almost all behaviour in `wick-loop`, each keeping its state in one place:
 
 | Subsystem | Crate | Owns |
 | --- | --- | --- |
 | **Proxy** | `crates/proxy` | Model wire translation, billion-context folding, steer splices, `carry`, usage metering |
 | **Tools** | `crates/tools` | Workspace MCP tools, `execute` Python REPL, path jail, spill store, failed-call store |
-| **Skills** | `crates/tools` + `crates/daemon` | `SKILL.md` discovery, frozen catalog, modules, safe `el://skills/` edits, provenance |
+| **Skills** | `crates/tools` + `crates/daemon` | `SKILL.md` discovery, frozen catalog, modules, safe `wick://skills/` edits, provenance |
 | **Prompts** | `crates/prompts` | Every model-facing text under a stable id, overrides, and Session pinning |
 
 ### 🌐 1. System Topology & Subsystem Coupling
@@ -206,7 +206,7 @@ flowchart TD
 
 ### 🔧 4. MCP Tool Server, Python `execute` Bridge & Subagent Orchestration
 
-`emberloop-daemon mcp` exposes the workspace `Toolbox` over `rmcp` stdio so ACP and non-ACP harnesses receive identical capabilities, while `spawn`/`steer`/`stop`/`result`/`submit` coordinate six isolated subagent roles:
+`wick mcp` exposes the workspace `Toolbox` over `rmcp` stdio so ACP and non-ACP harnesses receive identical capabilities, while `spawn`/`steer`/`stop`/`result`/`submit` coordinate six isolated subagent roles:
 
 ```mermaid
 flowchart LR
@@ -236,10 +236,10 @@ flowchart TD
   D -->|project shadows global| CAT["Frozen Session Catalog<br/>skill-catalog.md (cache-safe)"]
   CAT --> PX["Injected into every proxy request"]
   D --> Q["skill_search<br/>BM25 over name, desc, headings, first 2 KB"]
-  E["Agent edit via el://skills/root/name/..."] -->|agent-origin only + prior read| D
+  E["Agent edit via wick://skills/root/name/..."] -->|agent-origin only + prior read| D
   E --> BK[(".backup (last 10) & .locks")]
   E --> US[(".usage.jsonl")]
-  US --> DG["emberloop-daemon digest<br/>redacted telemetry facts"]
+  US --> DG["wick digest<br/>redacted telemetry facts"]
   DG --> RT["/ember-retro<br/>updates skills on >= 3-session patterns"]
 ```
 
@@ -257,12 +257,12 @@ Further internal notes live in [docs/architecture.md](docs/architecture.md) and 
 | **Proxy wire** | `decompress` | Restore folded block turns | Yes | Yes | Yes | No |
 | **Proxy wire** | `search_context` | Search compressed block summaries & turns | Yes | Yes | Yes | No |
 | **Proxy wire** | `acp_status` | Inspect context usage & foldable ranges | Yes | Yes | Yes | No |
-| **MCP** | `read` | Line-numbered file/URL/`ctx:`/`el://` reader + images | Yes | Yes | Yes | Project/skills/Session jail |
+| **MCP** | `read` | Line-numbered file/URL/`ctx:`/`wick://` reader + images | Yes | Yes | Yes | Project/skills/Session jail |
 | **MCP** | `edit` | Hashline multi-file patcher | Yes | No | No | No |
 | **MCP** | `write` | Create/overwrite file or agent-origin skill | Yes | No | No | No |
 | **MCP** | `grep` | Project-jailed regex search (`content`/`files`/`count`/`json`) | Yes | Yes | Yes | Yes |
 | **MCP** | `find` | Project-jailed path search (via `tools.find` when `execute` active) | `tools.find` | `tools.find` | `tools.find` | Yes |
-| **MCP** | `bash` | Shell with `rtk` rewrite & `$EMBERLOOP_ENV_FILE` | Yes | Read-only allowlist | Yes | No |
+| **MCP** | `bash` | Shell with `rtk` rewrite & `$WICK_ENV_FILE` | Yes | Read-only allowlist | Yes | No |
 | **MCP** | `background` | `list` / `read` / `wait` / `stop` detached commands | Yes | Yes | Yes | No |
 | **MCP** | `execute` | Persistent Python REPL bridging `tools.*` & `mcp.json` | Yes | Yes | Yes | No |
 | **MCP** | `websearch` | Web search (Brave, Exa, DeepSeek) | Yes | Yes | Yes | Yes |
@@ -349,13 +349,13 @@ Ensure these tools are installed before building:
 #### 1. Clone the repository
 
 ```bash
-git clone https://github.com/ciokyyy/emberloop-rs.git
-cd emberloop-rs
+git clone https://github.com/ciokyyy/wick-loop.git
+cd wick-loop
 ```
 
 #### 2. Build the embedded web UI
 
-`emberloop-daemon` embeds `web/build` at compile time via `rust-embed`, so build the frontend first:
+`wick` embeds `web/build` at compile time via `rust-embed`, so build the frontend first:
 
 ```bash
 cd web && bun install --frozen-lockfile && bun run build && cd ..
@@ -364,15 +364,15 @@ cd web && bun install --frozen-lockfile && bun run build && cd ..
 #### 3. Build the daemon binary
 
 ```bash
-cargo build --release -p emberloop-daemon
+cargo build --release -p wick-daemon
 ```
 
-Success produces `target/release/emberloop-daemon`.
+Success produces `target/release/wick`.
 
 #### 4. Start the daemon and verify
 
 ```bash
-./target/release/emberloop-daemon
+./target/release/wick
 ```
 
 On success it binds `127.0.0.1:3000` quietly; open <http://127.0.0.1:3000> in your browser (or check `curl http://127.0.0.1:3000/health` returns `ok`), then configure your provider keys or OAuth login in **Providers**.
@@ -388,9 +388,9 @@ On success it binds `127.0.0.1:3000` quietly; open <http://127.0.0.1:3000> in yo
 | `--port` | `3000` | HTTP + SSE listening port |
 | `--host` | `127.0.0.1` | Bind address (non-loopback requires `--allow-remote`) |
 | `--allow-remote` | `false` | Allow binding a non-loopback `--host` |
-| `--base-url` | none (`EMBERLOOP_BASE_URL`) | Origin a browser reaches the daemon at, for share links and the design view; saved into `settings.json` once |
-| `--data-root` | `~/.local/share/emberloop-rs` | Projects, Sessions, `settings.json`, models, releases, transcripts |
-| `--config-root` | `~/.config/emberloop-rs` | Provider keys, `tool-keys.json`, `mcp.json`, runtime `env`, prompt overrides |
+| `--base-url` | none (`WICK_BASE_URL`) | Origin a browser reaches the daemon at, for share links and the design view; saved into `settings.json` once |
+| `--data-root` | `~/.local/share/wick-loop` | Projects, Sessions, `settings.json`, models, releases, transcripts |
+| `--config-root` | `~/.config/wick-loop` | Provider keys, `tool-keys.json`, `mcp.json`, runtime `env`, prompt overrides |
 | `--upstream` | none | Upstream HTTP proxy for outbound provider requests |
 | `--idle-timeout-minutes` | harness default | Shut down idle harness processes; next prompt resumes seamlessly |
 
@@ -398,13 +398,13 @@ On success it binds `127.0.0.1:3000` quietly; open <http://127.0.0.1:3000> in yo
 
 ```bash
 # Serve one Session's workspace tools over MCP stdio
-emberloop-daemon mcp --root <PROJECT_DIR> --spill <SPILL_DIR> [--global-skills <DIR>]
+wick mcp --root <PROJECT_DIR> --spill <SPILL_DIR> [--global-skills <DIR>]
 
 # Generate LLM-free Session and skill telemetry facts (consumed by /ember-retro)
-emberloop-daemon digest [--since <UNIX_MS>] [--limit <N>] [--session <ID>] [--out <DIR>]
+wick digest [--since <UNIX_MS>] [--limit <N>] [--session <ID>] [--out <DIR>]
 
 # Check, install, or roll back daemon releases
-emberloop-daemon update [--check] [--rollback] [--manifest <URL>] [--file <PATH>] [--major] [--next-version]
+wick update [--check] [--rollback] [--manifest <URL>] [--file <PATH>] [--major] [--next-version]
 ```
 
 ---
@@ -414,7 +414,7 @@ emberloop-daemon update [--check] [--rollback] [--manifest <URL>] [--file <PATH>
 Operator configuration lives under `--data-root` and `--config-root`, never in this repository.
 
 - **`<data-root>/settings.json`** — `default_model`, `title_generation`, `title_model`, `spec_reviewer` / `standards_reviewer` / `design_reviewer` / `subagent_tiers` / `goldfish_tiers` fallback ladders, `ponytail_default_level` (`full`), `proxy_compression` (`true`), `max_context_limit` (`20`), `emergency_threshold_percent` (`25`), `preserve_recent_messages` (`4`), `min_pressure_benefit_tokens` (`0` = `max(5000, window / 100)`), `protected_tools`, `tier2_trigger` (`1000`), `tier3_trigger` (`2000`), and `base_url` (empty means unset)
-- **`base_url`** — The origin this browser uses to reach the daemon (`https://box.tailnet.ts.net`), for share links and the design view's WebSocket origin. `--base-url` or `EMBERLOOP_BASE_URL` fills it once when `settings.json` holds none; the Settings screen edits it later, and a stored value always wins. Use a tailnet-only address: a public address, such as a Tailscale Funnel, lets anyone who reaches it drive the design view's loopback FigCraft server. Every request's system text also gets one line naming this address, and MCP servers that log in with OAuth use it as the redirect (`<base_url>/api/mcp/oauth/callback`), so it needs `https` for most providers; with it empty, logins answer 409 and the line is absent.
+- **`base_url`** — The origin this browser uses to reach the daemon (`https://box.tailnet.ts.net`), for share links and the design view's WebSocket origin. `--base-url` or `WICK_BASE_URL` fills it once when `settings.json` holds none; the Settings screen edits it later, and a stored value always wins. Use a tailnet-only address: a public address, such as a Tailscale Funnel, lets anyone who reaches it drive the design view's loopback FigCraft server. Every request's system text also gets one line naming this address, and MCP servers that log in with OAuth use it as the redirect (`<base_url>/api/mcp/oauth/callback`), so it needs `https` for most providers; with it empty, logins answer 409 and the line is absent.
 - **`<config-root>/keys.json` & `tool-keys.json`** — Provider API keys and tool keys (`BRAVE_API_KEY`, `EXA_API_KEY`, `JINA_API_KEY`, `FIRECRAWL_API_KEY`, `PARALLEL_API_KEY`, `GITHUB_TOKEN`) saved with `0600` permissions
 - **`<config-root>/mcp.json`** — Extra MCP servers bridged into Python `execute` as `tools.<server>.<tool>(...)` (`figcraft` and every verified Craft app auto-register when absent). Each entry gives exactly one of `command` (stdio) or `url` (Streamable HTTP, or legacy HTTP+SSE with `"transport": "sse"`), plus optional `include`/`exclude`/`enabled`/`summary`/`project`/`transport`; a `url` entry may not carry `args` or `setup`, and its `headers` are sent on every request. An entry without `gated` is global; `"gated": true` hides it unless the Session's Project lists an enabled tool with the server's name, so a Craft app stays out of every other Project. The project drawer lists every app `GET /api/craft` returns under `Built-in` (FigCraft) and `Craft apps`, each row carrying the app's own mark, a `Switch` that adds or flips that Project's tool entry for the app, and a link to the app's own web editor at `/craft/<app>/`, which the daemon serves from `/usr/local/share/craft` (bundle per app installed by `scripts/install-craft-web`); an app without an installed bundle links to its getartcraft.com page instead:
 
@@ -429,25 +429,25 @@ Operator configuration lives under `--data-root` and `--config-root`, never in t
     }
   }
   ```
-- **`<config-root>/env`** — Shell file sourced before every `bash` and `execute` call (`$EMBERLOOP_ENV_FILE`) so tool paths and env updates apply without restarting the daemon
+- **`<config-root>/env`** — Shell file sourced before every `bash` and `execute` call (`$WICK_ENV_FILE`) so tool paths and env updates apply without restarting the daemon
 - **`<config-root>/prompts/<id>.md`** — File overrides for any prompt id in `crates/prompts` (Session-pinned at launch so active Sessions stay cache-consistent)
 - **Skills & personas discovery** — Skills resolve from `<project>/.agents/skills` then `~/.agents/skills`; goldfish personas (`*.md`) resolve in order: `<project>/.agents/agents/*.md`, `<project>/.agents/skills/*/agents/*.md`, `<global-skills>/../agents/*.md`, `<global-skills>/*/agents/*.md`
 
 Environment variables:
 
-- `EMBERLOOP_AGY_BIN`, `EMBERLOOP_PI_BIN`, `EMBERLOOP_CLAUDE_BIN` — Override harness executable paths
-- `EMBERLOOP_HOME`, `EMBERLOOP_LAUNCHER`, `EMBERLOOP_UPDATE_URL` — Override release directory, launcher symlink, and update manifest URL
-- `EMBERLOOP_PROXY_DUMP` — Directory path to dump incoming, processed, and wire payloads for proxy debugging
-- `EMBERLOOP_BASE_URL` — Same as `--base-url`; seeds `settings.json` when it holds no `base_url`
+- `WICK_AGY_BIN`, `WICK_PI_BIN`, `WICK_CLAUDE_BIN` — Override harness executable paths
+- `WICK_HOME`, `WICK_LAUNCHER`, `WICK_UPDATE_URL` — Override release directory, launcher symlink, and update manifest URL
+- `WICK_PROXY_DUMP` — Directory path to dump incoming, processed, and wire payloads for proxy debugging
+- `WICK_BASE_URL` — Same as `--base-url`; seeds `settings.json` when it holds no `base_url`
 
 ---
 
 ## 🔄 Upgrading
 
 ```bash
-emberloop-daemon update            # install newest GitHub release
-emberloop-daemon update --check    # print available version without installing
-emberloop-daemon update --rollback # revert to previous staged release
+wick update            # install newest GitHub release
+wick update --check    # print available version without installing
+wick update --rollback # revert to previous staged release
 ```
 
 Releases stage under `<data-root>/releases/<version>/` behind an atomic `current` symlink so a running binary is never overwritten in place and active Sessions resume automatically after restart.
@@ -466,7 +466,7 @@ scripts/release --publish  # upload binary + latest.json to GitHub Releases
 Run the daemon against an isolated scratch root while developing:
 
 ```bash
-cargo run -p emberloop-daemon -- --data-root /tmp/emberloop-dev
+cargo run -p wick-daemon -- --data-root /tmp/wick-dev
 ```
 
 Run the repository verification suite before opening a PR or shipping:
@@ -485,8 +485,8 @@ scripts/check-changed  # only stages touched by the current working tree
 | Symptom | Likely Cause | Fix |
 | --- | --- | --- |
 | Non-loopback `--host` rejected at startup | Loopback safety guard | Pass `--allow-remote` only on trusted private networks |
-| Harness or companion binary missing | Executable not on `PATH` | Inspect **Status -> External Binaries** in UI or set `EMBERLOOP_AGY_BIN` / `EMBERLOOP_PI_BIN` / `EMBERLOOP_CLAUDE_BIN` |
-| Prompt cache hit rate drops unexpectedly | Mid-run prompt override or unpinned system text | Inspect `/cache` in the UI and set `EMBERLOOP_PROXY_DUMP=<dir>` to compare incoming vs. wire payloads |
+| Harness or companion binary missing | Executable not on `PATH` | Inspect **Status -> External Binaries** in UI or set `WICK_AGY_BIN` / `WICK_PI_BIN` / `WICK_CLAUDE_BIN` |
+| Prompt cache hit rate drops unexpectedly | Mid-run prompt override or unpinned system text | Inspect `/cache` in the UI and set `WICK_PROXY_DUMP=<dir>` to compare incoming vs. wire payloads |
 | `scripts/check` stage fails | Lint, OpenAPI drift, web test, or Rust test failure | Read `target/<stage>.log` for the stage named by `target/<stage>.failed` |
 
 ---
@@ -494,7 +494,7 @@ scripts/check-changed  # only stages touched by the current working tree
 ## 📁 Project Structure
 
 ```text
-emberloop-rs/
+wick-loop/
 ├── crates/
 │   ├── api/             # REST + SSE routes, subagent recovery/submit, OpenAPI schema
 │   ├── core/            # Context tree, EventBus, IDs, steer queues, provider registry
@@ -551,6 +551,6 @@ at your option. Unless you state otherwise, any contribution you submit for incl
 
 <div align="center">
 
-**[⬆ Back to Top](#-emberloop-rs)**
+**[⬆ Back to Top](#-wick-loop)**
 
 </div>

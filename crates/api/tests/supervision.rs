@@ -7,10 +7,10 @@ use api::supervision::SubagentRequest;
 use api::{AppState, SessionDriver};
 use async_trait::async_trait;
 use axum::http::StatusCode;
-use emberloop_core::events::{EventBus, EventKind, SessionEvent};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use store::{DataRoot, Project, ProjectsStore, SessionMeta, SessionsStore};
+use wick_core::events::{EventBus, EventKind, SessionEvent};
 
 #[derive(Default)]
 struct Driver {
@@ -287,7 +287,7 @@ async fn errors_notify_parent_without_a_submit_and_stop_keeps_the_reviewer() {
     let mut events = state.event_bus.subscribe();
     state
         .event_bus
-        .publish(emberloop_core::events::SessionEvent::new(
+        .publish(wick_core::events::SessionEvent::new(
             &id,
             1,
             EventKind::AssistantChunk,
@@ -295,7 +295,7 @@ async fn errors_notify_parent_without_a_submit_and_stop_keeps_the_reviewer() {
         ));
     state
         .event_bus
-        .publish(emberloop_core::events::SessionEvent::new(
+        .publish(wick_core::events::SessionEvent::new(
             &id,
             2,
             EventKind::Status,
@@ -303,7 +303,7 @@ async fn errors_notify_parent_without_a_submit_and_stop_keeps_the_reviewer() {
         ));
     state
         .event_bus
-        .publish(emberloop_core::events::SessionEvent::new(
+        .publish(wick_core::events::SessionEvent::new(
             &id,
             1,
             EventKind::Error,
@@ -390,7 +390,7 @@ async fn recovery_restores_a_report_saved_before_its_event_without_retrying_revi
     state
         .steers
         .queue("parent")
-        .enqueue_report(emberloop_core::steer::SubagentReport {
+        .enqueue_report(wick_core::steer::SubagentReport {
             session_id: id,
             role: "spec".into(),
             ticket_path: "ticket.md".into(),
@@ -911,7 +911,7 @@ async fn fallback_ladder_cross_harness_clears_resume_token_and_uses_continuation
     assert_eq!(meta.model, "gemini-3.8-flash");
     state
         .event_bus
-        .publish(emberloop_core::events::SessionEvent::new(
+        .publish(wick_core::events::SessionEvent::new(
             &id,
             1,
             EventKind::AssistantChunk,
@@ -919,7 +919,7 @@ async fn fallback_ladder_cross_harness_clears_resume_token_and_uses_continuation
         ));
     state
         .event_bus
-        .publish(emberloop_core::events::SessionEvent::new(
+        .publish(wick_core::events::SessionEvent::new(
             &id,
             2,
             EventKind::Error,
@@ -994,7 +994,7 @@ async fn manual_stop_never_retries_or_escalates_during_backoff() {
 
     state
         .event_bus
-        .publish(emberloop_core::events::SessionEvent::new(
+        .publish(wick_core::events::SessionEvent::new(
             &id,
             1,
             EventKind::Error,
@@ -1204,7 +1204,7 @@ async fn watch_errors_async_recovery_resets_transient_budget_and_terminal_ignore
 
     state
         .event_bus
-        .publish(emberloop_core::events::SessionEvent::new(
+        .publish(wick_core::events::SessionEvent::new(
             &id,
             1,
             EventKind::AssistantChunk,
@@ -1212,7 +1212,7 @@ async fn watch_errors_async_recovery_resets_transient_budget_and_terminal_ignore
         ));
     state
         .event_bus
-        .publish(emberloop_core::events::SessionEvent::new(
+        .publish(wick_core::events::SessionEvent::new(
             &id,
             2,
             EventKind::Error,
@@ -1236,7 +1236,7 @@ async fn watch_errors_async_recovery_resets_transient_budget_and_terminal_ignore
     ]);
     state
         .event_bus
-        .publish(emberloop_core::events::SessionEvent::new(
+        .publish(wick_core::events::SessionEvent::new(
             &id,
             3,
             EventKind::Error,
@@ -1258,7 +1258,7 @@ async fn watch_errors_async_recovery_resets_transient_budget_and_terminal_ignore
 
     state
         .event_bus
-        .publish(emberloop_core::events::SessionEvent::new(
+        .publish(wick_core::events::SessionEvent::new(
             &id,
             4,
             EventKind::Error,
@@ -1692,7 +1692,7 @@ async fn batched_reports_stay_held_until_the_sealed_batch_finishes() {
     assert_eq!(queued.pending_len().await, 0);
     assert_eq!(
         queued.entries().await[0].state,
-        emberloop_core::steer::SteerState::Held
+        wick_core::steer::SteerState::Held
     );
     assert!(state
         .get_event_log("parent")
@@ -1706,7 +1706,7 @@ async fn batched_reports_stay_held_until_the_sealed_batch_finishes() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(results["reports"].as_array().unwrap().len(), 1);
     let user = queued
-        .enqueue(emberloop_core::steer::SteerKind::Steer, "user prompt")
+        .enqueue(wick_core::steer::SteerKind::Steer, "user prompt")
         .await;
     let drained = queued.drain_pending().await;
     assert_eq!(drained.len(), 1, "held reports never ride a user prompt");
@@ -1772,7 +1772,7 @@ async fn a_failed_worker_dispatch_delivers_an_error_report_inside_the_batch() {
     assert_eq!(entries.len(), 2);
     assert!(entries
         .iter()
-        .all(|entry| entry.state == emberloop_core::steer::SteerState::Held));
+        .all(|entry| entry.state == wick_core::steer::SteerState::Held));
     assert!(entries
         .iter()
         .any(|entry| entry.report.as_ref().is_some_and(|r| r.status == "error")));
@@ -1791,16 +1791,12 @@ async fn recovery_reconciles_open_batches_and_publishes_released_reports() {
     queue.set_turn_active(true).await;
     for child in ["child1", "child2"] {
         queue
-            .register_batch_member(
-                "fleet",
-                child,
-                emberloop_core::steer::DEFAULT_BATCH_DEADLINE_MS,
-            )
+            .register_batch_member("fleet", child, wick_core::steer::DEFAULT_BATCH_DEADLINE_MS)
             .await
             .unwrap();
     }
     queue
-        .enqueue_report(emberloop_core::steer::SubagentReport {
+        .enqueue_report(wick_core::steer::SubagentReport {
             session_id: "child1".into(),
             role: "worker".into(),
             ticket_path: String::new(),
@@ -1867,16 +1863,12 @@ async fn recovery_keeps_held_reports_out_of_the_feed() {
     queue.set_turn_active(true).await;
     for child in ["child1", "child2"] {
         queue
-            .register_batch_member(
-                "fleet",
-                child,
-                emberloop_core::steer::DEFAULT_BATCH_DEADLINE_MS,
-            )
+            .register_batch_member("fleet", child, wick_core::steer::DEFAULT_BATCH_DEADLINE_MS)
             .await
             .unwrap();
     }
     queue
-        .enqueue_report(emberloop_core::steer::SubagentReport {
+        .enqueue_report(wick_core::steer::SubagentReport {
             session_id: "child1".into(),
             role: "worker".into(),
             ticket_path: String::new(),
@@ -1903,7 +1895,7 @@ async fn recovery_keeps_held_reports_out_of_the_feed() {
     );
     assert!(queue.has_open_batch().await);
     assert!(queue.entries().await.iter().any(|entry| {
-        entry.state == emberloop_core::steer::SteerState::Held
+        entry.state == wick_core::steer::SteerState::Held
             && entry
                 .report
                 .as_ref()
@@ -1916,7 +1908,7 @@ async fn recovery_skips_archived_sessions_and_already_delivered_reports() {
     let dir = tempfile::tempdir().unwrap();
     let (state, _) = setup(dir.path()).await;
     let child = spawn(&state, "spec", "ticket.md").await;
-    let report = |id: &str| emberloop_core::steer::SubagentReport {
+    let report = |id: &str| wick_core::steer::SubagentReport {
         session_id: id.into(),
         role: "spec".into(),
         ticket_path: "ticket.md".into(),
@@ -1932,16 +1924,12 @@ async fn recovery_skips_archived_sessions_and_already_delivered_reports() {
         .unwrap();
     struct NoopWake;
     #[async_trait]
-    impl emberloop_core::steer::SteerWaker for NoopWake {
-        async fn wake(
-            &self,
-            _: &str,
-            _: &[emberloop_core::steer::SteerImage],
-        ) -> Result<(), String> {
+    impl wick_core::steer::SteerWaker for NoopWake {
+        async fn wake(&self, _: &str, _: &[wick_core::steer::SteerImage]) -> Result<(), String> {
             Ok(())
         }
     }
-    emberloop_core::steer::deliver_idle(
+    wick_core::steer::deliver_idle(
         &state.steers.queue("parent"),
         &NoopWake,
         &state.event_bus,
@@ -1953,7 +1941,7 @@ async fn recovery_skips_archived_sessions_and_already_delivered_reports() {
         .get_event_log("parent")
         .await
         .unwrap()
-        .append(emberloop_core::events::SessionEvent::new(
+        .append(wick_core::events::SessionEvent::new(
             "parent",
             0,
             EventKind::Prompt,
@@ -1993,7 +1981,7 @@ async fn recovery_skips_archived_sessions_and_already_delivered_reports() {
         .enqueue_report(report("child_active"))
         .await
         .unwrap();
-    emberloop_core::steer::deliver_idle(
+    wick_core::steer::deliver_idle(
         &state.steers.queue("active_parent"),
         &NoopWake,
         &state.event_bus,

@@ -2,7 +2,6 @@
 use api::{build_router, AppState};
 use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
-use emberloop_core::events::{EventBus, EventKind, SessionEvent};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
@@ -10,6 +9,7 @@ use std::time::{Duration, SystemTime};
 use store::sessions::ReviewerAssignment;
 use store::{DataRoot, Project, ProjectsStore, SessionMeta, SessionState, SessionsStore};
 use tower::ServiceExt;
+use wick_core::events::{EventBus, EventKind, SessionEvent};
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/build");
 

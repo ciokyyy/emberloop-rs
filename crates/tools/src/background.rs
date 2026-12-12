@@ -84,7 +84,7 @@ impl BackgroundManager {
             let mut cmd = tokio::process::Command::new("sh");
             cmd.arg("-c")
                 .arg(format!(
-                    "__el_exit_trap() {{ __el_rc=$?; printf '%d\\n' \"$__el_rc\" > {tmp} && mv -f {tmp} {exit}; }}\ntrap __el_exit_trap EXIT\n{prelude}exec 2>&1\n{command}"
+                    "__wick_exit_trap() {{ __wick_rc=$?; printf '%d\\n' \"$__wick_rc\" > {tmp} && mv -f {tmp} {exit}; }}\ntrap __wick_exit_trap EXIT\n{prelude}exec 2>&1\n{command}"
                 ))
                 .stdin(Stdio::null())
                 .stdout(Stdio::from(log))

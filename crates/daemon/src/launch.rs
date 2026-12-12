@@ -62,16 +62,13 @@ impl SessionLaunch {
 
     pub fn wiring(&self) -> HarnessWiring {
         let mut env = vec![
-            ("EMBERLOOP_SESSION_URL".into(), self.session_url.clone()),
-            (
-                "EMBERLOOP_IMAGE_INPUT".into(),
-                flag(self.image_input).into(),
-            ),
+            ("WICK_SESSION_URL".into(), self.session_url.clone()),
+            ("WICK_IMAGE_INPUT".into(), flag(self.image_input).into()),
         ];
         self.push_subagent_env(&mut env);
         if !self.env.is_empty() {
             env.push((
-                "EMBERLOOP_PROJECT_ENV".into(),
+                "WICK_PROJECT_ENV".into(),
                 serde_json::to_string(&self.env).unwrap_or_default(),
             ));
         }
@@ -126,9 +123,9 @@ impl SessionLaunch {
     }
 
     fn push_subagent_env(&self, env: &mut Vec<(String, String)>) {
-        env.push(("EMBERLOOP_REVIEWER".into(), flag(self.reviewer).into()));
+        env.push(("WICK_REVIEWER".into(), flag(self.reviewer).into()));
         env.push((
-            "EMBERLOOP_SUBAGENT_ROLE".into(),
+            "WICK_SUBAGENT_ROLE".into(),
             self.role.clone().unwrap_or_default(),
         ));
     }
@@ -182,9 +179,9 @@ mod tests {
             proxy_token: "tok",
         });
         assert_eq!(
-            launch.mcp_argv(Path::new("/bin/emberloop-daemon")),
+            launch.mcp_argv(Path::new("/bin/wick")),
             [
-                "/bin/emberloop-daemon",
+                "/bin/wick",
                 "mcp",
                 "--root",
                 "/work/p",
@@ -225,7 +222,7 @@ mod tests {
         let carried = wiring
             .env
             .iter()
-            .find(|(name, _)| name == "EMBERLOOP_PROJECT_ENV")
+            .find(|(name, _)| name == "WICK_PROJECT_ENV")
             .map(|(_, value)| value.as_str());
         assert_eq!(carried, Some(r#"{"EL_EXECUTE_ONLY":"1","TOKEN":"abc"}"#));
         assert_eq!(

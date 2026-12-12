@@ -7,7 +7,7 @@ vi.mock('$lib/api', () => ({
   api: { addMcpServer: vi.fn(), updateMcpServer: vi.fn(), testMcpServer: vi.fn() }
 }));
 
-const project = { id: 'p1', name: 'emberloop-rs', root: '/project', tools: [] };
+const project = { id: 'p1', name: 'wick-loop', root: '/project', tools: [] };
 
 it('adds a stdio server to this Project', async () => {
   const onsave = vi.fn();

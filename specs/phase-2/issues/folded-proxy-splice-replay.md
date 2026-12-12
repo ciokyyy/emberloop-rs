@@ -39,7 +39,7 @@ The proxy currently applies compression before replaying splices. A folded excha
 
 ## Deployment
 
-- Local release `0.0.71` built with `EMBERLOOP_HOME=/root/.local/share/emberloop-rs HOME=/root scripts/release`. Binary reports `emberloop-daemon 0.0.71`; artifact SHA-256: `c7cd0541f88d8883c49fcea5d275cea844df743d3d30e3ce522743eb4fff2461`.
+- Local release `0.0.71` built with `WICK_HOME=/root/.local/share/wick-loop HOME=/root scripts/release`. Binary reports `wick 0.0.71`; artifact SHA-256: `c7cd0541f88d8883c49fcea5d275cea844df743d3d30e3ce522743eb4fff2461`.
 - No commit or GitHub publication. The build includes the shared checkout's pre-existing changes.
-- Orderly update completed from `0.0.70` to `0.0.71`. `current` points to `releases/0.0.71`; the installed binary and `/api/version` both report `0.0.71`. Serving process PID `3597828` resolves to `/root/.local/share/emberloop-rs/releases/0.0.71/emberloop-daemon`.
+- Orderly update completed from `0.0.70` to `0.0.71`. `current` points to `releases/0.0.71`; the installed binary and `/api/version` both report `0.0.71`. Serving process PID `3597828` resolves to `/root/.local/share/wick-loop/releases/0.0.71/wick`.
 - Live verification Session: `ses_580915b29225` (`opencode-go/deepseek-v4.1-flash`). Before update, it folded the seed `acp_status` exchange into b1, call id `call_ec497942d69148fa9e99b1a1`. After update, the model folded eight older turns into b2. An assertion over b2's persisted originals confirms neither a call nor a result for that b1 id reappeared. The model returned `FOLD_REPLAY_VERIFIED` and preserved calibration word `cobalt`. Session finished idle without error events; no workspace edits. The test Session remains available.

@@ -1,10 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-use emberloop_core::events::{EventKind, SessionEvent};
 use std::fs;
 use std::time::{Duration, Instant};
 use store::archive::ArchivalConfig;
 use store::{DataRoot, EventCoalescer, EventLog, SessionMeta, SessionsStore};
 use tempfile::tempdir;
+use wick_core::events::{EventKind, SessionEvent};
 
 fn event(seq: u64, text: &str) -> SessionEvent {
     SessionEvent::new(

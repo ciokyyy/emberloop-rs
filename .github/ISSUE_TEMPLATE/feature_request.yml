@@ -1,5 +1,5 @@
 name: Feature request
-description: A capability you want emberloop-rs to have.
+description: A capability you want wick-loop to have.
 labels: ["enhancement"]
 body:
   - type: textarea

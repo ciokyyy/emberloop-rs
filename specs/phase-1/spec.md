@@ -1,4 +1,4 @@
-# emberloop-rs, phase 1: agy + Sessions + core tools + one proxy
+# wick-loop, phase 1: agy + Sessions + core tools + one proxy
 
 **Status:** tickets 01-20 built, `scripts/check` green; ticket 04 has two untested edge cases, ticket 11's live acceptance run is not complete, ticket 12 misses the prompt-error event, and ticket 21 is open (see each issue). Source: the 2026-11-05 grilling Session (`f88dc96e8e01e07bafdf370e16de1feb`) and its continuation.
 
@@ -31,7 +31,7 @@ One binary, a trimmed copy of today's UI, and `agy` working end to end:
 
 - Cargo workspace. Crates: `core` (Context tree, event bus, ids), `store` (Projects, Sessions, event log), `api` (axum, `utoipa`), `harness` (trait) and `harness-agy`, `proxy`, `tools` (MCP server and tools), `web` (embedded assets), `daemon` (the binary).
 - Plugins are compiled-in crates registered on a Cordis-style Context tree: services injected by type, scoped disposal through `CancellationToken`, a typed event bus. No dylib, WASM or runtime loading.
-- Frontend: SvelteKit with `adapter-static`, SSR off, Tailwind CSS v4 and shadcn-svelte (bits-ui), copied from `emberloop-web/web/src` and cut down. Same tokens, same flat tool rows, same event wire shape. Embedded with `rust-embed`.
+- Frontend: SvelteKit with `adapter-static`, SSR off, Tailwind CSS v4 and shadcn-svelte (bits-ui), copied from `wick-web/web/src` and cut down. Same tokens, same flat tool rows, same event wire shape. Embedded with `rust-embed`.
 - RPC: JSON over HTTP, SSE for the feed, `utoipa` generates `openapi.json`, `openapi-typescript` generates the client types. CI fails when the generated file is stale.
 - Data root is new and separate from the Go Daemon's. No import of old Sessions.
 
@@ -158,7 +158,7 @@ The mock is `mock/index.html`. Phase 1 UI:
 
 A subagent reviewed the plans and the code so far. These decisions close its findings; each lands with failing tests first.
 
-- **Check is hard.** `scripts/check` has no `|| true` and no "if the tool exists" guards. It runs `cargo fmt --check`, `cargo clippy --workspace --all-targets` with `[workspace.lints]` (`unwrap_used` and `expect_used` outside tests, `await_holding_lock`, `large_futures`, `cognitive_complexity`) under `-D warnings`, `cargo nextest run --workspace` plus `cargo test --doc`, `cargo deny check`, `cargo machete`, and in `web/`: `npm ci`, `svelte-check`, a blocking `fallow health`, and the web tests. It then dumps `openapi.json`, regenerates the TypeScript client and fails on `git diff --exit-code`. Missing `web/node_modules` is a failure, not a skip. The Go repo's complexity thresholds are read from `.emberloop/go-complexity` and copied, not assumed.
+- **Check is hard.** `scripts/check` has no `|| true` and no "if the tool exists" guards. It runs `cargo fmt --check`, `cargo clippy --workspace --all-targets` with `[workspace.lints]` (`unwrap_used` and `expect_used` outside tests, `await_holding_lock`, `large_futures`, `cognitive_complexity`) under `-D warnings`, `cargo nextest run --workspace` plus `cargo test --doc`, `cargo deny check`, `cargo machete`, and in `web/`: `npm ci`, `svelte-check`, a blocking `fallow health`, and the web tests. It then dumps `openapi.json`, regenerates the TypeScript client and fails on `git diff --exit-code`. Missing `web/node_modules` is a failure, not a skip. The Go repo's complexity thresholds are read from `.wick/go-complexity` and copied, not assumed.
 - **Current stack, pinned.** axum 0.8, utoipa 6, utoipa-axum 0.3, `agent-client-protocol` pinned exactly, `rmcp` for the MCP server. Bump before more routes exist.
 - **No hand-rolled protocol.** agy runs over the `agent-client-protocol` crate, as decision C says. The MCP server uses `rmcp` only if ticket 05 first confirms it serves streamable HTTP with cancellation; otherwise the hand-rolled server stays, with tests for sessions and cancellation.
 - **Splices are persisted.** `sessions/<id>/splices.jsonl`, append-only, keyed only by the id of the tool-result turn they attach to (no other anchor kind). Tests: byte-identical replay across a daemon restart; a turn the harness re-serialises with different ids drops its splice instead of misapplying; double-apply is impossible (an applied splice is detected by its marker, not a heuristic).
@@ -216,7 +216,7 @@ The Go repo's full check took about 7 minutes. Its test timings show why: 1,776 
 
 - **A Providers entry in the sidebar footer, beside Settings,** opens a Providers page. Phase 1 lists one provider, agy, with its Account (label, signed in or out, tier, last login) and a Sign in button. More providers and several Accounts per provider come later.
 - **The login is a daemon flow, as in the Go Daemon:** spawn the pinned agy ACP server for the Account's own `GEMINI_HOME` (with `--uid=`, found in the spike), send ACP `authenticate` with `methodId: "oauth-personal"`, read the sign-in URL the server prints on stderr, and show it in the panel (open and copy buttons). The User signs in, the browser lands on a loopback address that does not load on a remote machine, the User pastes that address into the panel, and the daemon GETs it to complete the exchange. The Account is kept only after the server answers with its tier; a failed, timed-out or cancelled login removes the Account and its home.
-- **No secret passes through emberloop-rs.** The server owns its OAuth client and writes the token file in `<data root>/accounts/agy/<id>/`; the daemon never reads, logs or returns its contents. Sign out deletes the Account and its home.
+- **No secret passes through wick-loop.** The server owns its OAuth client and writes the token file in `<data root>/accounts/agy/<id>/`; the daemon never reads, logs or returns its contents. Sign out deletes the Account and its home.
 - **One login at a time** (a second start answers 409); a login times out and kills its server.
 - **Endpoints:** `GET /api/providers` (providers with Account status), `POST /api/providers/agy/login` (`{label}`), `GET` and `DELETE /api/providers/agy/login/:id`, `POST /api/providers/agy/login/:id/complete` (`{address}`), `DELETE /api/providers/agy/accounts/:id`. All in the OpenAPI document.
 - **A Session on a signed-out Account** fails at start with an error row that links to the Providers page.

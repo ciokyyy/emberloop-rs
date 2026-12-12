@@ -2,12 +2,12 @@
 use api::{build_router, AppState};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use emberloop_core::events::EventBus;
 use std::path::Path;
 use std::sync::Arc;
 use store::{DataRoot, Project, ProjectsStore, SessionsStore};
 use tempfile::tempdir;
 use tower::ServiceExt;
+use wick_core::events::EventBus;
 
 async fn state(dir: &Path, roots: Option<&[&Path]>) -> AppState {
     let root = DataRoot::new(dir);

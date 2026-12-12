@@ -132,16 +132,16 @@ mod tests {
     #[test]
     fn names_the_folder_from_the_repository() {
         assert_eq!(
-            repo_name("https://github.com/yannelli/emberloop-rs.git").as_deref(),
-            Some("emberloop-rs")
+            repo_name("https://github.com/yannelli/wick-loop.git").as_deref(),
+            Some("wick-loop")
         );
         assert_eq!(
-            repo_name("git@github.com:yannelli/emberloop-rs.git").as_deref(),
-            Some("emberloop-rs")
+            repo_name("git@github.com:yannelli/wick-loop.git").as_deref(),
+            Some("wick-loop")
         );
         assert_eq!(
-            repo_name("https://github.com/yannelli/emberloop-rs/").as_deref(),
-            Some("emberloop-rs")
+            repo_name("https://github.com/yannelli/wick-loop/").as_deref(),
+            Some("wick-loop")
         );
         assert_eq!(repo_name("-uhttps://example.com/x").as_deref(), None);
         assert_eq!(repo_name("https://github.com/").as_deref(), None);

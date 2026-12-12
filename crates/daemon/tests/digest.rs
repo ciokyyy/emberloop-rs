@@ -3,11 +3,11 @@
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use emberloop_core::events::{EventKind, SessionEvent};
-use emberloop_daemon::digest::{digest, write, DigestArgs, Roots};
 use serde_json::json;
 use store::sessions::ReviewerAssignment;
 use store::{ArchivalConfig, ArchivalSweeper, DataRoot, EventLog, SessionMeta, SessionsStore};
+use wick_core::events::{EventKind, SessionEvent};
+use wick_daemon::digest::{digest, write, DigestArgs, Roots};
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 

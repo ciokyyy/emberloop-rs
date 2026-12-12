@@ -1,8 +1,8 @@
 //! Submit enforcement: every subagent turn must end with an accepted `submit`.
 use super::{deliver, prompt_child_raw, Supervisor, GOLDFISH};
 use crate::state::AppState;
-use emberloop_core::events::{EventKind, SessionEvent};
-use emberloop_core::steer::SubagentReport;
+use wick_core::events::{EventKind, SessionEvent};
+use wick_core::steer::SubagentReport;
 
 pub(crate) const NUDGE_PROMPT: &str =
     "You ended without calling submit. Call submit(status, report, summary) now; do not do other work.";

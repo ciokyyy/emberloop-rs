@@ -276,8 +276,8 @@ fn outside_goldfish_allowlist(tool: &Value) -> bool {
     }
     // A goldfish declares only catalogue tools its role allows: `allows` alone would keep a
     // harness tool the catalogue does not know.
-    !emberloop_core::toolset::get(tool_name(tool))
-        .is_some_and(|entry| entry.allows(emberloop_core::toolset::Role::Goldfish))
+    !wick_core::toolset::get(tool_name(tool))
+        .is_some_and(|entry| entry.allows(wick_core::toolset::Role::Goldfish))
 }
 
 fn remove_tools(request: &mut Value, matches_tool: fn(&Value) -> bool) {
@@ -301,15 +301,15 @@ fn remove_tools(request: &mut Value, matches_tool: fn(&Value) -> bool) {
     });
 }
 
-/// Bare tool name for filtering. Harnesses wrap MCP tools: `mcp__el__read` on most,
-/// `mcp_el_read` on Antigravity; `el_` is a bare prefix.
+/// Bare tool name for filtering. Harnesses wrap MCP tools: `mcp__wick__read` on most,
+/// `mcp_wick_read` on Antigravity; `wick_` is a bare prefix.
 fn strip_tool_prefix(name: &str) -> &str {
     let bare = name
-        .strip_prefix("mcp__el__")
-        .or_else(|| name.strip_prefix("mcp__el_"))
-        .or_else(|| name.strip_prefix("mcp_el_"))
+        .strip_prefix("mcp__wick__")
+        .or_else(|| name.strip_prefix("mcp__wick_"))
+        .or_else(|| name.strip_prefix("mcp_wick_"))
         .unwrap_or_else(|| name.rsplit("__").next().unwrap_or(name));
-    bare.strip_prefix("el_").unwrap_or(bare)
+    bare.strip_prefix("wick_").unwrap_or(bare)
 }
 
 fn tool_name(tool: &Value) -> &str {
@@ -353,7 +353,7 @@ pub fn tool_aliases(request: &Value) -> HashMap<String, String> {
     let mut candidates: HashMap<&str, Option<&str>> = HashMap::new();
     for full in declared.iter().copied() {
         let bare = strip_tool_prefix(full);
-        if bare == full || known.contains(bare) || emberloop_core::toolset::is_proxy(bare) {
+        if bare == full || known.contains(bare) || wick_core::toolset::is_proxy(bare) {
             continue;
         }
         match candidates.get_mut(bare) {
@@ -474,7 +474,7 @@ pub fn note_unknown_tool_names(
     visit_response_tool_names(wire, payload, |name| {
         if declared.contains(name.as_str())
             || aliases.contains_key(name.as_str())
-            || emberloop_core::toolset::is_proxy(name)
+            || wick_core::toolset::is_proxy(name)
         {
             return;
         }
@@ -515,12 +515,12 @@ struct ToolSpec {
 }
 
 fn tool_specs(pins: &PinnedPrompts) -> Vec<ToolSpec> {
-    emberloop_core::toolset::proxy()
+    wick_core::toolset::proxy()
         .filter_map(|entry| {
             Some(ToolSpec {
                 name: entry.name,
                 description: pins.text(entry.prompt).unwrap_or("").to_string(),
-                schema: emberloop_core::toolset::schema_json(entry.name)?,
+                schema: wick_core::toolset::schema_json(entry.name)?,
             })
         })
         .collect()
@@ -1089,7 +1089,7 @@ fn is_harness_call(block: &Value) -> bool {
         && block
             .get("name")
             .and_then(Value::as_str)
-            .is_some_and(|name| !emberloop_core::toolset::is_proxy(name))
+            .is_some_and(|name| !wick_core::toolset::is_proxy(name))
 }
 
 /// Identity of a block the proxy does not model (thinking, images, unknown types): a digest of
@@ -1269,7 +1269,7 @@ fn anthropic_call_in(payload: &Value) -> Option<ProxyCall> {
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        if !emberloop_core::toolset::is_proxy(name) {
+        if !wick_core::toolset::is_proxy(name) {
             continue;
         }
         let id = block
@@ -1297,7 +1297,7 @@ fn chat_call_in(payload: &Value) -> Option<ProxyCall> {
         for call in calls {
             let func = call.get("function").unwrap_or(call);
             let name = func.get("name").and_then(Value::as_str).unwrap_or_default();
-            if !emberloop_core::toolset::is_proxy(name) {
+            if !wick_core::toolset::is_proxy(name) {
                 continue;
             }
             let id = call
@@ -1329,7 +1329,7 @@ fn responses_call_in(payload: &Value) -> Option<ProxyCall> {
             continue;
         }
         let name = item.get("name").and_then(Value::as_str).unwrap_or_default();
-        if !emberloop_core::toolset::is_proxy(name) {
+        if !wick_core::toolset::is_proxy(name) {
             continue;
         }
         let id = item
@@ -1727,7 +1727,7 @@ mod tests {
         let specs = tool_specs(&pins);
         let claude = json!([
             {"name": "Bash", "input_schema": {"type": "object"}},
-            {"name": "mcp__el__read", "input_schema": {"type": "object"}}
+            {"name": "mcp__wick__read", "input_schema": {"type": "object"}}
         ]);
         let mut request = json!({ "tools": claude.clone() });
         inject_anthropic_tools(&mut request, &specs);
@@ -1838,7 +1838,7 @@ mod tests {
     #[test]
     fn anthropic_call_in_ignores_harness_tools_and_prefixed_names() {
         let payload = json!({"content": [
-            {"type": "tool_use", "id": "t1", "name": "mcp__el__compress", "input": {}},
+            {"type": "tool_use", "id": "t1", "name": "mcp__wick__compress", "input": {}},
             {"type": "tool_use", "id": "t2", "name": "Bash", "input": {}}
         ]});
         assert!(anthropic_call_in(&payload).is_none());
@@ -1847,11 +1847,11 @@ mod tests {
     #[test]
     fn reviewer_filter_removes_only_edit_across_all_tool_shapes() {
         for tools in [
-            json!([{"functionDeclarations":[{"name":"mcp__el__edit"},{"name":"bash"},{"name":"write"}]}]),
-            // Antigravity names MCP tools with one underscore: `mcp_el_edit`.
-            json!([{"functionDeclarations":[{"name":"mcp_el_edit"},{"name":"bash"},{"name":"write"}]}]),
-            json!([{"type":"function","function":{"name":"mcp__el__edit"}}, {"type":"function","function":{"name":"bash"}}, {"type":"function","function":{"name":"write"}}]),
-            json!([{"type":"function","name":"el_edit"},{"name":"bash"},{"name":"write"}]),
+            json!([{"functionDeclarations":[{"name":"mcp__wick__edit"},{"name":"bash"},{"name":"write"}]}]),
+            // Antigravity names MCP tools with one underscore: `mcp_wick_edit`.
+            json!([{"functionDeclarations":[{"name":"mcp_wick_edit"},{"name":"bash"},{"name":"write"}]}]),
+            json!([{"type":"function","function":{"name":"mcp__wick__edit"}}, {"type":"function","function":{"name":"bash"}}, {"type":"function","function":{"name":"write"}}]),
+            json!([{"type":"function","name":"wick_edit"},{"name":"bash"},{"name":"write"}]),
             json!([{"name":"Edit","input_schema":{}},{"name":"Bash"},{"name":"Write"}]),
         ] {
             let mut request = json!({"tools":tools});
@@ -1869,10 +1869,10 @@ mod tests {
     #[test]
     fn scout_filter_removes_write_across_all_tool_shapes() {
         for tools in [
-            json!([{"functionDeclarations":[{"name":"mcp__el__write"},{"name":"bash"},{"name":"read"}]}]),
-            json!([{"functionDeclarations":[{"name":"mcp_el_write"},{"name":"bash"},{"name":"read"}]}]),
-            json!([{"type":"function","function":{"name":"mcp__el__write"}}, {"type":"function","function":{"name":"bash"}}, {"type":"function","function":{"name":"read"}}]),
-            json!([{"type":"function","name":"el_write"},{"name":"bash"},{"name":"read"}]),
+            json!([{"functionDeclarations":[{"name":"mcp__wick__write"},{"name":"bash"},{"name":"read"}]}]),
+            json!([{"functionDeclarations":[{"name":"mcp_wick_write"},{"name":"bash"},{"name":"read"}]}]),
+            json!([{"type":"function","function":{"name":"mcp__wick__write"}}, {"type":"function","function":{"name":"bash"}}, {"type":"function","function":{"name":"read"}}]),
+            json!([{"type":"function","name":"wick_write"},{"name":"bash"},{"name":"read"}]),
             json!([{"name":"Write","input_schema":{}},{"name":"Bash"},{"name":"Read"}]),
         ] {
             let mut request = json!({"tools":tools});
@@ -1894,15 +1894,15 @@ mod tests {
             PinnedPrompts::pin(&PromptStore::new(dir.path()), &PromptVars::default()).unwrap();
         // Which catalogue tools a goldfish keeps and which it loses is the catalogue's answer, so
         // this test cannot drift from it; the capitalised names are the harness's own.
-        let keep: Vec<&str> = emberloop_core::toolset::ALL
+        let keep: Vec<&str> = wick_core::toolset::ALL
             .iter()
-            .filter(|entry| entry.surface != emberloop_core::toolset::Surface::Internal)
-            .filter(|entry| entry.allows(emberloop_core::toolset::Role::Goldfish))
+            .filter(|entry| entry.surface != wick_core::toolset::Surface::Internal)
+            .filter(|entry| entry.allows(wick_core::toolset::Role::Goldfish))
             .map(|entry| entry.name)
             .collect();
-        let drop: Vec<&str> = emberloop_core::toolset::ALL
+        let drop: Vec<&str> = wick_core::toolset::ALL
             .iter()
-            .filter(|entry| !entry.allows(emberloop_core::toolset::Role::Goldfish))
+            .filter(|entry| !entry.allows(wick_core::toolset::Role::Goldfish))
             .map(|entry| entry.name)
             .collect();
         let google = |names: Vec<&str>| json!([{"functionDeclarations": names.iter().map(|n| json!({"name": n})).collect::<Vec<_>>()}]);
@@ -1922,12 +1922,17 @@ mod tests {
                     .collect(),
             )
         };
-        // The harness mangles allowed names too: `mcp__el__read`, `el_grep`.
+        // The harness mangles allowed names too: `mcp__wick__read`, `wick_grep`.
         let mut all: Vec<&str> = drop.to_vec();
         all.extend(keep);
         all.extend(["Read", "Bash", "WebFetch"]);
-        all.extend(["mcp__el__read", "el_grep", "mcp_el_read", "mcp_el_grep"]);
-        all.extend(["mcp_el_edit", "mcp_el_write", "mcp_el_execute"]);
+        all.extend([
+            "mcp__wick__read",
+            "wick_grep",
+            "mcp_wick_read",
+            "mcp_wick_grep",
+        ]);
+        all.extend(["mcp_wick_edit", "mcp_wick_write", "mcp_wick_execute"]);
         let shapes = [
             (WireKind::Google, "systemInstruction", google(all.clone())),
             (WireKind::OpenAiChat, "messages", chat(all.clone())),
@@ -1971,14 +1976,14 @@ mod tests {
                 .collect();
             let mut names: Vec<String> = declared
                 .iter()
-                .map(|t| tool_name(t).trim_start_matches("el_").to_string())
+                .map(|t| tool_name(t).trim_start_matches("wick_").to_string())
                 .collect();
             names.sort();
             names.dedup();
-            let mut want: Vec<String> = emberloop_core::toolset::ALL
+            let mut want: Vec<String> = wick_core::toolset::ALL
                 .iter()
-                .filter(|entry| entry.allows(emberloop_core::toolset::Role::Goldfish))
-                .filter(|entry| entry.surface != emberloop_core::toolset::Surface::Internal)
+                .filter(|entry| entry.allows(wick_core::toolset::Role::Goldfish))
+                .filter(|entry| entry.surface != wick_core::toolset::Surface::Internal)
                 .map(|entry| entry.name.to_string())
                 .collect();
             want.sort();
@@ -2006,18 +2011,18 @@ mod tests {
                 assert!(part.is_empty() || !text.contains(part), "{wire:?} {id}");
             }
         }
-        // Antigravity declares MCP tools as `mcp_el_<tool>`: the allowlisted ones must survive.
+        // Antigravity declares MCP tools as `mcp_wick_<tool>`: the allowlisted ones must survive.
         let mut agy = json!({"tools": google(vec![
-            "mcp_el_read",
-            "mcp_el_grep",
-            "mcp_el_edit",
-            "mcp_el_execute",
-            "mcp_el_bash",
+            "mcp_wick_read",
+            "mcp_wick_grep",
+            "mcp_wick_edit",
+            "mcp_wick_execute",
+            "mcp_wick_bash",
         ])});
         isolate_goldfish(WireKind::Google, &mut agy, &pins, persona);
         assert_eq!(
             agy["tools"][0]["functionDeclarations"],
-            json!([{"name": "mcp_el_read"}, {"name": "mcp_el_grep"}])
+            json!([{"name": "mcp_wick_read"}, {"name": "mcp_wick_grep"}])
         );
     }
 
@@ -2033,7 +2038,7 @@ mod tests {
             for table in TABLES {
                 assert!(
                     !source.contains(table),
-                    "{file} names {table}; ask `emberloop_core::toolset` instead"
+                    "{file} names {table}; ask `wick_core::toolset` instead"
                 );
             }
         }
@@ -2043,20 +2048,20 @@ mod tests {
     fn tool_aliases_maps_every_wire_name_shape_to_its_declared_name() {
         let shapes = [
             (
-                json!({"tools": [{"name": "mcp__el__read", "input_schema": {}}]}),
-                "mcp__el__read",
+                json!({"tools": [{"name": "mcp__wick__read", "input_schema": {}}]}),
+                "mcp__wick__read",
             ),
             (
-                json!({"tools": [{"type": "function", "function": {"name": "mcp__el__read"}}]}),
-                "mcp__el__read",
+                json!({"tools": [{"type": "function", "function": {"name": "mcp__wick__read"}}]}),
+                "mcp__wick__read",
             ),
             (
-                json!({"tools": [{"type": "function", "name": "mcp__el__read"}]}),
-                "mcp__el__read",
+                json!({"tools": [{"type": "function", "name": "mcp__wick__read"}]}),
+                "mcp__wick__read",
             ),
             (
-                json!({"request": {"tools": [{"functionDeclarations": [{"name": "mcp_el_read"}]}]}}),
-                "mcp_el_read",
+                json!({"request": {"tools": [{"functionDeclarations": [{"name": "mcp_wick_read"}]}]}}),
+                "mcp_wick_read",
             ),
         ];
         for (request, declared) in shapes {
@@ -2073,12 +2078,12 @@ mod tests {
     fn tool_aliases_keeps_declared_bare_ambiguous_and_proxy_names_out() {
         let request = json!({"tools": [
             {"name": "read"},
-            {"name": "mcp__el__grep"},
-            {"name": "mcp_el_grep"},
-            {"name": "mcp__el__compress"},
-            {"name": "mcp__el__decompress"},
-            {"name": "el_search_context"},
-            {"name": "el_acp_status"},
+            {"name": "mcp__wick__grep"},
+            {"name": "mcp_wick_grep"},
+            {"name": "mcp__wick__compress"},
+            {"name": "mcp__wick__decompress"},
+            {"name": "wick_search_context"},
+            {"name": "wick_acp_status"},
             {"name": "bash"}
         ]});
         let aliases = tool_aliases(&request);
@@ -2094,8 +2099,8 @@ mod tests {
     #[test]
     fn rewrite_response_tool_names_covers_all_four_wires() {
         let aliases = HashMap::from([
-            ("read".to_string(), "mcp__el__read".to_string()),
-            ("grep".to_string(), "el_grep".to_string()),
+            ("read".to_string(), "mcp__wick__read".to_string()),
+            ("grep".to_string(), "wick_grep".to_string()),
         ]);
         let cases = [
             (
@@ -2105,55 +2110,55 @@ mod tests {
                     {"type": "tool_use", "id": "t1", "name": "read", "input": {}}
                 ]}),
                 "/content/1/name",
-                "mcp__el__read",
+                "mcp__wick__read",
             ),
             (
                 WireKind::Anthropic,
                 json!({"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "t1", "name": "grep"}}),
                 "/content_block/name",
-                "el_grep",
+                "wick_grep",
             ),
             (
                 WireKind::OpenAiChat,
                 json!({"choices": [{"message": {"tool_calls": [{"function": {"name": "read"}}]}}]}),
                 "/choices/0/message/tool_calls/0/function/name",
-                "mcp__el__read",
+                "mcp__wick__read",
             ),
             (
                 WireKind::OpenAiChat,
                 json!({"choices": [{"delta": {"tool_calls": [{"function": {"name": "grep"}}]}}]}),
                 "/choices/0/delta/tool_calls/0/function/name",
-                "el_grep",
+                "wick_grep",
             ),
             (
                 WireKind::OpenAiResponses,
                 json!({"output": [{"type": "function_call", "name": "read"}]}),
                 "/output/0/name",
-                "mcp__el__read",
+                "mcp__wick__read",
             ),
             (
                 WireKind::OpenAiResponses,
                 json!({"type": "response.output_item.added", "item": {"type": "function_call", "name": "grep"}}),
                 "/item/name",
-                "el_grep",
+                "wick_grep",
             ),
             (
                 WireKind::OpenAiResponses,
                 json!({"type": "response.completed", "response": {"output": [{"type": "function_call", "name": "read"}]}}),
                 "/response/output/0/name",
-                "mcp__el__read",
+                "mcp__wick__read",
             ),
             (
                 WireKind::Google,
                 json!({"candidates": [{"content": {"parts": [{"functionCall": {"name": "grep"}}]}}]}),
                 "/candidates/0/content/parts/0/functionCall/name",
-                "el_grep",
+                "wick_grep",
             ),
             (
                 WireKind::Google,
                 json!({"response": {"candidates": [{"content": {"parts": [{"functionCall": {"name": "read"}}]}}]}}),
                 "/response/candidates/0/content/parts/0/functionCall/name",
-                "mcp__el__read",
+                "mcp__wick__read",
             ),
         ];
         for (wire, mut payload, pointer, want) in cases {
@@ -2175,7 +2180,7 @@ mod tests {
 
     #[test]
     fn rewrite_response_tool_names_leaves_unaliased_names_alone() {
-        let aliases = HashMap::from([("read".to_string(), "mcp__el__read".to_string())]);
+        let aliases = HashMap::from([("read".to_string(), "mcp__wick__read".to_string())]);
         let mut payload = json!({"content": [
             {"type": "tool_use", "id": "t1", "name": "bash"},
             {"type": "text", "text": "read"}

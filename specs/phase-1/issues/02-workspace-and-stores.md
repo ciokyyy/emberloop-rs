@@ -10,7 +10,7 @@ Completed. All tests pass and `scripts/check` runs cleanly.
 
 ## Deliverables
 
-1. **Workspace**: Cargo workspace setup with `crates/core` (`emberloop-core`) and `crates/store`.
+1. **Workspace**: Cargo workspace setup with `crates/core` (`wick-core`) and `crates/store`.
 2. **`scripts/check`**: Verifies `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings -W clippy::cognitive_complexity`, and `cargo test --workspace`. Passes cleanly.
 3. **Context Tree (`crates/core/src/context.rs`)**: Type-based service container with hierarchical `CancellationToken` support.
 4. **Event Bus (`crates/core/src/events.rs`)**: Typed `SessionEvent` and broadcast channel bus.

@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use emberloop_core::events::{EventKind, SessionEvent};
+use wick_core::events::{EventKind, SessionEvent};
 
 enum Key {
     Chunk(bool),

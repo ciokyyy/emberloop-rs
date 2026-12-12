@@ -6,7 +6,7 @@ declare global {
   }
 }
 
-/** Keep collaboration on Emberloop's origin; never expose the server's publish key. */
+/** Keep collaboration on Wick's origin; never expose the server's publish key. */
 export function liveInvite(link: string, origin: string): string {
   const source = new URL(link);
   const file = source.searchParams.get('file');
@@ -19,7 +19,7 @@ export function liveInvite(link: string, origin: string): string {
   return target.href;
 }
 
-/** Start the unmodified upstream WASM editor, not an Emberloop renderer. */
+/** Start the unmodified upstream WASM editor, not an Wick renderer. */
 export async function startFigcraft(projectId: string): Promise<void> {
   const design = await api.getProjectDesign(projectId);
   const url = new URL(window.location.href);

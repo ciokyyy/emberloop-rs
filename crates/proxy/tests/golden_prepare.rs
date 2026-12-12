@@ -11,8 +11,6 @@ use std::sync::Arc;
 
 use api::models::ModelCatalogue;
 use api::state::Settings;
-use emberloop_core::events::EventBus;
-use emberloop_core::steer::SteerQueues;
 use prompts::PromptStore;
 use proxy::server::{prepare_for_test, PrepareStep, PreparedCorpus};
 use proxy::wire::WireKind;
@@ -20,6 +18,8 @@ use proxy::{ProxyConfig, ProxyState};
 use serde_json::{json, Value};
 use store::{DataRoot, Project, ProjectsStore, SessionMeta, SessionsStore};
 use tempfile::tempdir;
+use wick_core::events::EventBus;
+use wick_core::steer::SteerQueues;
 
 const SESSION: &str = "ses_corpus";
 const PROJECT_ROOT: &str = "/corpus/project";

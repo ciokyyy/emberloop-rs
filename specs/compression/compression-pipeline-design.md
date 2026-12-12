@@ -34,11 +34,11 @@ Two causes, and the fix covers both cheaply. The doctrine cause is the missing r
 
 ## Evidence
 
-Incident evidence lives under `/root/.local/share/emberloop-rs/`, outside the repository, so it can be inspected but not checked from a clone.
+Incident evidence lives under `/root/.local/share/wick-loop/`, outside the repository, so it can be inspected but not checked from a clone.
 
-* Events: `/root/.local/share/emberloop-rs/sessions/ses_6bfb0e87c52a/events/000000.jsonl`, compress action at seq 10136, ranges `8..80` and `81..115`. The write follows a nudge at seq 10131 (`nudge: first`, `sinceLast` 15745).
-* Block: `/root/.local/share/emberloop-rs/sessions/ses_6bfb0e87c52a/spill/blocks/b9.json`, `start` 81, 34 originals, summary 3607 characters, topic "User decisions 1-8, prod checks, landing text fixes b7bff3b, redeploy start". Original index 33 of 34 is the eight-question turn. The summary opens with "USER DECISIONS (turn after my 8-question list), verbatim".
-* Guard state at the fold: `preserve_recent_messages` is 3, from `/root/.local/share/emberloop-rs/settings.json:74` and the compiled default at `crates/api/src/state.rs:75`. `validate_range` therefore required `end <= turn count - 3`, so the turn count was 118: at least 118 because `81..115` was accepted, and at most 118 because adding one turn would have put index 114 inside the preserved tail instead. The last three turns were the answers and what followed them. The eight-question turn was neither in the preserved tail nor the latest user message, because it is a model turn. The refusal clauses were satisfied, not bypassed.
+* Events: `/root/.local/share/wick-loop/sessions/ses_6bfb0e87c52a/events/000000.jsonl`, compress action at seq 10136, ranges `8..80` and `81..115`. The write follows a nudge at seq 10131 (`nudge: first`, `sinceLast` 15745).
+* Block: `/root/.local/share/wick-loop/sessions/ses_6bfb0e87c52a/spill/blocks/b9.json`, `start` 81, 34 originals, summary 3607 characters, topic "User decisions 1-8, prod checks, landing text fixes b7bff3b, redeploy start". Original index 33 of 34 is the eight-question turn. The summary opens with "USER DECISIONS (turn after my 8-question list), verbatim".
+* Guard state at the fold: `preserve_recent_messages` is 3, from `/root/.local/share/wick-loop/settings.json:74` and the compiled default at `crates/api/src/state.rs:75`. `validate_range` therefore required `end <= turn count - 3`, so the turn count was 118: at least 118 because `81..115` was accepted, and at most 118 because adding one turn would have put index 114 inside the preserved tail instead. The last three turns were the answers and what followed them. The eight-question turn was neither in the preserved tail nor the latest user message, because it is a model turn. The refusal clauses were satisfied, not bypassed.
 * Boundary arithmetic, from that state: with a preserved tail of 3, `81..115` is accepted and the question turn folds. With a tail of 4, the same range is refused, because `115 > 118 - 4`. This is what test 1 pins.
 * Blocks `b1` to `b8` each start at turn 1 and contain no summary turn of an earlier block, so re-summarising did not cause this loss. The loss happened inside one fold.
 * Counts from that session: 46 compression events, 14 compress actions, 11 first nudges, re-nudge deltas of 15477, 15221, 15915, 17771, 16700, 17878, 17911, 16301 and 15745 tokens.
@@ -156,7 +156,7 @@ No security surface: this change edits one default, prompt text, and the tests a
 
 * **One more raw turn per request, permanently.** Mitigation: the default is the smallest value the evidence supports (4, not 6), and the slider lets a user lower it. Accepted as the price of the kernel half of the fix.
 * **The doctrine is advisory.** The test checks the wording exists, not that a model obeys it. Accepted: no kernel check can recognise an answered question list without false positives. D1a is the backstop for folds close to the tail.
-* **Raising the default changes behaviour only where no settings file exists.** `load_settings` (`crates/api/src/state.rs:186-191`) prefers `<data root>/settings.json` and falls back to `Settings::default()` only when it is missing, and every save rewrites the whole struct, so any data root that ever saved settings keeps its stored 3. That includes the incident's own data root (`/root/.local/share/emberloop-rs/settings.json:74`). Mitigation: `## Decisions` item 3 sets the stored value to 4 through `PUT /api/settings` (runbook step 25); `docs/architecture.md:97` states the new default; test 1 pins it.
+* **Raising the default changes behaviour only where no settings file exists.** `load_settings` (`crates/api/src/state.rs:186-191`) prefers `<data root>/settings.json` and falls back to `Settings::default()` only when it is missing, and every save rewrites the whole struct, so any data root that ever saved settings keeps its stored 3. That includes the incident's own data root (`/root/.local/share/wick-loop/settings.json:74`). Mitigation: `## Decisions` item 3 sets the stored value to 4 through `PUT /api/settings` (runbook step 25); `docs/architecture.md:97` states the new default; test 1 pins it.
 * **Prompt test fragility.** Mitigation: one distinctive phrase per clause, as `crates/prompts/src/tests.rs:32` does with "pending step" — and note that this existing test guards `compress.prompt.md`, a file with no render path, so it proves nothing about the wire.
 * **`compress.md` costs one sentence on every request that injects the tool.** Accepted: it is the only placement that reaches a model which folds without a nudge and needs no cached-prefix invalidation.
 
@@ -194,11 +194,11 @@ Ticket 02, question-list doctrine:
 * `crates/prompts/src/tests.rs` (tests 2 and 3)
 * `crates/prompts/AGENTS.md` (line 29: name the question-list clauses as new text beside the adapted billion-context wording)
 
-Not changed by hand: `crates/proxy/src/compressor.rs`, `crates/api/tests/settings.rs`, `web/src/lib/components/Settings.svelte` (its label states no default), `nudge.emergency.md`, `nudge.tier2.md`, `nudge.tier3.md`, `web/build/` (untracked build output), and the user's `/root/.local/share/emberloop-rs/settings.json` (the daemon rewrites it through the API in runbook step 25; see `## Decisions` item 3).
+Not changed by hand: `crates/proxy/src/compressor.rs`, `crates/api/tests/settings.rs`, `web/src/lib/components/Settings.svelte` (its label states no default), `nudge.emergency.md`, `nudge.tier2.md`, `nudge.tier3.md`, `web/build/` (untracked build output), and the user's `/root/.local/share/wick-loop/settings.json` (the daemon rewrites it through the API in runbook step 25; see `## Decisions` item 3).
 
 ## Session Runbook
 
-One Session runs both tickets through the ember loop (`el://skills/ember-build/SKILL.md`, then `el://skills/ember-review/SKILL.md`), then ships with `.agents/skills/emberloop-rs-ship-workflow/SKILL.md`. Tickets, in `/root/projects/emberloop-rs/.scratch/question-list-fold/issues/`:
+One Session runs both tickets through the ember loop (`wick://skills/ember-build/SKILL.md`, then `wick://skills/ember-review/SKILL.md`), then ships with `.agents/skills/wick-loop-ship-workflow/SKILL.md`. Tickets, in `/root/projects/wick-loop/.scratch/question-list-fold/issues/`:
 
 | Ticket | Title | Blocked by |
 | --- | --- | --- |
@@ -238,10 +238,10 @@ Ticket 02:
 Ship, after both tickets pass review:
 
 20. Read the installed version with `curl -s localhost:3000/api/version`. The release takes the next number; do not write it down earlier.
-21. Put `EMBERLOOP_HOME=/root/.local/share/emberloop-rs` and `HOME=/root` in `$EMBERLOOP_ENV_FILE`, then run `scripts/release` without `--publish`, with `background: true`. Expect `release <version> written to target/release-dist`.
-22. Run `target/release/emberloop-daemon --data-root /root/.local/share/emberloop-rs update --file "$PWD/target/release/emberloop-daemon" --session <current session id>`. Expect `Update X -> Y is queued`. The restart waits for the Session to go idle and stops the reviewer Sessions, so it runs only after review.
-23. After the restart, check that `readlink /root/.local/share/emberloop-rs/current`, `/root/.local/share/emberloop-rs/current/emberloop-daemon --version` and `curl -s localhost:3000/api/version` name the same version.
-24. Prove the doctrine shipped: `strings /root/.local/share/emberloop-rs/current/emberloop-daemon | grep -c` for each of the three test phrases. Expect at least 1 for each.
+21. Put `WICK_HOME=/root/.local/share/wick-loop` and `HOME=/root` in `$WICK_ENV_FILE`, then run `scripts/release` without `--publish`, with `background: true`. Expect `release <version> written to target/release-dist`.
+22. Run `target/release/wick --data-root /root/.local/share/wick-loop update --file "$PWD/target/release/wick" --session <current session id>`. Expect `Update X -> Y is queued`. The restart waits for the Session to go idle and stops the reviewer Sessions, so it runs only after review.
+23. After the restart, check that `readlink /root/.local/share/wick-loop/current`, `/root/.local/share/wick-loop/current/wick --version` and `curl -s localhost:3000/api/version` name the same version.
+24. Prove the doctrine shipped: `strings /root/.local/share/wick-loop/current/wick | grep -c` for each of the three test phrases. Expect at least 1 for each.
 25. Set the stored preserved tail to 4 through the API (`## Decisions` item 3). In one `execute` script with stdlib `urllib`: GET `http://localhost:3000/api/settings`, set only `preserve_recent_messages` to 4, PUT the whole object back to the same URL with `Content-Type: application/json`. The PUT takes the full `Settings` body, so never send a partial object. Expect HTTP 200; a 400 (`Title model must be provider/model` or `Unknown model: <id>`) means a stored model is invalid, so stop and report it to the user. Confirm with `curl -s localhost:3000/api/settings | grep -o '"preserve_recent_messages":[0-9]*'`. Expect `"preserve_recent_messages":4`. Never edit `settings.json` by hand: the daemon does not reread it, and its next save overwrites the edit.
 26. Optional live doctrine run on the real data root, only if the user asks: in a new Session, ask eight numbered questions, answer them, do five short tool exchanges so the question turn leaves the preserved tail, then ask the agent to fold the range that covers it. Open the block that the `compress` result names under that Session's `spill/blocks/`, and confirm its summary holds all eight question texts with the answers beside them. A pass shows one model obeyed once; it does not test the kernel default, which test 1 covers.
 
@@ -251,11 +251,11 @@ All three items are closed.
 
 1. Preserved tail: 4. Override point, if the author prefers otherwise, is `crates/api/src/state.rs:75` plus test 1; nothing else depends on the number.
 2. Doctrine placement: `compress.md` plus the quote rule and the `DROP` exception, as quoted in D2a.
-3. Stored value on the real data root: closed, the user chose the API. `/root/.local/share/emberloop-rs/settings.json:74` keeps 3 after the release, so without a change the incident's daemon never uses the new default. After install, the agent sets 4 with GET then full-body `PUT /api/settings` (runbook step 25). The agent never edits that file by hand. The endpoint needs no token (GET returned 200 without one at revision 8).
+3. Stored value on the real data root: closed, the user chose the API. `/root/.local/share/wick-loop/settings.json:74` keeps 3 after the release, so without a change the incident's daemon never uses the new default. After install, the agent sets 4 with GET then full-body `PUT /api/settings` (runbook step 25). The agent never edits that file by hand. The endpoint needs no token (GET returned 200 without one at revision 8).
 
 ## Sources
 
-* Incident records: `/root/.local/share/emberloop-rs/sessions/ses_6bfb0e87c52a/events/000000.jsonl`, `/root/.local/share/emberloop-rs/sessions/ses_6bfb0e87c52a/spill/blocks/b1.json` to `b9.json`, `/root/.local/share/emberloop-rs/settings.json`.
+* Incident records: `/root/.local/share/wick-loop/sessions/ses_6bfb0e87c52a/events/000000.jsonl`, `/root/.local/share/wick-loop/sessions/ses_6bfb0e87c52a/spill/blocks/b1.json` to `b9.json`, `/root/.local/share/wick-loop/settings.json`.
 * Code: `crates/proxy/src/compressor.rs`, `crates/proxy/src/server.rs`, `crates/proxy/src/nudge.rs`, `crates/proxy/src/marker.rs`, `crates/proxy/src/wire.rs`, `crates/api/src/state.rs`, `crates/prompts/src/defaults.rs`.
 * Doctrine: `crates/prompts/prompts/compress.md`, `nudge.first.md`, `nudge.pressure.md`, `nudge.emergency.md`, `nudge.tier2.md`, `nudge.tier3.md`, `policy.md`, `decompress.md`, `search_context.md`, all under `crates/prompts/prompts/`.
 * Reference design: the `billion-context` npm package (`bili`) 0.1.212, described in `docs/architecture.md:133-137`. Its configuration supplies `maxContextLimit`, `emergencyThresholdPercent`, `minCompressRange`, `nudgeGrowthTokens` and `preserveRecentMessages`; it has no token-based preserved tail, so D1b was this repository's own idea and is now rejected.

@@ -2,7 +2,7 @@
 
 ## Goal
 
-Run Sessions on `pi --mode acp` (pi-rust, pinned v0.12.11) with the OpenCode Go provider, so the User can use emberloop-rs for real and catch errors. Spec: `spec.md` P2-1.
+Run Sessions on `pi --mode acp` (pi-rust, pinned v0.12.11) with the OpenCode Go provider, so the User can use wick-loop for real and catch errors. Spec: `spec.md` P2-1.
 
 ## Facts (probed 2026-11-05, pi v0.12.11 musl, fake key, `--offline`, `--no-builtin-tools`)
 

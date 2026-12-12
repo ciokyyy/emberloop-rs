@@ -34,7 +34,7 @@ fn claude_code_request() -> Value {
         ],
         "tools": [
             {"name": "Bash", "description": "Run a command", "input_schema": {"type": "object"}},
-            {"name": "mcp__el__read", "description": "read", "input_schema": {"type": "object"}}
+            {"name": "mcp__wick__read", "description": "read", "input_schema": {"type": "object"}}
         ],
         "messages": [
             {"role": "user", "content": [{"type": "text", "text": "fix the bug"}]},

@@ -5,7 +5,6 @@ use std::sync::Arc;
 use api::{build_router, AppState};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use emberloop_core::events::{EventBus, EventKind, SessionEvent};
 use serde_json::json;
 use store::{
     ArchivalConfig, ArchivalSweeper, DataRoot, Project, ProjectsStore, SessionMeta, SessionState,
@@ -13,6 +12,7 @@ use store::{
 };
 use tempfile::tempdir;
 use tower::ServiceExt;
+use wick_core::events::{EventBus, EventKind, SessionEvent};
 
 async fn state(dir: &tempfile::TempDir) -> AppState {
     let data_root = DataRoot::new(dir.path());
@@ -127,7 +127,7 @@ async fn token_status_aggregates_active_archived_latency_and_tool_sinks() {
         "s-active",
         1,
         EventKind::ToolStarted,
-        json!({"id": "c1", "name": "mcp__el__execute", "input": {}}),
+        json!({"id": "c1", "name": "mcp__wick__execute", "input": {}}),
     );
     t1.at = nov_ms;
     let mut t1_chunk = SessionEvent::new(
@@ -141,7 +141,7 @@ async fn token_status_aggregates_active_archived_latency_and_tool_sinks() {
         "s-active",
         3,
         EventKind::ToolStarted,
-        json!({"id": "c2", "name": "mcp__el_read", "input": {"path": "a.rs"}}),
+        json!({"id": "c2", "name": "mcp__wick_read", "input": {"path": "a.rs"}}),
     );
     t1_el.at = nov_ms + 100;
     let mut t2 = SessionEvent::new(

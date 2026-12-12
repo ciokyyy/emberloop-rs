@@ -8,11 +8,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use emberloop_core::events::{EventKind, SessionEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use store::{Project, SessionMeta, SessionState};
 use utoipa::ToSchema;
+use wick_core::events::{EventKind, SessionEvent};
 
 use crate::models::ModelEntry;
 use crate::state::AppState;
@@ -446,7 +446,7 @@ fn build_system_status(
     runtime: RuntimeSummaryDto,
     force_refresh: bool,
 ) -> SystemStatusDto {
-    let version = option_env!("EMBERLOOP_BUILD_VERSION")
+    let version = option_env!("WICK_BUILD_VERSION")
         .unwrap_or(env!("CARGO_PKG_VERSION"))
         .to_string();
     let cores = std::thread::available_parallelism()
@@ -822,7 +822,7 @@ fn compute_proc_cpu(proc_info: &ProcRaw, host_total: u64) -> f64 {
 fn format_process_row(p: &ProcRaw, version: &str, cpu_percent: f64) -> ProcessRowDto {
     let (name, detail, state) = if p.pid == std::process::id() {
         (
-            "emberloop-daemon".into(),
+            "wick".into(),
             format!("v{version} · pid {}", p.pid),
             "Running",
         )
@@ -842,12 +842,8 @@ fn format_process_row(p: &ProcRaw, version: &str, cpu_percent: f64) -> ProcessRo
             "FigCraft MCP bridge".into(),
             "Healthy",
         )
-    } else if p.cmdline.contains("emberloop-daemon") && p.cmdline.contains(" mcp") {
-        (
-            "emberloop-mcp".into(),
-            "Session MCP bridge".into(),
-            "Running",
-        )
+    } else if p.cmdline.contains("wick") && p.cmdline.contains(" mcp") {
+        ("wick-mcp".into(), "Session MCP bridge".into(), "Running")
     } else if matches!(p.comm.as_str(), "claude" | "codex" | "pi") {
         (p.comm.clone(), "Harness worker".into(), "Working")
     } else {
@@ -1452,15 +1448,15 @@ fn percentile_p95(values: &mut [u64]) -> u64 {
 fn normalize_tool_name(raw: &str) -> String {
     let trimmed = raw.trim();
     let trimmed = trimmed
-        .strip_prefix("mcp__el__")
-        .or_else(|| trimmed.strip_prefix("mcp__el_"))
-        .or_else(|| trimmed.strip_prefix("mcp_el_"))
+        .strip_prefix("mcp__wick__")
+        .or_else(|| trimmed.strip_prefix("mcp__wick_"))
+        .or_else(|| trimmed.strip_prefix("mcp_wick_"))
         .unwrap_or(trimmed);
     let trimmed = trimmed
         .strip_prefix("mcp__")
         .and_then(|s| s.split("__").last())
         .unwrap_or(trimmed);
-    let trimmed = trimmed.strip_prefix("el_").unwrap_or(trimmed).trim();
+    let trimmed = trimmed.strip_prefix("wick_").unwrap_or(trimmed).trim();
     if trimmed.is_empty() {
         "tool".to_string()
     } else {

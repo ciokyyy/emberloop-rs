@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Cargo workspace containing all library and binary crates for emberloop-rs.
+Cargo workspace containing all library and binary crates for wick-loop.
 
 ## Child DOX Index
 

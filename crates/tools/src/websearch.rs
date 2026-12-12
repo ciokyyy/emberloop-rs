@@ -167,7 +167,7 @@ async fn search_brave(
     freshness: &str,
     domains: &[String],
 ) -> ToolResult<Vec<SearchResultItem>> {
-    let base = std::env::var("EL_BRAVE_ENDPOINT")
+    let base = std::env::var("WICK_EL_BRAVE_ENDPOINT")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| DEFAULT_BRAVE_ENDPOINT.to_string());
@@ -233,7 +233,7 @@ async fn search_exa(
     count: usize,
     domains: &[String],
 ) -> ToolResult<Vec<SearchResultItem>> {
-    let base = std::env::var("EL_EXA_ENDPOINT")
+    let base = std::env::var("WICK_EL_EXA_ENDPOINT")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| DEFAULT_EXA_ENDPOINT.to_string());

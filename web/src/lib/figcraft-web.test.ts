@@ -2,9 +2,9 @@ import { expect, it, vi } from 'vitest';
 import { downloadFigcraftFile, liveInvite } from './figcraft-web';
 
 it('joins the project through the same-origin WebSocket proxy, never the server key', () => {
-  const invite = new URL(liveInvite('figcraft://join?host=127.0.0.1:47900&file=design-one&token=edit-secret', 'https://emberloop.example'));
+  const invite = new URL(liveInvite('figcraft://join?host=127.0.0.1:47900&file=design-one&token=edit-secret', 'https://wick.example'));
   expect(invite.protocol).toBe('wss:');
-  expect(invite.host).toBe('emberloop.example');
+  expect(invite.host).toBe('wick.example');
   expect(invite.pathname).toBe('/api/figcraft/live');
   expect(invite.searchParams.get('file')).toBe('design-one');
   expect(invite.searchParams.get('token')).toBe('edit-secret');

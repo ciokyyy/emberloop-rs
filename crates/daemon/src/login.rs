@@ -16,11 +16,11 @@ use crate::claude_login::ClaudeLogin;
 use crate::codex::CodexLogin;
 use api::providers::{AccountView, LoginError, LoginView, ProviderLogin, ProviderView};
 use async_trait::async_trait;
-use emberloop_core::providers::{key_provider, KEY_PROVIDERS};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{oneshot, Mutex};
+use wick_core::providers::{key_provider, KEY_PROVIDERS};
 
 const ACCOUNT_ID: &str = "default";
 const LOGIN_TIMEOUT_SECS: u64 = 10 * 60;

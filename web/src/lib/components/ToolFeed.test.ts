@@ -58,7 +58,7 @@ it('keeps the last row closed (including running) while failed rows open by defa
 it('renders submit as its own row, agy intent on rows, and execute children when expanded', async () => {
   const view = render(ToolFeed, {
     runs: [
-      run('el_bash', { command: './scripts/tail.sh' }, 'started', {
+      run('wick_bash', { command: './scripts/tail.sh' }, 'started', {
         display: { title: 'Restarting wrangler tail in background' },
       }),
       run('execute', { code: 'import tools\ntools.read(path="src/lib.rs")\ntools.bash(command="cargo check")' }, 'ok', {

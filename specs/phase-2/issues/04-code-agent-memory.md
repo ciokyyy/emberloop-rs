@@ -4,7 +4,7 @@
 
 ## Goal
 
-Equip `emberloop-rs` with lightweight, branch-aware, filesystem-based memory specialized exclusively for coding agents. Avoid generic conversational memory, vector database daemons, and token bloat.
+Equip `wick-loop` with lightweight, branch-aware, filesystem-based memory specialized exclusively for coding agents. Avoid generic conversational memory, vector database daemons, and token bloat.
 
 Synthesizes:
 - **Matt Pocock (aihero.dev)**: Filesystem-backed state, secondary-source drift mitigation, progressive disclosure, navigation pointers over raw memory dumps.
@@ -79,7 +79,7 @@ No external databases, no background sidecars. Pure Rust file I/O inside `crates
 
 ---
 
-## 3. Integration Points in emberloop-rs
+## 3. Integration Points in wick-loop
 
 1. `crates/proxy/src/session.rs`: Injects `<environment-memory>` (max 150 tokens) during prompt preparation.
 2. `crates/proxy/src/review.rs`: Background review fork extracts candidate micro-skills when bash errors are resolved.

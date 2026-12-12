@@ -11,7 +11,7 @@ use crate::wire::{extract_core_contents, WireKind};
 /// The last part of the last turn is a tool result for `submit` that the api accepted.
 ///
 /// The harness calls the tool through a bridge that sends its own name and the real one in
-/// `args.ToolName`, and a newer harness names it `mcp__el__submit`, so both count as `submit`.
+/// `args.ToolName`, and a newer harness names it `mcp__wick__submit`, so both count as `submit`.
 pub fn accepted(wire: WireKind, request: &Value) -> bool {
     let Some(contents) = extract_core_contents(wire, request) else {
         return false;
@@ -55,7 +55,7 @@ fn is_submit(result: &Value, call: Option<&Value>) -> bool {
     named || bridged
 }
 
-/// `submit`, `mcp__el__submit` and `el_submit` all end in the tool's own name.
+/// `submit`, `mcp__wick__submit` and `wick_submit` all end in the tool's own name.
 fn is_submit_name(name: &str) -> bool {
     name.rsplit(['_', '-']).next() == Some("submit")
 }
@@ -235,7 +235,7 @@ mod tests {
 
     #[test]
     fn a_result_named_by_the_tool_ends_the_run() {
-        for name in ["submit", "mcp__el__submit", "el_submit"] {
+        for name in ["submit", "mcp__wick__submit", "wick_submit"] {
             assert!(accepted(
                 WireKind::Google,
                 &submit_turns(accepted_result(), name)
@@ -270,7 +270,7 @@ mod tests {
         let rejected = json!({ "result": "400 Bad Request: status must be done or blocked" });
         assert!(!accepted(
             WireKind::Google,
-            &submit_turns(rejected, "mcp__el__submit")
+            &submit_turns(rejected, "mcp__wick__submit")
         ));
         assert!(!accepted(
             WireKind::Google,
@@ -286,7 +286,7 @@ mod tests {
                 { "role": "assistant", "content": [{
                     "type": "tool_use",
                     "id": "toolu_1",
-                    "name": "mcp__el__submit",
+                    "name": "mcp__wick__submit",
                     "input": { "status": "done", "report": "r", "summary": "s" }
                 }]},
                 { "role": "user", "content": [

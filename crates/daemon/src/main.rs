@@ -1,8 +1,8 @@
 #![recursion_limit = "256"]
 
 use clap::Parser;
-use emberloop_daemon::{Cli, Command, Config};
 use tracing_subscriber::EnvFilter;
+use wick_daemon::{Cli, Command, Config};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -22,7 +22,7 @@ async fn main() -> anyhow::Result<()> {
             global_skills,
             project_tools,
         }) => {
-            emberloop_daemon::run_mcp(
+            wick_daemon::run_mcp(
                 root,
                 spill,
                 config.config_root.clone(),
@@ -36,9 +36,9 @@ async fn main() -> anyhow::Result<()> {
             limit,
             session,
             out,
-        }) => emberloop_daemon::digest::run(
+        }) => wick_daemon::digest::run(
             &config,
-            emberloop_daemon::digest::DigestArgs {
+            wick_daemon::digest::DigestArgs {
                 since,
                 limit,
                 session,
@@ -54,9 +54,8 @@ async fn main() -> anyhow::Result<()> {
             major,
             next_version,
         }) => {
-            emberloop_daemon::run_update(emberloop_daemon::UpdateRequest {
-                manifest_url: manifest
-                    .unwrap_or_else(emberloop_daemon::update::default_manifest_url),
+            wick_daemon::run_update(wick_daemon::UpdateRequest {
+                manifest_url: manifest.unwrap_or_else(wick_daemon::update::default_manifest_url),
                 session,
                 check,
                 rollback,
@@ -67,6 +66,6 @@ async fn main() -> anyhow::Result<()> {
             })
             .await
         }
-        None => emberloop_daemon::Daemon::open(config).await?.serve().await,
+        None => wick_daemon::Daemon::open(config).await?.serve().await,
     }
 }

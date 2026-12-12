@@ -5,10 +5,10 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use emberloop_core::toolset::{self, Advertise, Availability, Entry, Role, Surface};
 use rmcp::model::Tool;
 use serde_json::{Map, Value};
 use tools::{McpServer, ToolConfig, Toolbox};
+use wick_core::toolset::{self, Advertise, Availability, Entry, Role, Surface};
 
 /// The descriptions the daemon hands the server: every `tool.<name>.description` id.
 fn prompt_descriptions() -> HashMap<String, String> {
@@ -242,7 +242,7 @@ fn read_path_names_every_form_read_accepts() {
         .as_str()
         .unwrap_or_default()
         .to_string();
-    for form in ["directory", "URL", "el://skills", "el://docs"] {
+    for form in ["directory", "URL", "wick://skills", "wick://docs"] {
         assert!(path.contains(form), "read path text lacks {form}: {path}");
     }
 }

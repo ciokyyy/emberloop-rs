@@ -126,7 +126,7 @@ describe('background notices', () => {
   const note = (route: FeedItem['route'] = 'injected'): FeedItem => ({
     id: 'bg1',
     kind: 'notice',
-    text: 'background bg_1a2b exited (0)\nlog: /root/.local/share/emberloop-rs/sessions/ses_1/spill/bg_1a2b.log',
+    text: 'background bg_1a2b exited (0)\nlog: /root/.local/share/wick-loop/sessions/ses_1/spill/bg_1a2b.log',
     route
   });
 

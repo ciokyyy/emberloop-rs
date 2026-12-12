@@ -1,9 +1,9 @@
-use emberloop_core::events::SessionEvent;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
+use wick_core::events::SessionEvent;
 
 const ZSTD_LEVEL: i32 = 7;
 const BIG_TEXT: usize = 64 * 1024;

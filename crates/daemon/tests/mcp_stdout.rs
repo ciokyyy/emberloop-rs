@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 #[test]
 fn mcp_stdout_carries_only_json_rpc_even_with_rust_log() {
     let dir = tempfile::tempdir().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_emberloop-daemon"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_wick"))
         .args(["mcp", "--root"])
         .arg(dir.path())
         .arg("--spill")

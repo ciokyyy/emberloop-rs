@@ -1,12 +1,12 @@
 use crate::archive_db::ArchiveDb;
 use crate::blocks::BlockWindow;
-use emberloop_core::events::{EventKind, SessionEvent};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex;
+use wick_core::events::{EventKind, SessionEvent};
 
 const DEFAULT_SEGMENT_BYTES: u64 = 4 * 1024 * 1024;
 const RING_CAPACITY: usize = 200;
@@ -164,7 +164,7 @@ impl EventLog {
             segment.bytes += line.len() as u64;
         }
 
-        let is_prompt = matches!(event.kind, emberloop_core::events::EventKind::Prompt);
+        let is_prompt = matches!(event.kind, wick_core::events::EventKind::Prompt);
         if is_prompt {
             state.turn += 1;
             let turn = state.turn;

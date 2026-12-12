@@ -148,7 +148,7 @@ pub fn installed(cli: &str) -> bool {
 
 /// Where `scripts/install-craft-web` puts each app's web editor; the daemon serves it at `/craft`.
 pub fn web_root() -> std::path::PathBuf {
-    std::env::var_os("EMBERLOOP_CRAFT_WEB").map_or_else(
+    std::env::var_os("WICK_CRAFT_WEB").map_or_else(
         || std::path::PathBuf::from("/usr/local/share/craft"),
         std::path::PathBuf::from,
     )

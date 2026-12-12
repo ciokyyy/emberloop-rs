@@ -29,7 +29,7 @@ Remove the reviewer-only startup exclusion. Keep the existing update selection a
 
 ## Verification
 
-- Red: `cargo test -p emberloop-daemon --test acceptance planned_update_resumes_active_agents_and_reviewers_but_not_idle_reviewers -- --exact --nocapture` fails with `post-update continuation missing`: the ordinary Session receives `continue` on `saved-ordinary`, but both reviewer captures are empty.
+- Red: `cargo test -p wick-daemon --test acceptance planned_update_resumes_active_agents_and_reviewers_but_not_idle_reviewers -- --exact --nocapture` fails with `post-update continuation missing`: the ordinary Session receives `continue` on `saved-ordinary`, but both reviewer captures are empty.
 - Green after deleting the eight-line exclusion: the same regression passes in 0.54s, checks exactly one continuation per active Session with its existing token, verifies the requester's update prompt, and leaves an idle reviewer untouched.
 - Focused daemon checks: 51 library tests, 9 acceptance tests, and 16 runner tests passed. `cargo fmt --all -- --check` and `git diff --check` pass.
 - Required check: `scripts/check` exited 0 and passed cleanly in 36s. The unchanged web inputs used the normal green-cache skip. Generated OpenAPI/client files are unchanged.
@@ -42,7 +42,7 @@ Remove the reviewer-only startup exclusion. Keep the existing update selection a
 
 ## Release and live probe preparation
 
-- `EMBERLOOP_HOME=/root/.local/share/emberloop-rs HOME=/root scripts/release` exited 0. Candidate version `0.0.72`, SHA256 `37806a3a7bee17492f81f24504fa771ee8d90cd34b373643a80da170042643d3`. This local build includes pre-existing checkout changes; no commit or publication was made.
+- `WICK_HOME=/root/.local/share/wick-loop HOME=/root scripts/release` exited 0. Candidate version `0.0.72`, SHA256 `37806a3a7bee17492f81f24504fa771ee8d90cd34b373643a80da170042643d3`. This local build includes pre-existing checkout changes; no commit or publication was made.
 - Dedicated probe parent: `ses_69fba00e3e33`. Its real Spec reviewer `ses_eaa36cb1f2f1` and Standards reviewer `ses_324c2abfb4fc` both reached `background wait(timeout=600)` at event seq 15, waiting on one bounded `sleep 180` each. Both use `gemini-3.8-flash` and already have saved resume tokens. No source changes are requested from the probes.
 - Idle controls immediately before update: Spec `ses_9fba548ed3f1` last event seq 197, Standards `ses_8a24a030274d` last event seq 164; both status `idle`.
 - Pre-update resume-token SHA256: active Spec `1a2bc75d851cb55076a54a6645748e8f9874856c9c3aa1e19f8690d8d7bc4dd6`; active Standards `96f8e6c053096ea95efb3fa510eeabbd318f9d29fc968d71fa12d277f0bbbd0c`. Compare after restart without exposing raw resume tokens.
@@ -50,7 +50,7 @@ Remove the reviewer-only startup exclusion. Keep the existing update selection a
 
 ## Installed release and live results
 
-- Installed `0.0.72`: `current -> releases/0.0.72`, installed binary `--version`, `/api/version`, and serving PID `3597828` executable `/root/.local/share/emberloop-rs/releases/0.0.72/emberloop-daemon` all agree. Installed binary SHA256 matches the release candidate above.
+- Installed `0.0.72`: `current -> releases/0.0.72`, installed binary `--version`, `/api/version`, and serving PID `3597828` executable `/root/.local/share/wick-loop/releases/0.0.72/wick` all agree. Installed binary SHA256 matches the release candidate above.
 - Both active reviewers resumed automatically without a manual prompt. Their Session IDs and resume-token hashes match the pre-update baseline. Both returned idle and delivered separate `done` reports to the dedicated parent: Spec `submit_e2d820aabe1b` with `LIVE_UPDATE_RESUME_SPEC_OK`; Standards `submit_6c887d24e38b` with `LIVE_UPDATE_RESUME_STANDARDS_OK`. Report delivery states are both `delivered`.
 - Idle controls remained idle with no new events: Spec seq `197`, Standards seq `164`. Planned updates now resume active reviewers through the existing path without waking idle reviewers.
 - No original incident records or stale tool rows were repaired. No commit or publication was made; this ticket remains open for the user. Final `git diff --check` passed.

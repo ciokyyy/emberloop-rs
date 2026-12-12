@@ -18,7 +18,7 @@ use tools::mcpclient::{McpRegistry, WithinError};
 fn fake(log: &Path, extra: Value) -> Value {
     let mut entry = json!({
         "command": env!("CARGO_BIN_EXE_fake-mcp"),
-        "env": {"FAKE_MCP_START_LOG": log.to_string_lossy()},
+        "env": {"WICK_FAKE_MCP_START_LOG": log.to_string_lossy()},
     });
     if let Value::Object(extra) = extra {
         for (key, value) in extra {
@@ -240,7 +240,7 @@ async fn a_dead_shared_server_is_started_again_by_the_next_call() {
     let log = dir.path().join("starts.log");
     let config = config(
         dir.path(),
-        json!({"fake": fake(&log, json!({"env": {"FAKE_MCP_EXIT_AFTER": "1"}}))}),
+        json!({"fake": fake(&log, json!({"env": {"WICK_WICK_FAKE_MCP_EXIT_AFTER": "1"}}))}),
     );
     let root = root(dir.path(), "project");
     let host = host(dir.path(), &config);
@@ -342,7 +342,7 @@ async fn a_slow_first_listing_answers_warming() {
     let log = dir.path().join("starts.log");
     let config = config(
         dir.path(),
-        json!({"slow": fake(&log, json!({"env": {"FAKE_MCP_DELAY_MS": "1200"}}))}),
+        json!({"slow": fake(&log, json!({"env": {"WICK_FAKE_MCP_DELAY_MS": "1200"}}))}),
     );
     let root = root(dir.path(), "project");
     let link = HostLink::new(serve(host(dir.path(), &config), root).await);
@@ -422,7 +422,7 @@ fn project_env(tools: &[&str]) -> BTreeMap<String, String> {
         .iter()
         .map(|name| json!({"name": name, "description": "", "inputSchema": {"type": "object"}}))
         .collect();
-    BTreeMap::from([("FAKE_MCP_TOOLS".to_string(), json!(tools).to_string())])
+    BTreeMap::from([("WICK_FAKE_MCP_TOOLS".to_string(), json!(tools).to_string())])
 }
 
 #[tokio::test]

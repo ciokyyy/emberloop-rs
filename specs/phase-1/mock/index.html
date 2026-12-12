@@ -1,7 +1,7 @@
-<title>Emberloop Rust Mock</title>
+<title>Wick Rust Mock</title>
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <style>
-/* Layout: dark-only app shell copied from the current Emberloop tokens (app.css). Sidebar | feed | composer. */
+/* Layout: dark-only app shell copied from the current Wick tokens (app.css). Sidebar | feed | composer. */
 :root{
   color-scheme:dark;
   --s0:#212121;--s1:#2a2a2a;--s2:#2f2f2f;--s3:#383838;--side:#171717;
@@ -66,7 +66,7 @@ dialog::backdrop{background:#000a}
   <!-- Sidebar -->
   <aside id="side" class="flex flex-col w-[280px] shrink-0 border-r" style="background:var(--side);border-color:var(--bd)">
     <div class="flex items-center justify-between px-4 pt-4 pb-3">
-      <div class="font-semibold tracking-tight">Emberloop <span class="chip ml-1">rust</span></div>
+      <div class="font-semibold tracking-tight">Wick <span class="chip ml-1">rust</span></div>
     </div>
     <div class="px-3 pb-2"><button class="btn btn-pri w-full" onclick="openNew()">New session</button></div>
     <nav id="tree" class="scroll flex-1 px-2 pb-2" aria-label="Projects and sessions"></nav>
@@ -198,7 +198,7 @@ const dlg=$('dlg');
 
 /* ---------- data (examples) ---------- */
 const projects=[
-  {id:'p1',name:'emberloop',root:'/home/cioky/Projects/emberloop'},
+  {id:'p1',name:'wick',root:'/home/cioky/~/Projects/emberloop'},
   {id:'p2',name:'dotfiles',root:'/home/cioky/Projects/dotfiles'}];
 const sessions=[
   {id:'s1',pid:'p1',title:'Fix token refresh race in auth',status:'idle',ago:'2m'},

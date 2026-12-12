@@ -20,7 +20,7 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-emberloop-core = { package = "emberloop-core", path = "crates/core" }
+wick-core = { package = "wick-core", path = "crates/core" }
 store = { path = "crates/store" }
 harness = { path = "crates/harness" }
 harness-acp = { path = "crates/harness-acp" }

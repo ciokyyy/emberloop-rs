@@ -45,7 +45,7 @@ impl McpServer {
     }
 
     pub fn tools(&self) -> Vec<Tool> {
-        emberloop_core::toolset::mcp()
+        wick_core::toolset::mcp()
             .filter(|entry| self.advertises(entry))
             .filter_map(|entry| {
                 let mut description = self
@@ -56,7 +56,7 @@ impl McpServer {
                 if entry.name == "execute" && self.toolbox.execute_only() {
                     description.push_str(&self.execute_only_stubs());
                 }
-                let schema = emberloop_core::toolset::schema_json(entry.name)?
+                let schema = wick_core::toolset::schema_json(entry.name)?
                     .as_object()?
                     .clone();
                 Some(Tool::new(entry.name, description, Arc::new(schema)))
@@ -64,7 +64,7 @@ impl McpServer {
             .collect()
     }
 
-    fn advertises(&self, entry: &emberloop_core::toolset::Entry) -> bool {
+    fn advertises(&self, entry: &wick_core::toolset::Entry) -> bool {
         if !self.toolbox.tool_available(entry.name) {
             return false;
         }
@@ -73,20 +73,20 @@ impl McpServer {
                 || (entry.name == "submit" && self.toolbox.is_subagent());
         }
         match entry.advertise {
-            emberloop_core::toolset::Advertise::Always => true,
-            emberloop_core::toolset::Advertise::Never => false,
-            emberloop_core::toolset::Advertise::WhenMissing(other) => {
+            wick_core::toolset::Advertise::Always => true,
+            wick_core::toolset::Advertise::Never => false,
+            wick_core::toolset::Advertise::WhenMissing(other) => {
                 !self.toolbox.tool_available(other)
             }
         }
     }
 
     fn execute_only_stubs(&self) -> String {
-        let stubs: Vec<String> = emberloop_core::toolset::mcp()
+        let stubs: Vec<String> = wick_core::toolset::mcp()
             .filter(|entry| self.toolbox.tool_available(entry.name) && !self.advertises(entry))
-            .filter(|entry| !matches!(entry.advertise, emberloop_core::toolset::Advertise::Never))
+            .filter(|entry| !matches!(entry.advertise, wick_core::toolset::Advertise::Never))
             .map(|entry| {
-                let params = emberloop_core::toolset::schema_json(entry.name)
+                let params = wick_core::toolset::schema_json(entry.name)
                     .and_then(|schema| schema.get("properties")?.as_object())
                     .map(|props| props.keys().cloned().collect::<Vec<_>>().join(", "))
                     .unwrap_or_default();
@@ -176,9 +176,8 @@ impl McpServer {
 
 impl ServerHandler for McpServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_server_info(
-            Implementation::new("emberloop-tools", env!("CARGO_PKG_VERSION")),
-        )
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("wick-tools", env!("CARGO_PKG_VERSION")))
     }
 
     async fn list_tools(

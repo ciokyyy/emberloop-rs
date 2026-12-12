@@ -5,10 +5,6 @@ use crate::idle::{self, Activity, Clock, SystemClock, DEFAULT_IDLE_TIMEOUT};
 use crate::tooldisplay::ToolTracker;
 use api::driver::SessionDriver;
 use api::routes::PromptImageDto;
-use emberloop_core::events::{EventBus, EventKind, SessionEvent};
-use emberloop_core::steer::{
-    deliver_idle, SteerEntry, SteerImage, SteerKind, SteerQueue, SteerQueues, SteerWaker,
-};
 use futures::StreamExt;
 use harness::{Harness, HarnessEvent, HarnessSession, PromptImage};
 use prompts::PromptStore;
@@ -17,6 +13,10 @@ use std::sync::Mutex as StdMutex;
 use std::time::{Duration, Instant};
 use store::{DataRoot, EventLog, ProjectsStore, SessionMeta, SessionsStore};
 use tokio::sync::{Mutex, RwLock};
+use wick_core::events::{EventBus, EventKind, SessionEvent};
+use wick_core::steer::{
+    deliver_idle, SteerEntry, SteerImage, SteerKind, SteerQueue, SteerQueues, SteerWaker,
+};
 
 const IDLE_CHECK_EVERY: Duration = Duration::from_secs(30);
 const BACKGROUND_CHECK_EVERY: Duration = Duration::from_secs(2);
@@ -1104,7 +1104,7 @@ async fn apply_pending_update(
     }
 }
 
-/// An `emberloop update` run from a terminal only queues; this picks it up while the daemon is
+/// An `wick update` run from a terminal only queues; this picks it up while the daemon is
 /// idle. The first pass also covers a request queued while the daemon was down.
 #[allow(clippy::disallowed_methods)]
 fn watch_updates(
@@ -1133,9 +1133,9 @@ fn restart_into(root: &std::path::Path) {
 mod tests {
     use super::{map_event, retry_status};
     use crate::tooldisplay::ToolTracker;
-    use emberloop_core::events::EventKind;
     use harness::HarnessEvent;
     use std::path::Path;
+    use wick_core::events::EventKind;
 
     #[test]
     fn a_harness_retry_banner_becomes_a_status_notice_not_prose() {

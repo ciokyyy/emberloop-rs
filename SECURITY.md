@@ -1,6 +1,6 @@
 # Security Policy
 
-emberloop-rs is a local daemon that runs coding agents with your provider
+wick-loop is a local daemon that runs coding agents with your provider
 accounts, so a vulnerability here can reach your files and your credentials.
 
 ## Supported versions

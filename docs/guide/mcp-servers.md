@@ -4,7 +4,7 @@ Extra MCP servers reach a Session through the `execute` tool, never as separate 
 
 ## The mcp.json entry
 
-Edit `<config-root>/mcp.json` (default `~/.config/emberloop-rs/mcp.json`; `--config-root` moves it). Each entry gives exactly one of `command` (a local stdio process) or `url` (a remote server):
+Edit `<config-root>/mcp.json` (default `~/.config/wick-loop/mcp.json`; `--config-root` moves it). Each entry gives exactly one of `command` (a local stdio process) or `url` (a remote server):
 
 ```json
 {
@@ -57,7 +57,7 @@ Every change rewrites `mcp.json` atomically (a temp file, then a rename), so a c
 
 A `url` entry whose server asks for OAuth can log in from the MCP tools tab, so no token is pasted and it refreshes without you. The daemon runs the OAuth 2.1 authorization-code flow with PKCE and dynamic client registration, so no client id is needed.
 
-1. In Settings, set **Base URL** to the address your browser reaches the daemon at, such as `https://agent.example.com`. The redirect is `<Base URL>/api/mcp/oauth/callback`. Use `https`: providers usually refuse an `http` redirect address. Emberloop never publishes that address itself; run `tailscale serve` or your own proxy for it. With no Base URL, Log in answers 409 `Set Base URL in Settings before logging in to an MCP server.`
+1. In Settings, set **Base URL** to the address your browser reaches the daemon at, such as `https://agent.example.com`. The redirect is `<Base URL>/api/mcp/oauth/callback`. Use `https`: providers usually refuse an `http` redirect address. Wick never publishes that address itself; run `tailscale serve` or your own proxy for it. With no Base URL, Log in answers 409 `Set Base URL in Settings before logging in to an MCP server.`
 2. Add the server with a `url` and no `Authorization` header, then press **Log in** on its row. A tab opens on the provider's consent page. After you approve, the browser lands on the callback page and the row shows **Log out**.
 3. Call the server as usual. An expired token is refreshed on the next connection. **Log out** deletes the tokens.
 
@@ -82,4 +82,4 @@ The daemon adds a gated entry to `mcp.json` for every Craft app and for `figcraf
 - `web` is the app's own editor at `/craft/<app>/` on the daemon, or empty when its bundle is not installed.
 - `installed` says whether the app's CLI is on `PATH`.
 
-The app's row links to `web` when set, and to `url` otherwise. To install the editors, run `scripts/install-craft-web [app...]`. It unpacks each app's release web bundle under `/usr/local/share/craft`; `EMBERLOOP_CRAFT_WEB` changes that directory for the script and the daemon.
+The app's row links to `web` when set, and to `url` otherwise. To install the editors, run `scripts/install-craft-web [app...]`. It unpacks each app's release web bundle under `/usr/local/share/craft`; `WICK_CRAFT_WEB` changes that directory for the script and the daemon.

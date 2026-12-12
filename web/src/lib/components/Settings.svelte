@@ -432,7 +432,7 @@
           {/each}
         </div>
         <h4 class="px-1 pt-2 text-[13px] font-semibold text-fg-1">Goldfish reviewers</h4>
-        <p class="px-1 text-[12px] text-fg-3">Ladders for goldfish reviewers. Use a model family different from your main model, so reviewers do not share its blind spots. Emberloop cannot enforce this. An empty ladder uses the matching subagent ladder.</p>
+        <p class="px-1 text-[12px] text-fg-3">Ladders for goldfish reviewers. Use a model family different from your main model, so reviewers do not share its blind spots. Wick cannot enforce this. An empty ladder uses the matching subagent ladder.</p>
         <div class="grid gap-3 sm:grid-cols-2">
           {#each tiers as tier (tier.key)}
             <div class="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-surface-1 p-3.5">

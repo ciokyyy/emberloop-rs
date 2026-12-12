@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-use emberloop_core::events::{EventKind, SessionEvent};
 use store::archive::{ArchivalConfig, ArchivalSweeper};
 use store::{DataRoot, EventLog, SessionMeta, SessionsStore};
 use tempfile::tempdir;
+use wick_core::events::{EventKind, SessionEvent};
 
 const DAY: u64 = 24 * 60 * 60 * 1000;
 

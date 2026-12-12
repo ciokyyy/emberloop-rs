@@ -60,7 +60,7 @@
     return last.replace(/\.git$/, '');
   }
 
-  const CLONE_LOCATION = 'emberloop.cloneLocation';
+  const CLONE_LOCATION = 'wick.cloneLocation';
 
   async function defaultLocation() {
     const stored = localStorage.getItem(CLONE_LOCATION);

@@ -2,9 +2,9 @@
 use super::{notify_failure, prompt_child_raw, Error, Supervisor};
 use crate::state::AppState;
 use axum::http::StatusCode;
-use emberloop_core::events::{EventKind, SessionEvent};
 use std::sync::Arc;
 use tokio::sync::Notify;
+use wick_core::events::{EventKind, SessionEvent};
 
 pub(crate) const CONTINUATION_PROMPT: &str = "The previous model attempt was interrupted after partial progress. Continue the same task from the existing conversation history without repeating completed work.";
 

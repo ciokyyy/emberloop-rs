@@ -1,10 +1,10 @@
 """Drive the live FigCraft session. Usage: python3 .tmp/fig.py .tmp/cmds.json"""
 import json, os, subprocess, sys, time
 
-root = "/root/projects/emberloop-rs"
+root = "/root/projects/wick-loop"
 env = dict(os.environ,
-           FIGCRAFT_LIVE_DIR="/root/.config/emberloop-rs/figcraft/projects",
-           FIGCRAFT_SERVER_DATA="/root/.config/emberloop-rs/figcraft/server")
+           FIGCRAFT_LIVE_DIR="/root/.config/wick-loop/figcraft/projects",
+           FIGCRAFT_SERVER_DATA="/root/.config/wick-loop/figcraft/server")
 link = json.load(open(env["FIGCRAFT_LIVE_DIR"] +
                       "/db0200ecd78ef370a30cbf5b3b5547ee990f733a3a4926e80194b91c8e108907.json"))["link"]
 p = subprocess.Popen(["figcraft-cli", "mcp"], cwd=root, env=env, stdin=subprocess.PIPE,

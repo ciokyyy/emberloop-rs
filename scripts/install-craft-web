@@ -2,7 +2,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 table="$root/scripts/verify-craft.tsv"
-dest=${EMBERLOOP_CRAFT_WEB:-/usr/local/share/craft}
+dest=${WICK_CRAFT_WEB:-/usr/local/share/craft}
 want=("$@")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

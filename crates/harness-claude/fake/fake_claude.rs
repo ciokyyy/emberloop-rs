@@ -11,10 +11,10 @@ extern "C" fn on_sigint(_: libc::c_int) {
     INTERRUPTED.store(true, Ordering::SeqCst);
 }
 
-const INIT: &str = r#"{"type":"system","subtype":"init","session_id":"fake-session","model":"fake-model","tools":[],"mcp_servers":[{"name":"el","status":"connected","source":"dynamic"}]}"#;
+const INIT: &str = r#"{"type":"system","subtype":"init","session_id":"fake-session","model":"fake-model","tools":[],"mcp_servers":[{"name":"wick","status":"connected","source":"dynamic"}]}"#;
 
 fn main() {
-    let mode = std::env::var("FAKE_CLAUDE_MODE").unwrap_or_else(|_| "ok".into());
+    let mode = std::env::var("WICK_FAKE_CLAUDE_MODE").unwrap_or_else(|_| "ok".into());
     let dir = std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default();
     log_run(&dir);
     match mode.as_str() {
@@ -49,7 +49,7 @@ fn main() {
 }
 
 fn log_run(dir: &str) {
-    let Ok(log) = std::env::var("FAKE_CLAUDE_LOG") else {
+    let Ok(log) = std::env::var("WICK_FAKE_CLAUDE_LOG") else {
         return;
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -57,7 +57,7 @@ fn log_run(dir: &str) {
     if let Ok(base) = std::env::var("ANTHROPIC_BASE_URL") {
         report["anthropic_base_url"] = base.into();
     }
-    if let Ok(session) = std::env::var("FAKE_CLAUDE_SESSION") {
+    if let Ok(session) = std::env::var("WICK_FAKE_CLAUDE_SESSION") {
         report["session"] = session.into();
     }
     if let Ok(mut file) = std::fs::OpenOptions::new()
@@ -103,7 +103,7 @@ fn serve(line_rx: &mpsc::Receiver<String>, delayed: bool, crash: bool) {
 fn answer(text: &str, turns: i32, line_rx: &mpsc::Receiver<String>) -> Option<String> {
     if text.starts_with("tool:") {
         emit(&format!(
-            r#"{{"type":"assistant","message":{{"role":"assistant","content":[{{"type":"tool_use","id":"tool-{turns}","name":"mcp__el__todo","input":{{"text":{}}}}}]}}}}"#,
+            r#"{{"type":"assistant","message":{{"role":"assistant","content":[{{"type":"tool_use","id":"tool-{turns}","name":"mcp__wick__todo","input":{{"text":{}}}}}]}}}}"#,
             serde_json::to_string(text).unwrap_or_default()
         ));
     } else if text.starts_with("spin:") {
@@ -135,7 +135,7 @@ fn answer(text: &str, turns: i32, line_rx: &mpsc::Receiver<String>) -> Option<St
 }
 
 fn interrupted() {
-    if std::env::var("FAKE_CLAUDE_MODE").as_deref() == Ok("interrupt-exits") {
+    if std::env::var("WICK_FAKE_CLAUDE_MODE").as_deref() == Ok("interrupt-exits") {
         emit(
             r#"{"type":"result","subtype":"error_during_execution","is_error":true,"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":2}}"#,
         );

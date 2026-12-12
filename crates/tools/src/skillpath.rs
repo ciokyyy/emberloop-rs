@@ -1,7 +1,7 @@
 //! Skill path grammar, identity and write rules for `read`, `edit` and `write`.
 //!
-//! `el://skills/<root>/<name>/<rel>` names a file under a skill root; the short form
-//! `el://skills/<name>/<rel>` only reads, resolving the project root first. Any other path is a
+//! `wick://skills/<root>/<name>/<rel>` names a file under a skill root; the short form
+//! `wick://skills/<name>/<rel>` only reads, resolving the project root first. Any other path is a
 //! disk path and takes no skill rules.
 
 use std::fs;
@@ -42,12 +42,14 @@ pub enum SkillPath {
     },
 }
 
-/// What `parse` accepted: bare `el://skills`, or one skill.
+/// What `parse` accepted: bare `wick://skills`, or one skill.
 pub fn parse(raw: &str) -> Option<SkillPath> {
     let raw = raw.trim();
-    let rest = if let Some(rest) = raw.strip_prefix("el://skills") {
+    let rest = if let Some(rest) = raw.strip_prefix("wick://skills") {
         rest
     } else if let Some(rest) = raw.strip_prefix("skills://") {
+        rest
+    } else if let Some(rest) = raw.strip_prefix("el://skills") {
         rest
     } else {
         let rest = raw.strip_prefix("skill:")?;
@@ -91,8 +93,8 @@ pub fn parse(raw: &str) -> Option<SkillPath> {
 /// The root-named form a write must use.
 fn root_named_required() -> ToolError {
     ToolError::msg(
-        "change a skill through its root-named path, el://skills/global/<name>/... or \
-         el://skills/project/<name>/...",
+        "change a skill through its root-named path, wick://skills/global/<name>/... or \
+         wick://skills/project/<name>/...",
     )
 }
 
@@ -121,7 +123,7 @@ fn root_dir(toolbox: &Toolbox, root: Root) -> ToolResult<PathBuf> {
 pub fn resolve(toolbox: &Toolbox, target: &SkillPath) -> ToolResult<Resolved> {
     let SkillPath::Item { root, name, rel } = target else {
         return Err(ToolError::msg(
-            "el://skills is the index; read el://skills/<name> instead",
+            "wick://skills is the index; read wick://skills/<name> instead",
         ));
     };
     if !skills::valid_name(name) {
@@ -214,7 +216,7 @@ fn safe_rel(dir: &Path, rel: &str) -> ToolResult<PathBuf> {
 
 pub fn display(resolved: &Resolved) -> String {
     format!(
-        "el://skills/{}/{}/{}",
+        "wick://skills/{}/{}/{}",
         resolved.root.label(),
         resolved.name,
         resolved.rel
@@ -240,10 +242,10 @@ impl Op {
 }
 
 /// An edit or write target: `Some` for a root-named skill path, `None` for a disk path, and an
-/// error for the short form and every other `el://`, `skills://` or `skill:` path.
+/// error for the short form and every other `wick://`, `skills://` or `skill:` path.
 pub fn writable(toolbox: &Toolbox, raw: &str) -> ToolResult<Option<Resolved>> {
     let Some(target) = parse(raw) else {
-        return if ["el://", "skills://", "skill:"]
+        return if ["wick://", "skills://", "el://", "skill:"]
             .iter()
             .any(|scheme| raw.trim().starts_with(scheme))
         {
@@ -422,7 +424,7 @@ mod tests {
     #[test]
     fn parse_norms_the_root_the_aliases_and_the_default_rel() {
         assert_eq!(
-            parse("el://skills/global/ember-flow"),
+            parse("wick://skills/global/ember-flow"),
             Some(SkillPath::Item {
                 root: Some(Root::Global),
                 name: "ember-flow".to_string(),
@@ -438,6 +440,14 @@ mod tests {
             })
         );
         assert_eq!(
+            parse("el://skills/global/ember-flow"),
+            Some(SkillPath::Item {
+                root: Some(Root::Global),
+                name: "ember-flow".to_string(),
+                rel: "SKILL.md".to_string()
+            })
+        );
+        assert_eq!(
             parse("skill://flow"),
             Some(SkillPath::Item {
                 root: None,
@@ -445,16 +455,16 @@ mod tests {
                 rel: "SKILL.md".to_string()
             })
         );
-        assert_eq!(parse("el://skills"), Some(SkillPath::Index));
-        assert_eq!(parse("el://docs/config"), None);
+        assert_eq!(parse("wick://skills"), Some(SkillPath::Index));
+        assert_eq!(parse("wick://docs/config"), None);
         assert_eq!(parse("/tmp/skill/SKILL.md"), None);
     }
 
     #[test]
     fn a_bare_root_is_not_a_skill_and_a_skill_named_like_one_keeps_the_root() {
-        assert_eq!(parse("el://skills/global"), None);
+        assert_eq!(parse("wick://skills/global"), None);
         assert_eq!(
-            parse("el://skills/global/global/SKILL.md"),
+            parse("wick://skills/global/global/SKILL.md"),
             Some(SkillPath::Item {
                 root: Some(Root::Global),
                 name: "global".to_string(),
@@ -486,7 +496,7 @@ mod tests {
         fs::create_dir_all(tmp.path().join("skills")).unwrap();
         std::os::unix::fs::symlink(&real, tmp.path().join("skills/linked")).unwrap();
         let toolbox = toolbox(tmp.path());
-        let resolved = resolve(&toolbox, &parse("el://skills/global/linked").unwrap()).unwrap();
+        let resolved = resolve(&toolbox, &parse("wick://skills/global/linked").unwrap()).unwrap();
         assert_eq!(resolved.path, tmp.path().join("skills/linked/SKILL.md"));
         assert_eq!(
             resolved.key,
@@ -498,7 +508,7 @@ mod tests {
     fn a_new_skill_may_not_take_a_root_name() {
         let tmp = tempfile::tempdir().unwrap();
         let toolbox = toolbox(tmp.path());
-        let resolved = resolve(&toolbox, &parse("el://skills/project/project").unwrap()).unwrap();
+        let resolved = resolve(&toolbox, &parse("wick://skills/project/project").unwrap()).unwrap();
         let error = check_write(
             &toolbox,
             &resolved,
@@ -514,18 +524,18 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let toolbox = toolbox(tmp.path());
         for path in [
-            "el://docs/config",
+            "wick://docs/config",
             "skills://docs/config",
             "skill:docs/config",
         ] {
             let error = writable(&toolbox, path).unwrap_err().to_string();
             assert!(
-                error.contains("el://skills/global/<name>/..."),
+                error.contains("wick://skills/global/<name>/..."),
                 "{path}: {error}"
             );
         }
         assert!(writable(&toolbox, "/tmp/notes.md").unwrap().is_none());
-        assert!(writable(&toolbox, "el://skills/global/flow")
+        assert!(writable(&toolbox, "wick://skills/global/flow")
             .unwrap()
             .is_some());
     }

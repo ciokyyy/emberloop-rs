@@ -21,7 +21,7 @@ it('names the Project in the header select instead of a brand heading', () => {
     ],
     projectId: 'p',
   });
-  expect(screen.queryByText('Emberloop')).toBeNull();
+  expect(screen.queryByText('Wick')).toBeNull();
   expect(screen.getByRole('combobox').textContent).toContain('Pi');
 });
 

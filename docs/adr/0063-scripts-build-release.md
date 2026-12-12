@@ -1,6 +1,6 @@
 # Icons and releases are rendered and stamped, never hand-edited
 
-The installable app's icons are generated from `docs/logo.png` with the platform's own mask rules, so every platform crop keeps the mark on colour, and the release writes a raw binary plus the manifest `emberloop update` reads. Both are reproducible: `--check` fails when a committed artefact differs from a fresh render.
+The installable app's icons are generated from `docs/logo.png` with the platform's own mask rules, so every platform crop keeps the mark on colour, and the release writes a raw binary plus the manifest `wick update` reads. Both are reproducible: `--check` fails when a committed artefact differs from a fresh render.
 
 Decisions this ADR takes over (the swept comments restated these):
 
@@ -9,7 +9,7 @@ Decisions this ADR takes over (the swept comments restated these):
 - PNG output is 8-bit RGBA with deflate, filter 0 and no interlace; 6 bits per channel keep the PNG small because the source dithers per pixel.
 - Everything outside the 80% safe circle must be background and no pixel may be transparent.
 - `scripts/gen-icons --check` fails when the committed icons differ from a fresh render.
-- `scripts/release` builds the daemon as the next version and writes the release files: the raw binary and the `latest.json` manifest `emberloop update` reads; `--publish` uploads them as a GitHub release, `--major` steps the first number and `EMBERLOOP_VERSION` pins one.
+- `scripts/release` builds the daemon as the next version and writes the release files: the raw binary and the `latest.json` manifest `wick update` reads; `--publish` uploads them as a GitHub release, `--major` steps the first number and `WICK_VERSION` pins one.
 - The daemon embeds `web/build` at compile time, so a release without a web build is not a release.
 
 Modules: `scripts/gen-icons`, `scripts/gen-icons.ts`, `scripts/release`

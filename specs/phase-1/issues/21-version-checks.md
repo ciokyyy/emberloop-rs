@@ -11,7 +11,7 @@ Not started.
 ## Decisions
 
 - **No auto-update, ever.** Every external tool is pinned to an exact version. A check never downloads, installs or restarts anything.
-- **Two kinds of entry, one shape.** A `tool` entry is something we run (pi, claude, agy, `emberloop` itself). A `reference` entry is something we ported behaviour from and must keep in step (billion-context). Both carry `pinned` and `latest`; a reference entry also carries the baseline recorded in its parity files, and its status wording says "review", not "update".
+- **Two kinds of entry, one shape.** A `tool` entry is something we run (pi, claude, agy, `wick` itself). A `reference` entry is something we ported behaviour from and must keep in step (billion-context). Both carry `pinned` and `latest`; a reference entry also carries the baseline recorded in its parity files, and its status wording says "review", not "update".
 - **One scheduler.** A single background task owns the interval (default 4 h, configurable, minimum 15 min), runs every enabled check in turn with a per-check timeout, and never blocks startup. Jitter of up to 10 percent so several daemons do not hit a registry together.
 - **Sources are pluggable, tiny and read-only:** `npm` (registry `dist-tags.latest` and `time.modified`), `github` (latest release tag), `crates` (max stable version), `command` (run `<tool> --version` locally, for the installed side). A new source is one function. Network sources use plain HTTPS GETs with a short timeout; offline means the last result is shown stale, with its age.
 - **Result is data, not UI logic.** `GET /api/versions` returns entries with `{id, name, kind, source, pinned, installed, latest, checkedAt, status, note}`; `POST /api/versions/check` forces a run. Status is one of `current`, `behind`, `review` (reference moved), `unknown` (never checked or source failed). The SPA only renders it.
@@ -24,7 +24,7 @@ Not started.
 | id | kind | source | pinned from |
 |---|---|---|---|
 | `billion-context` | reference | npm `billion-context` | `crates/proxy/parity/BASELINE` (0.1.212 on 2026-11-06) |
-| `emberloop` | tool | github release of this repo | the running build |
+| `wick` | tool | github release of this repo | the running build |
 | `pi` | tool | github `yannelli/pi-rust` | the pin in `crates/harness-pi` |
 | `claude` | tool | `command` (`claude --version`) plus npm `@anthropic-ai/claude-code` | the version the stream-json fixtures were recorded with (P2-2) |
 | `agy` | tool | `command` | the version in the agy harness notes |

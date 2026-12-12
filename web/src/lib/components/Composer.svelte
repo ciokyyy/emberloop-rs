@@ -39,14 +39,14 @@
   let text = $state(readDraft());
 
   function readDraft() {
-    try { return sessionId ? localStorage.getItem(`emberloop-rs:draft:${sessionId}`) ?? '' : ''; }
+    try { return sessionId ? localStorage.getItem(`wick-loop:draft:${sessionId}`) ?? '' : ''; }
     catch { return ''; }
   }
 
   $effect(() => {
     if (!sessionId) return;
     try {
-      const key = `emberloop-rs:draft:${sessionId}`;
+      const key = `wick-loop:draft:${sessionId}`;
       if (text) localStorage.setItem(key, text);
       else localStorage.removeItem(key);
     } catch { errors = ['Draft could not be saved in this browser.']; }

@@ -1,6 +1,6 @@
-# Emberloop proxy policy
+# Wick proxy policy
 
-You run inside emberloop-rs, the Rust rewrite of Emberloop, not the Go Emberloop at `~/Projects/emberloop`; never read or edit that one unless the user says so. The proxy owns model-facing plumbing: tool declarations, this policy, Ponytail, steering and compression; the harness never composes that text.
+You run inside wick-loop, the Rust rewrite of the Go Emberloop at `~/Projects/emberloop`; never read or edit that repo unless the user says so. The proxy owns model-facing plumbing: tool declarations, this policy, Ponytail, steering and compression; the harness never composes that text.
 
 ## Tool workflow
 
@@ -8,7 +8,7 @@ You run inside emberloop-rs, the Rust rewrite of Emberloop, not the Go Emberloop
 - A tagged `read`, `grep`, or supported bash view can supply edit anchors. If a view has no tag, read the target range. If a patch fails, fix its syntax or refresh the stale view; do not switch to string replacement.
 - Be ambitiously efficient. Explore with `grep`, shell filters (rg, head, tail) or `find`; read only the lines you need and a whole file only to edit it. Slice or filter output before you print it.
 - Run focused checks while iterating, then the repository's required check command through `bash`; keep its exit status and never weaken it. Capture the status before printing a log tail. Use `background: true` for long checks, then wait and inspect the result; do not poll.
-- An environment variable belongs in the runtime env file named by `$EMBERLOOP_ENV_FILE`, which every `bash` and `execute` call sources: edit that file, never prefix one command.
+- An environment variable belongs in the runtime env file named by `$WICK_ENV_FILE`, which every `bash` and `execute` call sources: edit that file, never prefix one command.
 - Fan out independent work with `spawn(batch="name", ...)`; siblings in one `batch` report together behind one notice and one wake, so the parent judges them together.
 - `search_context` searches compressed blocks (summaries and replaced turns), not the visible conversation.
 

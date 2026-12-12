@@ -10,8 +10,6 @@ use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, Method, Response, StatusCode, Uri};
 use axum::routing::{any, get};
 use axum::Router;
-use emberloop_core::events::{EventBus, EventKind, SessionEvent};
-use emberloop_core::steer::{delivered_event, SteerEntry, SteerQueue, SteerQueues};
 use futures::{Stream, StreamExt};
 use prompts::{
     render_text, PinnedPrompts, PromptError, PromptStore, PromptVars, ACP_STATUS_REPORT,
@@ -19,6 +17,8 @@ use prompts::{
 use serde_json::{json, Value};
 use store::{DataRoot, ProjectsStore, SessionsStore};
 use tokio::time::timeout;
+use wick_core::events::{EventBus, EventKind, SessionEvent};
+use wick_core::steer::{delivered_event, SteerEntry, SteerQueue, SteerQueues};
 
 use crate::compressor::{
     compressible_end, foldable_runs, run_label, summary_runs, CompressCall, CompressPolicy,
@@ -459,7 +459,7 @@ fn provider_route(
         return Ok(None);
     };
     let (id, path) = tail.split_once('/').unwrap_or((tail, ""));
-    let provider = emberloop_core::providers::proxy_provider(id)
+    let provider = wick_core::providers::proxy_provider(id)
         .ok_or_else(|| ProxyError::UnknownProvider(id.to_string()))?;
     let origin = config
         .provider_origin
@@ -980,7 +980,7 @@ fn with_base_url_line(base_url: &str, rules: String) -> String {
         return rules;
     }
     let line = format!(
-        "Emberloop is served at {base_url}. Use it for every callback, redirect or link the user must open."
+        "Wick is served at {base_url}. Use it for every callback, redirect or link the user must open."
     );
     if rules.is_empty() {
         line
@@ -1214,7 +1214,7 @@ fn proxy_call_in(payload: &Value) -> Option<ProxyCall> {
 fn proxy_call_from_part(part: &Value) -> Option<ProxyCall> {
     let call = part.get("functionCall")?;
     let name = call.get("name").and_then(Value::as_str).unwrap_or_default();
-    if !emberloop_core::toolset::is_proxy(name) {
+    if !wick_core::toolset::is_proxy(name) {
         return None;
     }
     Some(ProxyCall {
@@ -2436,14 +2436,14 @@ impl SseState {
         let proxy = self
             .stream_calls
             .iter()
-            .any(|call| emberloop_core::toolset::is_proxy(&call.name));
+            .any(|call| wick_core::toolset::is_proxy(&call.name));
         // A nameless fragment is no harness call: there is nothing the harness could run, and a
         // gateway sometimes streams an empty entry beside the real call. Treating it as one handed
         // the whole stream, proxy calls included, to the harness, which answered "Tool not found".
         let harness = self
             .stream_calls
             .iter()
-            .any(|call| !call.name.is_empty() && !emberloop_core::toolset::is_proxy(&call.name));
+            .any(|call| !call.name.is_empty() && !wick_core::toolset::is_proxy(&call.name));
         if !proxy || harness {
             self.forward.extend(self.stream_events.drain(..));
             self.forward.extend(self.stream_finish.drain(..));
@@ -2746,7 +2746,7 @@ fn function_call_id(part: &Value) -> Option<String> {
         .filter(|call| {
             call.get("name")
                 .and_then(Value::as_str)
-                .is_some_and(|name| !emberloop_core::toolset::is_proxy(name))
+                .is_some_and(|name| !wick_core::toolset::is_proxy(name))
         })
         .and_then(|call| call.get("id"))
         .and_then(Value::as_str)
@@ -3028,7 +3028,7 @@ fn next_dump_seq(session_id: &str) -> Option<u64> {
 }
 
 fn dump_request(session_id: &str, stage: &str, request: &Value) {
-    let Some(dir) = std::env::var_os("EMBERLOOP_PROXY_DUMP") else {
+    let Some(dir) = std::env::var_os("WICK_PROXY_DUMP") else {
         return;
     };
     dump_request_to(std::path::Path::new(&dir), session_id, stage, request);

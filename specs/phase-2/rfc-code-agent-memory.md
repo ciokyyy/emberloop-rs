@@ -1,4 +1,4 @@
-# RFC: Code-Agent Memory Architecture & Evaluation for emberloop-rs
+# RFC: Code-Agent Memory Architecture & Evaluation for wick-loop
 
 **Status**: Proposal / RFC for Agent & Human Review  
 **Date**: 2026-11-09  
@@ -74,7 +74,7 @@ This design synthesizes findings from 6 state-of-the-art sources:
 
 ---
 
-## 4. Proposed Architecture for `emberloop-rs`
+## 4. Proposed Architecture for `wick-loop`
 
 ### 4.1 Storage & Layout
 Memory is stored inside the project jail under `.agents/memory/`:

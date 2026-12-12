@@ -7,7 +7,6 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ct_codecs::{Base64UrlSafeNoPadding, Encoder};
-use emberloop_core::events::{EventKind, SessionEvent};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -17,12 +16,13 @@ use web_push::{
     request_builder::build_request, ContentEncoding, SubscriptionInfo, VapidSignatureBuilder,
     WebPushError, WebPushMessageBuilder,
 };
+use wick_core::events::{EventKind, SessionEvent};
 
 /// How long a page's heartbeat stands for that page being open.
 pub const GRACE: Duration = Duration::from_secs(30);
 const VAPID_FILE: &str = "push-vapid.json";
 const SUBSCRIPTIONS_FILE: &str = "push-subscriptions.json";
-const CONTACT: &str = "mailto:emberloop@localhost";
+const CONTACT: &str = "mailto:wick@localhost";
 const PUSH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The server's VAPID public key, the one `pushManager.subscribe` needs.
@@ -287,10 +287,7 @@ pub async fn visible(State(state): State<AppState>, Json(body): Json<Seen>) -> S
     responses((status = 204, description = "Sent"))
 )]
 pub async fn test(State(state): State<AppState>) -> StatusCode {
-    state
-        .push
-        .send("Emberloop", "Notifications work.", "/")
-        .await;
+    state.push.send("Wick", "Notifications work.", "/").await;
     StatusCode::NO_CONTENT
 }
 
@@ -358,7 +355,7 @@ async fn notify(state: &AppState, event: &SessionEvent) {
         return;
     };
     let title = if meta.title.is_empty() {
-        "Emberloop".to_string()
+        "Wick".to_string()
     } else {
         meta.title.clone()
     };

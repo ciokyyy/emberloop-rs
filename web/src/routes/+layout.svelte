@@ -141,11 +141,11 @@
   const projectOf = $derived(projects.find((project) => project.id === current?.projectId) ?? null);
   const scopeProject = $derived(projects.find((project) => project.id === scope) ?? null);
   let lastProject = $state<string | null>(null);
-  try { lastProject = localStorage.getItem('emberloop-rs:last-project'); } catch {}
+  try { lastProject = localStorage.getItem('wick-loop:last-project'); } catch {}
   $effect(() => {
     if (!scope) return;
     lastProject = scope;
-    try { localStorage.setItem('emberloop-rs:last-project', scope); } catch {}
+    try { localStorage.setItem('wick-loop:last-project', scope); } catch {}
   });
   const rememberedProject = $derived(projects.find((project) => project.id === lastProject) ?? null);
   const activeProject = $derived(scopeProject ?? projectOf ?? rememberedProject ?? projects[0] ?? null);
@@ -388,7 +388,7 @@
     const created = await api.createSession(projectId, undefined, draftModel, thoughtLevel || undefined);
     sessions = [created, ...sessions];
     await api.prompt(created.id, text, images, documents);
-    try { localStorage.removeItem(`emberloop-rs:draft:draft:${projectId}`); } catch {}
+    try { localStorage.removeItem(`wick-loop:draft:draft:${projectId}`); } catch {}
     await goto(sessionPath(projectId, created.id));
   }
 
@@ -533,11 +533,11 @@
     : view === 'project' ? activeProject?.name ?? 'Project'
     : view === 'usage' ? 'Usage'
     : view === 'design' ? 'Design Canvas · FigCraft'
-    : (current?.title ?? 'Emberloop')
+    : (current?.title ?? 'Wick')
   );
 </script>
 
-<svelte:head><title>{heading} · Emberloop</title></svelte:head>
+<svelte:head><title>{heading} · Wick</title></svelte:head>
 
 <div class="flex h-full">
   {#if view !== 'design'}

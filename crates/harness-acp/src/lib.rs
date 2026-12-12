@@ -99,7 +99,7 @@ pub async fn start(launch: AcpLaunch, session_id: &str) -> Result<AcpSession, Ha
     let driver = tokio::spawn(async move {
         let result = Client
             .v1()
-            .name("emberloop")
+            .name("wick")
             .on_receive_notification(
                 {
                     let event_sink = event_sink.clone();

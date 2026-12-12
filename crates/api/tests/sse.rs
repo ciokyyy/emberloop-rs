@@ -4,12 +4,12 @@ use api::AppState;
 use axum::body::Body;
 use axum::extract::{Query, State};
 use axum::response::IntoResponse;
-use emberloop_core::events::{EventBus, EventKind, SessionEvent};
 use futures::StreamExt;
 use std::sync::Arc;
 use std::time::Duration;
 use store::{DataRoot, ProjectsStore, SessionsStore};
 use tempfile::tempdir;
+use wick_core::events::{EventBus, EventKind, SessionEvent};
 
 async fn state(dir: &tempfile::TempDir) -> AppState {
     let data_root = DataRoot::new(dir.path());

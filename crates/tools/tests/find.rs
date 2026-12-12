@@ -38,9 +38,9 @@ fn setup() -> Fixture {
 
 /// A `graph` server whose calls are logged, so a test can see whether `find` used it.
 fn configured(fixture: &Fixture, mode: Option<&str>) -> Value {
-    let mut env = json!({"FAKE_MCP_CALL_LOG": fixture.calls.to_string_lossy()});
+    let mut env = json!({"WICK_FAKE_MCP_CALL_LOG": fixture.calls.to_string_lossy()});
     if let Some(mode) = mode {
-        env["FAKE_MCP_GRAPH_MODE"] = json!(mode);
+        env["WICK_FAKE_MCP_GRAPH_MODE"] = json!(mode);
     }
     json!({
         "graph": {
@@ -167,7 +167,7 @@ async fn trace_sends_direction_and_depth_and_a_pathed_trace_stays_local() {
 async fn a_slow_cold_connect_falls_back_then_warms_without_poisoning_the_cooldown() {
     let fixture = setup();
     let mut servers = configured(&fixture, None);
-    servers["graph"]["env"]["FAKE_MCP_DELAY_MS"] = json!("3000");
+    servers["graph"]["env"]["WICK_FAKE_MCP_DELAY_MS"] = json!("3000");
     let toolbox = toolbox(&fixture, servers, Some(2), None);
 
     let first = find(&toolbox, json!({"mode": "architecture"})).await;
@@ -184,7 +184,7 @@ async fn a_slow_cold_connect_falls_back_then_warms_without_poisoning_the_cooldow
 async fn a_post_connect_rpc_timeout_cools_the_graph() {
     let fixture = setup();
     let mut servers = configured(&fixture, None);
-    servers["graph"]["env"]["FAKE_MCP_GRAPH_DELAY_MS"] = json!("1500");
+    servers["graph"]["env"]["WICK_FAKE_MCP_GRAPH_DELAY_MS"] = json!("1500");
     let toolbox = toolbox(&fixture, servers, Some(1), None);
 
     for _ in 0..2 {
@@ -204,8 +204,8 @@ async fn a_connect_failure_falls_back_and_cools_the_graph() {
     let fixture = setup();
     let starts = fixture.root.join("starts.log");
     let mut servers = configured(&fixture, None);
-    servers["graph"]["env"]["FAKE_MCP_EXIT"] = json!("1");
-    servers["graph"]["env"]["FAKE_MCP_START_LOG"] = json!(starts);
+    servers["graph"]["env"]["WICK_FAKE_MCP_EXIT"] = json!("1");
+    servers["graph"]["env"]["WICK_FAKE_MCP_START_LOG"] = json!(starts);
     let toolbox = toolbox(&fixture, servers, Some(1), None);
 
     for _ in 0..2 {

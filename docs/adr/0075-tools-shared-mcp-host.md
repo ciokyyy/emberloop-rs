@@ -1,6 +1,6 @@
 # Shared MCP servers live in one daemon-owned host
 
-Two Sessions on one Project used to start one copy of every MCP server each, so a Project with five live Sessions ran five graph servers and five Craft apps to do the same work. `crates/tools/src/mcp_host.rs` now pools one `McpRegistry` per Project root (and one from the config root for `global` entries) behind a loopback HTTP link, and a Session's `emberloop-daemon mcp` process calls that link instead of spawning a child. The daemon owns the pool (`Daemon::mcp_host`, handed to `AppState::with_mcp_host`), reaps servers idle past ten minutes every 30 s, and answers `POST /api/sessions/{id}/mcp/list|call` for the Session named in the path.
+Two Sessions on one Project used to start one copy of every MCP server each, so a Project with five live Sessions ran five graph servers and five Craft apps to do the same work. `crates/tools/src/mcp_host.rs` now pools one `McpRegistry` per Project root (and one from the config root for `global` entries) behind a loopback HTTP link, and a Session's `wick mcp` process calls that link instead of spawning a child. The daemon owns the pool (`Daemon::mcp_host`, handed to `AppState::with_mcp_host`), reaps servers idle past ten minutes every 30 s, and answers `POST /api/sessions/{id}/mcp/list|call` for the Session named in the path.
 
 Decisions this ADR takes over:
 

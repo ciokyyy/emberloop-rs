@@ -6,10 +6,10 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use emberloop_core::events::EventBus;
 use std::sync::{Arc, Mutex};
 use store::{DataRoot, ProjectsStore, SessionMeta, SessionsStore};
 use tower::ServiceExt;
+use wick_core::events::EventBus;
 
 #[derive(Default)]
 struct Driver {
@@ -196,7 +196,7 @@ async fn images_sent_during_a_turn_are_queued_as_a_steer() {
     let events = log.replay(None).await.unwrap();
     let queued = events
         .iter()
-        .find(|event| event.kind == emberloop_core::events::EventKind::SteerQueued)
+        .find(|event| event.kind == wick_core::events::EventKind::SteerQueued)
         .unwrap();
     assert_eq!(queued.data["imagesCount"], 1);
 }
@@ -388,7 +388,7 @@ async fn last_prompt_text(state: &AppState) -> String {
     events
         .iter()
         .rev()
-        .find(|event| event.kind == emberloop_core::events::EventKind::Prompt)
+        .find(|event| event.kind == wick_core::events::EventKind::Prompt)
         .unwrap()
         .data["text"]
         .as_str()
@@ -416,13 +416,13 @@ async fn a_prompt_file_is_saved_under_the_project_and_named_in_the_prompt() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    let attachments = root.join(".emberloop/files/s1");
+    let attachments = root.join(".wick/files/s1");
     assert_eq!(std::fs::read(attachments.join("notes.pdf")).unwrap(), pdf);
     assert_eq!(
         std::fs::read(attachments.join("shot.png")).unwrap(),
         vec![0, 0, 0]
     );
-    let expected = "read this\nAttached file saved at .emberloop/files/s1/notes.pdf";
+    let expected = "read this\nAttached file saved at .wick/files/s1/notes.pdf";
     assert_eq!(driver.texts.lock().unwrap().as_slice(), [expected]);
     assert_eq!(last_prompt_text(&state).await, expected);
 }
@@ -447,13 +447,13 @@ async fn a_steer_file_is_saved_and_named_in_the_queued_text() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
-        std::fs::read(root.join(".emberloop/files/s1/log.txt")).unwrap(),
+        std::fs::read(root.join(".wick/files/s1/log.txt")).unwrap(),
         b"line"
     );
     let entries = state.steers.queue("s1").entries().await;
     assert_eq!(
         entries[0].text,
-        "and this\nAttached file saved at .emberloop/files/s1/log.txt"
+        "and this\nAttached file saved at .wick/files/s1/log.txt"
     );
 }
 
@@ -476,7 +476,7 @@ async fn hostile_and_repeated_names_stay_inside_the_session_directory() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    let attachments = root.join(".emberloop/files/s1");
+    let attachments = root.join(".wick/files/s1");
     let mut saved: Vec<String> = std::fs::read_dir(&attachments)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -499,7 +499,7 @@ async fn the_project_gitignore_ignores_attachments() {
         .oneshot(req("POST", "/api/sessions/s1/prompt", body.clone()))
         .await
         .unwrap();
-    let ignore = root.join(".emberloop/.gitignore");
+    let ignore = root.join(".wick/.gitignore");
     assert_eq!(std::fs::read_to_string(&ignore).unwrap(), "files/\n");
     std::fs::write(&ignore, "files/\n# mine\n").unwrap();
     let response = app
@@ -528,7 +528,7 @@ async fn a_prompt_without_attachments_leaves_the_project_untouched() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(!root.join(".emberloop").exists());
+    assert!(!root.join(".wick").exists());
 }
 
 #[tokio::test]
@@ -551,7 +551,7 @@ async fn non_image_files_have_no_limit_while_images_keep_theirs() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
-        std::fs::read_dir(root.join(".emberloop/files/s1"))
+        std::fs::read_dir(root.join(".wick/files/s1"))
             .unwrap()
             .count(),
         8

@@ -1,6 +1,6 @@
 # Architecture
 
-Four subsystems carry almost all of Emberloop's behaviour, and each owns its
+Four subsystems carry almost all of Wick's behaviour, and each owns its
 state in one place:
 
 | Subsystem | Crate | Owns |
@@ -205,7 +205,7 @@ rewrite one and the next Session's declarations carry it.
   pages it.
 - **Subagents** use `spawn`, `steer`, `stop`, `result` and `submit`; the daemon
   owns their Sessions and their reports reach the parent as steers.
-- **Hosts.** The daemon serves the tools over MCP stdio (`emberloop-daemon mcp`),
+- **Hosts.** The daemon serves the tools over MCP stdio (`wick mcp`),
   so a harness that speaks ACP and one that speaks MCP configuration reach
   identical tools.
 
@@ -221,7 +221,7 @@ flowchart TD
   D -->|project wins same name| C[Session catalog, frozen at start]
   C --> W[proxy: system text of every request]
   D --> Q[skill_search: BM25 over name, description, headings, first 2 KB]
-  F -->|root-named el://skills path, only agent origin| D
+  F -->|root-named wick://skills path, only agent origin| D
   F --> B[(.backup per skill, .locks per name)]
   F --> U[(.usage.jsonl)]
   V[web skill view] --> B
@@ -242,7 +242,7 @@ flowchart TD
   headings and the first 2048 bytes of the body; descriptions are clipped to 150
   characters in a hit, and the limit defaults to 5 with a cap of 20.
 - **Editing.** `read` shows a skill's root-named path
-  (`el://skills/global/<name>/SKILL.md`); `edit` and `write` take that path and
+  (`wick://skills/global/<name>/SKILL.md`); `edit` and `write` take that path and
   apply one patch, write or create at a time, refusing the short form. They
   refuse to touch human or downloaded skills, keep the newest 10 backups per
   skill, lock one skill name at a time, and require that the file be read
@@ -253,7 +253,7 @@ flowchart TD
 - **Provenance.** `.agents/skills` plus `skills-lock.json` record every
   downloaded skill's source, path, hash and install mode, so an update is a
   re-install and a diff, not a silent overwrite.
-- **Digest.** `emberloop-daemon digest` (`crates/daemon/src/digest.rs`) writes
+- **Digest.** `wick digest` (`crates/daemon/src/digest.rs`) writes
   facts about the Sessions in a window to `index.md` and one file per Session,
   or to stdout. It picks top-level Sessions updated after `--since` (unix ms),
   oldest first, `--limit` of them (default 20), or exactly `--session`; a
@@ -265,12 +265,12 @@ flowchart TD
   values and secret-shaped strings are redacted. The first line on stdout names
   the data root and the window, including `through`, the newest Session shown.
 - **Retro.** `/ember-retro` in the composer expands to a read of
-  `el://skills/ember-retro` (the skill is `disable-model-invocation: true`, so only
-  the User starts it). The skill runs `emberloop-daemon digest --since <through of
+  `wick://skills/ember-retro` (the skill is `disable-model-invocation: true`, so only
+  the User starts it). The skill runs `wick digest --since <through of
   the newest <data root>/retros/*.md> --out <session dir>/digest`, reads
   `index.md` and the Session files, and changes a skill only when the same pattern
   appears in at least 3 independent Sessions, through the root-named
-  `el://skills/...` paths. It writes its report to `<data root>/retros/<UTC>.md`,
+  `wick://skills/...` paths. It writes its report to `<data root>/retros/<UTC>.md`,
   which the next retro reads for `through:` and for the outcome check of its
   changes.
 

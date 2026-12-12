@@ -5,11 +5,11 @@ import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
 
-// `EMBERLOOP_DEV_API=http://127.0.0.1:8790 npm run dev` proxies the daemon, so the dev server needs no CORS.
+// `WICK_DEV_API=http://127.0.0.1:8790 npm run dev` proxies the daemon, so the dev server needs no CORS.
 const env = (
   globalThis as { process?: { env: Record<string, string | undefined> } }
 ).process?.env;
-const devApi = env?.EMBERLOOP_DEV_API;
+const devApi = env?.WICK_DEV_API;
 const isVitest = Boolean(env?.VITEST);
 
 export default defineConfig({

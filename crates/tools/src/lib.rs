@@ -86,7 +86,7 @@ pub struct ToolConfig {
     pub project_tools: Option<Vec<String>>,
     /// The global skills root (`~/.agents/skills`), readable beyond the project root.
     pub global_skills: Option<PathBuf>,
-    /// `<config root>/prompts`: the prompt overrides `el://docs` lists.
+    /// `<config root>/prompts`: the prompt overrides `wick://docs` lists.
     pub prompts_dir: Option<PathBuf>,
     pub mcp_host_url: Option<String>,
     pub session_url: Option<String>,
@@ -135,14 +135,14 @@ impl ToolConfig {
     }
 }
 
-/// `$XDG_CONFIG_HOME/emberloop-rs/env`, or `~/.config/emberloop-rs/env`: the User's runtime
+/// `$XDG_CONFIG_HOME/wick-loop/env`, or `~/.config/wick-loop/env`: the User's runtime
 /// environment. The daemon names `<config root>/env` explicitly, because a Session's `HOME` is a
 /// harness pi-home.
 fn default_env_file() -> Option<PathBuf> {
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(config.join("emberloop-rs").join("env"))
+    Some(config.join("wick-loop").join("env"))
 }
 
 #[derive(Clone)]
@@ -169,8 +169,8 @@ enum SubagentKind {
 
 impl SubagentKind {
     /// The catalogue role this Session's gate asks about.
-    fn role(self) -> emberloop_core::toolset::Role {
-        use emberloop_core::toolset::Role;
+    fn role(self) -> wick_core::toolset::Role {
+        use wick_core::toolset::Role;
         match self {
             SubagentKind::None => Role::Elephant,
             SubagentKind::Reviewer => Role::Reviewer,
@@ -289,10 +289,10 @@ impl Toolbox {
 
     pub(crate) fn apply_session_env(&self, cmd: &mut tokio::process::Command) {
         if let Some(session_dir) = self.config.spill_dir.parent() {
-            cmd.env("EMBERLOOP_SESSION_DIR", session_dir);
+            cmd.env("WICK_SESSION_DIR", session_dir);
         }
         if let Some(global_skills) = self.global_skills() {
-            cmd.env("EMBERLOOP_GLOBAL_SKILLS", global_skills);
+            cmd.env("WICK_GLOBAL_SKILLS", global_skills);
         }
     }
 
@@ -388,7 +388,7 @@ impl Toolbox {
         if let Some(path) = &self.config.env_file {
             let path = path.display().to_string().replace('\'', "'\\''");
             prelude.push_str(&format!(
-                "export EMBERLOOP_ENV_FILE='{path}'\n[ -f '{path}' ] && . '{path}'\n"
+                "export WICK_ENV_FILE='{path}'\n[ -f '{path}' ] && . '{path}'\n"
             ));
         }
         for (name, value) in &self.config.project_env {
@@ -438,7 +438,7 @@ impl Toolbox {
     }
     fn subagent_kind(&self) -> SubagentKind {
         match self.config.subagent_role.as_deref() {
-            Some(role) if emberloop_core::steer::is_reviewer_role(role) => SubagentKind::Reviewer,
+            Some(role) if wick_core::steer::is_reviewer_role(role) => SubagentKind::Reviewer,
             Some("scout") => SubagentKind::Scout,
             Some("goldfish") => SubagentKind::Goldfish,
             Some(_) => SubagentKind::Worker,
@@ -468,7 +468,7 @@ impl Toolbox {
 
     fn denied_reason(&self, name: &str) -> Option<String> {
         let kind = self.subagent_kind();
-        if emberloop_core::toolset::allows(name, kind.role()) {
+        if wick_core::toolset::allows(name, kind.role()) {
             return None;
         }
         let audience = match kind {
@@ -481,15 +481,15 @@ impl Toolbox {
         Some(format!("{name} is unavailable to {audience} Sessions"))
     }
 
-    fn availability(&self) -> emberloop_core::toolset::Availability {
-        emberloop_core::toolset::Availability {
+    fn availability(&self) -> wick_core::toolset::Availability {
+        wick_core::toolset::Availability {
             role: self.subagent_kind().role(),
             session: self.config.session_url.is_some(),
         }
     }
 
     pub(crate) fn tool_available(&self, name: &str) -> bool {
-        emberloop_core::toolset::available(name, self.availability())
+        wick_core::toolset::available(name, self.availability())
     }
 
     pub(crate) fn execute_only(&self) -> bool {

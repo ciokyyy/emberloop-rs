@@ -31,7 +31,7 @@ pub struct ReviewerAssignment {
 
 impl ReviewerAssignment {
     pub fn is_reviewer(&self) -> bool {
-        emberloop_core::steer::is_reviewer_role(&self.role)
+        wick_core::steer::is_reviewer_role(&self.role)
     }
 }
 

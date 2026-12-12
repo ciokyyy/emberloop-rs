@@ -9,7 +9,7 @@ Claude Code harness: runs the real `claude` binary over stream-json (subscriptio
 - The child env (`CLI_DISABLING_ENV`) always disables memory, CLAUDE.md files, git instructions, skills, compaction, telemetry, auto-update and background features, because the proxy owns the context.
 - stderr is piped and its last line kept; a failed start or a broken pipe reports it (`with_tail`, `STDERR_DRAIN` bounds the wait).
 - A Session whose `el` MCP server did not connect is refused. The permission mode is `dontAsk` with an explicit `--allowedTools` list.
-- `fake/fake_claude.rs` (`fake-claude`) drives `tests/claude.rs` through `FAKE_CLAUDE_MODE` (`crash-once`, `delayed-init`, `stderr-no-init`, `no-init`, `mcp-failed`) and logs its args, config dir and `ANTHROPIC_BASE_URL` to `FAKE_CLAUDE_LOG`. `queue:` makes the fake finish the turn before it reads the queued message, as the real CLI does; `wait:` folds it into the turn. `tests/live.rs` needs a logged-in `claude` and a running proxy at `LIVE_PROXY_URL`; it is `#[ignore]` and not part of the check.
+- `fake/fake_claude.rs` (`fake-claude`) drives `tests/claude.rs` through `WICK_FAKE_CLAUDE_MODE` (`crash-once`, `delayed-init`, `stderr-no-init`, `no-init`, `mcp-failed`) and logs its args, config dir and `ANTHROPIC_BASE_URL` to `WICK_FAKE_CLAUDE_LOG`. `queue:` makes the fake finish the turn before it reads the queued message, as the real CLI does; `wait:` folds it into the turn. `tests/live.rs` needs a logged-in `claude` and a running proxy at `WICK_LIVE_PROXY_URL`; it is `#[ignore]` and not part of the check.
 
 ## Child DOX Index
 

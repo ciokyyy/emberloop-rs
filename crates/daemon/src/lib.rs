@@ -16,8 +16,6 @@ use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use clap::{Parser, Subcommand};
-use emberloop_core::context::{Context, ContextError, Plugin};
-use emberloop_core::events::{EventBus, EventKind, SessionEvent};
 use harness::HarnessWiring;
 use harness_agy::AgyHarness;
 use harness_claude::ClaudeHarness;
@@ -27,6 +25,8 @@ use proxy::{ProxyConfig, ProxyState};
 use rust_embed::RustEmbed;
 use store::{DataRoot, ProjectsStore, SessionsStore};
 use tools::{mcp_host::McpHost, McpServer, ToolConfig, Toolbox};
+use wick_core::context::{Context, ContextError, Plugin};
+use wick_core::events::{EventBus, EventKind, SessionEvent};
 
 pub mod binaries;
 pub mod claude_login;
@@ -56,14 +56,14 @@ pub(crate) struct BinPaths {
 pub(crate) fn resolve_bin_paths(data_root: &std::path::Path) -> BinPaths {
     BinPaths {
         agy: resolve_bin(
-            "EMBERLOOP_AGY_BIN",
+            "WICK_AGY_BIN",
             data_root,
             "agy-acp/1.5.2/agy_acp_server.par",
             "agy",
         ),
-        pi: resolve_bin("EMBERLOOP_PI_BIN", data_root, "pi/v0.12.45/pi", "pi"),
+        pi: resolve_bin("WICK_PI_BIN", data_root, "pi/v0.12.45/pi", "pi"),
         claude: resolve_bin(
-            "EMBERLOOP_CLAUDE_BIN",
+            "WICK_CLAUDE_BIN",
             data_root,
             "claude/2.1.341/claude",
             "claude",
@@ -93,7 +93,7 @@ pub fn is_pi_model(model: Option<&str>) -> bool {
         .and_then(|model| model.split_once('/'))
         .is_some_and(|(provider, _)| {
             matches!(provider, "opencode-go" | "openai-codex")
-                || emberloop_core::providers::key_provider(provider).is_some()
+                || wick_core::providers::key_provider(provider).is_some()
         })
 }
 
@@ -353,14 +353,14 @@ async fn seed_base_url(config: &Config, state: &api::AppState) -> anyhow::Result
 }
 
 pub fn default_data_root() -> PathBuf {
-    home().join(".local/share/emberloop-rs")
+    home().join(".local/share/wick-loop")
 }
 
 pub fn default_config_root() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join(".config"))
-        .join("emberloop-rs")
+        .join("wick-loop")
 }
 
 pub fn default_global_skills() -> PathBuf {
@@ -396,9 +396,9 @@ fn is_loopback(host: &str) -> bool {
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "emberloop-daemon",
+    name = "wick",
     version = crate::update::VERSION,
-    about = "emberloop-rs daemon"
+    about = "wick-loop daemon"
 )]
 pub struct Cli {
     #[arg(long)]
@@ -414,7 +414,7 @@ pub struct Cli {
     #[arg(long)]
     pub allow_remote: bool,
     /// Address a browser reaches the daemon at, for share links and the design view.
-    #[arg(long, env = "EMBERLOOP_BASE_URL")]
+    #[arg(long, env = "WICK_BASE_URL")]
     pub base_url: Option<String>,
     /// Minutes a Session may sit idle before its harness is closed; it resumes on its next message.
     #[arg(long)]
@@ -455,7 +455,7 @@ pub enum Command {
     },
     /// Install the newest release under `releases/` and switch `current` to it.
     Update {
-        /// Release manifest; defaults to EMBERLOOP_UPDATE_URL or the GitHub release.
+        /// Release manifest; defaults to WICK_UPDATE_URL or the GitHub release.
         #[arg(long)]
         manifest: Option<String>,
         /// Session to resume once the new binary starts.
@@ -834,7 +834,7 @@ fn sweep_failed(error: &store::ArchivalError) {
 async fn listen(config: &Config) -> anyhow::Result<tokio::net::TcpListener> {
     let addr = format!("{}:{}", config.host, config.port);
     let listener = tokio::net::TcpListener::bind(&addr).await?;
-    tracing::info!(%addr, "emberloop daemon listening");
+    tracing::info!(%addr, "wick daemon listening");
     Ok(listener)
 }
 
@@ -892,7 +892,7 @@ pub fn mcp_tool_config(
     global_skills: Option<PathBuf>,
     project_tools: Option<Vec<String>>,
 ) -> ToolConfig {
-    let session_url = std::env::var("EMBERLOOP_SESSION_URL").ok();
+    let session_url = std::env::var("WICK_SESSION_URL").ok();
     let mcp_host_url = session_url.as_ref().map(|url| format!("{url}/mcp"));
     ToolConfig {
         env_file: Some(config_root.join("env")),
@@ -903,18 +903,18 @@ pub fn mcp_tool_config(
         global_skills,
         session_url,
         mcp_host_url,
-        reviewer: std::env::var("EMBERLOOP_REVIEWER").as_deref() == Ok("1"),
-        subagent_role: std::env::var("EMBERLOOP_SUBAGENT_ROLE")
+        reviewer: std::env::var("WICK_REVIEWER").as_deref() == Ok("1"),
+        subagent_role: std::env::var("WICK_SUBAGENT_ROLE")
             .ok()
             .filter(|v| !v.is_empty()),
-        image_input: std::env::var("EMBERLOOP_IMAGE_INPUT").as_deref() != Ok("0"),
-        max_call_secs: std::env::var("EMBERLOOP_MAX_CALL_SECS")
+        image_input: std::env::var("WICK_IMAGE_INPUT").as_deref() != Ok("0"),
+        max_call_secs: std::env::var("WICK_MAX_CALL_SECS")
             .ok()
             .and_then(|value| value.parse().ok()),
-        capture_mcp_output: std::env::var("EMBERLOOP_CAPTURE_MCP_OUTPUT").as_deref() == Ok("1"),
-        project_env: match std::env::var("EMBERLOOP_PROJECT_ENV") {
+        capture_mcp_output: std::env::var("WICK_CAPTURE_MCP_OUTPUT").as_deref() == Ok("1"),
+        project_env: match std::env::var("WICK_PROJECT_ENV") {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
-                tracing::warn!(%error, "ignoring a malformed EMBERLOOP_PROJECT_ENV");
+                tracing::warn!(%error, "ignoring a malformed WICK_PROJECT_ENV");
                 Default::default()
             }),
             Err(_) => Default::default(),
@@ -1075,7 +1075,7 @@ pub struct UpdateRequest {
 /// restarts and re-prompts that Session once nothing is running.
 pub async fn run_update(request: UpdateRequest) -> anyhow::Result<()> {
     let inside = update::in_session(
-        std::env::var_os("EMBERLOOP_SESSION_DIR")
+        std::env::var_os("WICK_SESSION_DIR")
             .map(PathBuf::from)
             .as_deref(),
     );
@@ -1106,7 +1106,7 @@ pub async fn run_update(request: UpdateRequest) -> anyhow::Result<()> {
     }
     let latest = update::fetch(&request.manifest_url).await?;
     if !update::is_newer(&latest.version, update::VERSION) {
-        println!("emberloop {} is up to date", update::VERSION);
+        println!("wick {} is up to date", update::VERSION);
         return Ok(());
     }
     let artifact = latest.artifact().ok_or_else(|| {
@@ -1156,14 +1156,11 @@ async fn check_update(request: &UpdateRequest) {
             }
         }
         Ok(latest) => println!(
-            "emberloop {} is up to date (latest {})",
+            "wick {} is up to date (latest {})",
             update::VERSION,
             latest.version
         ),
-        Err(error) => println!(
-            "emberloop {}: update check failed: {error}",
-            update::VERSION
-        ),
+        Err(error) => println!("wick {}: update check failed: {error}", update::VERSION),
     }
     let checker = binaries::BinariesChecker::new(&request.data_root);
     let status = checker.status(true).await;
@@ -1172,7 +1169,7 @@ async fn check_update(request: &UpdateRequest) {
 
 /// install_local_update queues a local build for the running daemon, which installs it and
 /// restarts into it once idle. No manifest and no download: the build names its own version
-/// (`EMBERLOOP_BUILD_VERSION`).
+/// (`WICK_BUILD_VERSION`).
 fn install_local_update(
     request: &UpdateRequest,
     root: &std::path::Path,
@@ -1209,12 +1206,12 @@ mod exe_tests {
 
     #[test]
     fn a_replaced_binary_keeps_its_launchable_path() {
-        let replaced = PathBuf::from("/work/target/debug/emberloop-daemon (deleted)");
+        let replaced = PathBuf::from("/work/target/debug/wick (deleted)");
         assert_eq!(
             strip_deleted(replaced),
-            PathBuf::from("/work/target/debug/emberloop-daemon")
+            PathBuf::from("/work/target/debug/wick")
         );
-        let live = PathBuf::from("/work/target/debug/emberloop-daemon");
+        let live = PathBuf::from("/work/target/debug/wick");
         assert_eq!(strip_deleted(live.clone()), live);
     }
 

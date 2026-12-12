@@ -134,13 +134,13 @@ fn read_skill_uri_catalog_and_item() {
         "Subpath note content.\n",
     );
 
-    let catalog = call(&fixture, "read", json!({"path": "el://skills"})).expect("catalog");
+    let catalog = call(&fixture, "read", json!({"path": "wick://skills"})).expect("catalog");
     assert!(catalog.contains("my-skill"), "{catalog}");
     assert!(catalog.contains("Modules: 0"), "{catalog}");
     assert!(!catalog.contains("A helpful skill"), "{catalog}");
 
     let skill_out =
-        call(&fixture, "read", json!({"path": "el://skills/my-skill"})).expect("skill read");
+        call(&fixture, "read", json!({"path": "wick://skills/my-skill"})).expect("skill read");
     assert!(skill_out.contains("Do test"), "{skill_out}");
     assert!(skill_out.contains("my-skill/SKILL.md#"), "{skill_out}");
 
@@ -152,7 +152,7 @@ fn read_skill_uri_catalog_and_item() {
     let whole = call(
         &fixture,
         "read",
-        json!({"path": "el://skills/my-skill/wrap.md"}),
+        json!({"path": "wick://skills/my-skill/wrap.md"}),
     )
     .expect("whole skill file");
     assert!(whole.contains("skill line 320"), "{whole}");
@@ -165,12 +165,17 @@ fn read_skill_uri_catalog_and_item() {
     let sub = call(
         &fixture,
         "read",
-        json!({"path": "el://skills/my-skill/references/notes.txt"}),
+        json!({"path": "wick://skills/my-skill/references/notes.txt"}),
     )
     .expect("subpath read");
     assert!(sub.contains("Subpath note content"), "{sub}");
 
-    let err = call(&fixture, "read", json!({"path": "el://skills/nonexistent"})).unwrap_err();
+    let err = call(
+        &fixture,
+        "read",
+        json!({"path": "wick://skills/nonexistent"}),
+    )
+    .unwrap_err();
     assert!(err.to_string().contains("not found"), "{err}");
 }
 
@@ -192,7 +197,7 @@ fn read_skill_pages_instead_of_letting_a_harness_cut_it() {
         let page = call(
             &fixture,
             "read",
-            json!({"path": "el://skills/big", "offset": offset}),
+            json!({"path": "wick://skills/big", "offset": offset}),
         )
         .expect("skill page");
         assert!(
@@ -220,25 +225,26 @@ fn read_skill_pages_instead_of_letting_a_harness_cut_it() {
 }
 
 #[test]
-fn read_el_docs_index_topics_and_unknown_topic_error() {
+fn read_wick_docs_index_topics_and_unknown_topic_error() {
     let fixture = setup();
 
-    let index = call(&fixture, "read", json!({"path": "el://docs"})).expect("docs index");
+    let index = call(&fixture, "read", json!({"path": "wick://docs"})).expect("docs index");
     assert!(index.contains("1. `mcp`"), "{index}");
     assert!(index.contains("2. `config`"), "{index}");
-    let trailing = call(&fixture, "read", json!({"path": "el://docs/"})).expect("docs index slash");
+    let trailing =
+        call(&fixture, "read", json!({"path": "wick://docs/"})).expect("docs index slash");
     assert_eq!(index, trailing);
 
-    let mcp = call(&fixture, "read", json!({"path": "el://docs/mcp"})).expect("mcp docs");
+    let mcp = call(&fixture, "read", json!({"path": "wick://docs/mcp"})).expect("mcp docs");
     assert!(mcp.contains("mcpServers"), "{mcp}");
     assert!(mcp.contains("(not configured)"), "{mcp}");
 
-    let err = call(&fixture, "read", json!({"path": "el://docs/nope"})).unwrap_err();
+    let err = call(&fixture, "read", json!({"path": "wick://docs/nope"})).unwrap_err();
     assert!(err.to_string().contains("mcp, config"), "{err}");
 }
 
 #[test]
-fn read_el_docs_config_shows_paths_but_never_secret_contents() {
+fn read_wick_docs_config_shows_paths_but_never_secret_contents() {
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path().join("project");
     fs::create_dir(&root).expect("project root");
@@ -269,7 +275,8 @@ fn read_el_docs_config_shows_paths_but_never_secret_contents() {
         toolbox,
     };
 
-    let config_docs = call(&fixture, "read", json!({"path": "el://docs/config"})).expect("config");
+    let config_docs =
+        call(&fixture, "read", json!({"path": "wick://docs/config"})).expect("config");
     assert!(
         config_docs.contains(&config_root.join("mcp.json").display().to_string()),
         "{config_docs}"
@@ -294,7 +301,7 @@ fn read_el_docs_config_shows_paths_but_never_secret_contents() {
         config_docs.contains(&root.join(".agents/skills").display().to_string()),
         "{config_docs}"
     );
-    assert!(config_docs.contains("EMBERLOOP_ENV_FILE"), "{config_docs}");
+    assert!(config_docs.contains("WICK_ENV_FILE"), "{config_docs}");
     assert!(config_docs.contains("skill-modules.json"), "{config_docs}");
     assert!(
         config_docs.contains("skill_search \"<module>\""),
@@ -725,7 +732,7 @@ fn bash_tells_its_command_which_session_it_runs_in() {
     let output = call(
         &fixture,
         "bash",
-        json!({"command": "printf %s \"$EMBERLOOP_SESSION_DIR\""}),
+        json!({"command": "printf %s \"$WICK_SESSION_DIR\""}),
     )
     .expect("bash");
     let session_dir = fixture.toolbox.spill_dir().parent().unwrap();
@@ -1194,11 +1201,11 @@ fn a_saved_tool_key_reaches_the_tool_without_any_environment() {
 
 #[test]
 fn bash_loads_the_runtime_env_file_on_every_command() {
-    let fixture = fixture_with_env_file("export EMBERLOOP_TEST_TOKEN=abc\n");
+    let fixture = fixture_with_env_file("export WICK_TEST_TOKEN=abc\n");
     let output = call(
         &fixture,
         "bash",
-        json!({"command": "printf %s \"$EMBERLOOP_TEST_TOKEN\""}),
+        json!({"command": "printf %s \"$WICK_TEST_TOKEN\""}),
     )
     .expect("bash env");
     assert!(output.contains("abc"), "{output}");
@@ -1212,14 +1219,14 @@ fn project_env_reaches_bash_after_the_global_file() {
     let env_file = dir.path().join("env");
     fs::write(
         &env_file,
-        "export EMBERLOOP_TEST_TOKEN=global\nexport EMBERLOOP_ONLY_GLOBAL=g\n",
+        "export WICK_TEST_TOKEN=global\nexport WICK_ONLY_GLOBAL=g\n",
     )
     .expect("env file");
     let config = ToolConfig {
         env_file: Some(env_file),
         project_env: BTreeMap::from([
-            ("EMBERLOOP_TEST_TOKEN".to_string(), "project".to_string()),
-            ("EMBERLOOP_ONLY_PROJECT".to_string(), "p'q".to_string()),
+            ("WICK_TEST_TOKEN".to_string(), "project".to_string()),
+            ("WICK_ONLY_PROJECT".to_string(), "p'q".to_string()),
             ("BAD; echo INJECTED".to_string(), "x".to_string()),
         ]),
         ..ToolConfig::new(&root, dir.path().join("spill"))
@@ -1232,7 +1239,7 @@ fn project_env_reaches_bash_after_the_global_file() {
     let output = call(
         &fixture,
         "bash",
-        json!({"command": "printf %s \"$EMBERLOOP_TEST_TOKEN $EMBERLOOP_ONLY_GLOBAL $EMBERLOOP_ONLY_PROJECT\""}),
+        json!({"command": "printf %s \"$WICK_TEST_TOKEN $WICK_ONLY_GLOBAL $WICK_ONLY_PROJECT\""}),
     )
     .expect("bash env");
     assert!(output.ends_with("project g p'q"), "{output}");
@@ -1241,11 +1248,11 @@ fn project_env_reaches_bash_after_the_global_file() {
 
 #[test]
 fn background_loads_the_runtime_env_file_too() {
-    let fixture = fixture_with_env_file("export EMBERLOOP_TEST_TOKEN=abc\n");
+    let fixture = fixture_with_env_file("export WICK_TEST_TOKEN=abc\n");
     let started = call(
         &fixture,
         "bash",
-        json!({"command": "printf %s \"$EMBERLOOP_TEST_TOKEN\"", "background": true}),
+        json!({"command": "printf %s \"$WICK_TEST_TOKEN\"", "background": true}),
     )
     .expect("background env");
     assert!(started.contains("abc"), "{started}");
@@ -1905,11 +1912,11 @@ fn read_shows_the_root_named_skill_path() {
     let out = call(
         &skills.fixture,
         "read",
-        json!({"path": "el://skills/ember-flow"}),
+        json!({"path": "wick://skills/ember-flow"}),
     )
     .expect("read skill");
     assert!(
-        out.contains("[el://skills/global/ember-flow/SKILL.md#"),
+        out.contains("[wick://skills/global/ember-flow/SKILL.md#"),
         "got: {out}"
     );
 }
@@ -1929,14 +1936,14 @@ fn a_symlinked_skill_folder_reads_then_edits_without_a_stale_tag() {
     let out = call(
         &skills.fixture,
         "read",
-        json!({"path": "el://skills/global/linked"}),
+        json!({"path": "wick://skills/global/linked"}),
     )
     .expect("read symlinked skill");
     let tag = tag_of(&out);
     let edited = call(
         &skills.fixture,
         "edit",
-        json!({"input": format!("[el://skills/global/linked/SKILL.md#{tag}]\nPUT >$:\n+three")}),
+        json!({"input": format!("[wick://skills/global/linked/SKILL.md#{tag}]\nPUT >$:\n+three")}),
     )
     .expect("edit symlinked skill");
     assert!(edited.contains("updated"), "got: {edited}");
@@ -1959,14 +1966,14 @@ fn edit_refuses_a_human_skill_through_a_skill_path() {
     let out = call(
         &skills.fixture,
         "read",
-        json!({"path": "el://skills/global/hand-made"}),
+        json!({"path": "wick://skills/global/hand-made"}),
     )
     .expect("read");
     let tag = tag_of(&out);
     let error = call(
         &skills.fixture,
         "edit",
-        json!({"input": format!("[el://skills/global/hand-made/SKILL.md#{tag}]\nPUT >$:\n+two")}),
+        json!({"input": format!("[wick://skills/global/hand-made/SKILL.md#{tag}]\nPUT >$:\n+two")}),
     )
     .expect_err("human skill refused");
     assert!(
@@ -1984,28 +1991,34 @@ fn edit_and_write_refuse_the_short_form_and_name_the_root_named_form() {
     call(
         &skills.fixture,
         "read",
-        json!({"path": "el://skills/ember-flow"}),
+        json!({"path": "wick://skills/ember-flow"}),
     )
     .expect("read");
 
     let error = call(
         &skills.fixture,
         "edit",
-        json!({"input": "[el://skills/ember-flow/SKILL.md#0000]\nPUT 1.=1:\n+x"}),
+        json!({"input": "[wick://skills/ember-flow/SKILL.md#0000]\nPUT 1.=1:\n+x"}),
     )
     .expect_err("short form edit refused");
     let message = error.to_string();
-    assert!(message.contains("el://skills/global/<name>/"), "{message}");
-    assert!(message.contains("el://skills/project/<name>/"), "{message}");
+    assert!(
+        message.contains("wick://skills/global/<name>/"),
+        "{message}"
+    );
+    assert!(
+        message.contains("wick://skills/project/<name>/"),
+        "{message}"
+    );
 
     let error = call(
         &skills.fixture,
         "write",
-        json!({"path": "el://skills/ember-flow/SKILL.md", "content": "x"}),
+        json!({"path": "wick://skills/ember-flow/SKILL.md", "content": "x"}),
     )
     .expect_err("short form write refused");
     assert!(
-        error.to_string().contains("el://skills/global/<name>/"),
+        error.to_string().contains("wick://skills/global/<name>/"),
         "{error}"
     );
 }
@@ -2017,7 +2030,7 @@ fn write_creates_a_skill_with_agent_origin() {
         &skills.fixture,
         "write",
         json!({
-            "path": "el://skills/project/fresh-one/SKILL.md",
+            "path": "wick://skills/project/fresh-one/SKILL.md",
             "content": "---\nname: fresh-one\ndescription: a fresh skill\n---\n# fresh\n"
         }),
     )
@@ -2045,7 +2058,7 @@ fn write_refuses_reserved_and_taken_names_and_a_support_file_without_skill_md() 
     let error = call(
         &skills.fixture,
         "write",
-        json!({"path": "el://skills/global/global/SKILL.md", "content": "x"}),
+        json!({"path": "wick://skills/global/global/SKILL.md", "content": "x"}),
     )
     .expect_err("reserved name");
     assert!(error.to_string().contains("reserved"), "{error}");
@@ -2054,7 +2067,7 @@ fn write_refuses_reserved_and_taken_names_and_a_support_file_without_skill_md() 
         &skills.fixture,
         "write",
         json!({
-            "path": "el://skills/project/taken/SKILL.md",
+            "path": "wick://skills/project/taken/SKILL.md",
             "content": "---\nname: taken\ndescription: again\n---\n"
         }),
     )
@@ -2065,7 +2078,7 @@ fn write_refuses_reserved_and_taken_names_and_a_support_file_without_skill_md() 
         &skills.fixture,
         "write",
         json!({
-            "path": "el://skills/global/empty-one/references/note.md",
+            "path": "wick://skills/global/empty-one/references/note.md",
             "content": "note"
         }),
     )
@@ -2081,7 +2094,7 @@ fn write_over_an_existing_skill_file_needs_a_read_first() {
     let error = call(
         &skills.fixture,
         "write",
-        json!({"path": "el://skills/global/grow/SKILL.md", "content": text}),
+        json!({"path": "wick://skills/global/grow/SKILL.md", "content": text}),
     )
     .expect_err("unread skill");
     assert!(
@@ -2092,13 +2105,13 @@ fn write_over_an_existing_skill_file_needs_a_read_first() {
     call(
         &skills.fixture,
         "read",
-        json!({"path": "el://skills/global/grow"}),
+        json!({"path": "wick://skills/global/grow"}),
     )
     .expect("read");
     call(
         &skills.fixture,
         "write",
-        json!({"path": "el://skills/global/grow/SKILL.md", "content": text}),
+        json!({"path": "wick://skills/global/grow/SKILL.md", "content": text}),
     )
     .expect("read then write");
 }
@@ -2130,7 +2143,7 @@ fn a_write_then_an_anchored_edit_of_the_same_skill_works() {
         &skills.fixture,
         "write",
         json!({
-            "path": "el://skills/project/fresh/SKILL.md",
+            "path": "wick://skills/project/fresh/SKILL.md",
             "content": "---\nname: fresh\ndescription: x\n---\n# fresh\n"
         }),
     )
@@ -2140,7 +2153,7 @@ fn a_write_then_an_anchored_edit_of_the_same_skill_works() {
         &skills.fixture,
         "edit",
         json!({"input": format!(
-            "[el://skills/project/fresh/SKILL.md#{tag}]\nPUT 7.=7:\n+# fresh and clear\n"
+            "[wick://skills/project/fresh/SKILL.md#{tag}]\nPUT 7.=7:\n+# fresh and clear\n"
         )}),
     )
     .expect("anchored edit after write");
@@ -2154,7 +2167,7 @@ fn a_stale_tag_edit_after_a_write_rebases_instead_of_refusing() {
         &skills.fixture,
         "write",
         json!({
-            "path": "el://skills/project/fresh/SKILL.md",
+            "path": "wick://skills/project/fresh/SKILL.md",
             "content": "---\nname: fresh\ndescription: x\n---\n# fresh\n"
         }),
     )
@@ -2169,7 +2182,7 @@ fn a_stale_tag_edit_after_a_write_rebases_instead_of_refusing() {
         &skills.fixture,
         "edit",
         json!({"input": format!(
-            "[el://skills/project/fresh/SKILL.md#{stale}]\nPUT 3.=3:\n+description: y\n"
+            "[wick://skills/project/fresh/SKILL.md#{stale}]\nPUT 3.=3:\n+description: y\n"
         )}),
     )
     .expect("rebased edit after write");
@@ -2182,7 +2195,7 @@ fn bash_exports_the_global_skills_root() {
     let out = call(
         &skills.fixture,
         "bash",
-        json!({"command": "printf %s \"$EMBERLOOP_GLOBAL_SKILLS\""}),
+        json!({"command": "printf %s \"$WICK_GLOBAL_SKILLS\""}),
     )
     .expect("bash");
     assert!(

@@ -8,7 +8,7 @@ fn update_check_reports_the_daemon_and_every_external_binary() {
     let dir = tempdir().unwrap();
     let empty_path = dir.path().join("path");
     std::fs::create_dir(&empty_path).unwrap();
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_emberloop-daemon"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_wick"))
         .args([
             "--data-root",
             dir.path().to_str().unwrap(),
@@ -18,9 +18,9 @@ fn update_check_reports_the_daemon_and_every_external_binary() {
             "http://127.0.0.1:1/latest.json",
         ])
         .env("PATH", &empty_path)
-        .env("EMBERLOOP_AGY_BIN", dir.path().join("absent-agy"))
-        .env("EMBERLOOP_PI_BIN", dir.path().join("absent-pi"))
-        .env("EMBERLOOP_CLAUDE_BIN", dir.path().join("absent-claude"))
+        .env("WICK_AGY_BIN", dir.path().join("absent-agy"))
+        .env("WICK_PI_BIN", dir.path().join("absent-pi"))
+        .env("WICK_CLAUDE_BIN", dir.path().join("absent-claude"))
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);

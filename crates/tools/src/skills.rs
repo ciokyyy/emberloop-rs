@@ -259,7 +259,7 @@ pub fn catalog(intro: &str, global: Option<&Path>, project: &Path) -> String {
     out
 }
 
-/// The index `read` answers `el://skills` with: a line per module, then the names of the skills no
+/// The index `read` answers `wick://skills` with: a line per module, then the names of the skills no
 /// module holds. It lists catalogues, never skill bodies, so the answer stays small enough for a
 /// harness to pass on whole.
 pub fn index(global: Option<&Path>, project: &Path) -> String {
@@ -287,7 +287,7 @@ pub fn index(global: Option<&Path>, project: &Path) -> String {
         })
         .collect();
     let mut out = format!(
-        "Skills: {}. Modules: {}. Read one with el://skills/<name>; skill_search lists and ranks them.\n",
+        "Skills: {}. Modules: {}. Read one with wick://skills/<name>; skill_search lists and ranks them.\n",
         skills.len(),
         modules.len()
     );

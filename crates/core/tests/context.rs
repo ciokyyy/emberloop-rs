@@ -3,7 +3,7 @@ use std::any::TypeId;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use emberloop_core::context::{Context, ContextError, Plugin};
+use wick_core::context::{Context, ContextError, Plugin};
 
 #[derive(Clone, Debug, PartialEq)]
 struct Config(&'static str);
@@ -78,7 +78,7 @@ async fn disposers_run_in_reverse_order_and_listeners_die_with_their_scope() {
         scope.on_dispose(move || order.lock().unwrap().push("second"));
     }
     let seen_by_listener = Arc::clone(&seen);
-    let _listener = scope.on(emberloop_core::context::Mode::Emit, move |_: Arc<u32>| {
+    let _listener = scope.on(wick_core::context::Mode::Emit, move |_: Arc<u32>| {
         let seen = Arc::clone(&seen_by_listener);
         async move {
             seen.fetch_add(1, Ordering::SeqCst);
@@ -105,16 +105,15 @@ async fn bail_stops_at_the_first_answer_and_serial_keeps_order() {
     let mut listeners = Vec::new();
     for value in [1u32, 2, 3] {
         let order = Arc::clone(&order);
-        listeners.push(ctx.on(
-            emberloop_core::context::Mode::Bail,
-            move |event: Arc<u32>| {
+        listeners.push(
+            ctx.on(wick_core::context::Mode::Bail, move |event: Arc<u32>| {
                 let order = Arc::clone(&order);
                 async move {
                     order.lock().unwrap().push(*event);
                     (*event == value).then(|| serde_json::json!(value))
                 }
-            },
-        ));
+            }),
+        );
     }
     let answer = ctx.bail(2u32).await;
     assert_eq!(answer, Some(serde_json::json!(2)));
@@ -127,15 +126,13 @@ async fn bail_stops_at_the_first_answer_and_serial_keeps_order() {
     let serial_order = Arc::new(std::sync::Mutex::new(Vec::new()));
     for tag in ["a", "b", "c"] {
         let order = Arc::clone(&serial_order);
-        listeners.push(
-            ctx.on(emberloop_core::context::Mode::Serial, move |_: Arc<()>| {
-                let order = Arc::clone(&order);
-                async move {
-                    order.lock().unwrap().push(tag);
-                    None
-                }
-            }),
-        );
+        listeners.push(ctx.on(wick_core::context::Mode::Serial, move |_: Arc<()>| {
+            let order = Arc::clone(&order);
+            async move {
+                order.lock().unwrap().push(tag);
+                None
+            }
+        }));
     }
     ctx.serial(()).await;
     assert_eq!(

@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-use emberloop_daemon::claude_login::ClaudeLogin;
 use serde_json::json;
 use tempfile::tempdir;
+use wick_daemon::claude_login::ClaudeLogin;
 
 fn account(homes: &std::path::Path) -> std::path::PathBuf {
     let home = homes.join("default");
@@ -119,12 +119,12 @@ async fn a_login_without_the_cli_fails_and_an_unknown_id_is_refused() {
     assert_eq!(error.status, axum::http::StatusCode::NOT_FOUND);
 }
 
-/// Live: the real CLI prints a sign-in URL; LIVE_CLAUDE_BIN points at it.
+/// Live: the real CLI prints a sign-in URL; WICK_LIVE_CLAUDE_BIN points at it.
 #[tokio::test]
 #[ignore]
 #[allow(clippy::disallowed_methods)] // polls the real CLI, no fake clock to drive it
 async fn the_real_cli_prints_a_sign_in_url() {
-    let bin = std::env::var("LIVE_CLAUDE_BIN").unwrap_or_else(|_| "claude".into());
+    let bin = std::env::var("WICK_LIVE_CLAUDE_BIN").unwrap_or_else(|_| "claude".into());
     let dir = tempdir().unwrap();
     let login = ClaudeLogin::new(bin, dir.path().join("claude-homes"));
     let started = login.start("").await.unwrap();

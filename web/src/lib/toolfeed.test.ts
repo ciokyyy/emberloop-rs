@@ -3,9 +3,9 @@ import { bareName, family, primaryArg } from './toolfeed';
 
 describe('bareName', () => {
   it('drops the MCP and agy prefixes, and leaves a plain name alone', () => {
-    expect(bareName('mcp__el__bash')).toBe('bash');
+    expect(bareName('mcp__wick__bash')).toBe('bash');
     expect(bareName('mcp__graph__search_graph')).toBe('search_graph');
-    expect(bareName('el_read')).toBe('read');
+    expect(bareName('wick_read')).toBe('read');
     expect(bareName('Bash')).toBe('Bash');
     expect(bareName('')).toBe('');
   });
@@ -18,7 +18,7 @@ describe('family', () => {
   it('lands pig names, Claude names and MCP-prefixed names on one vocabulary', () => {
     expect(family('bash')).toBe('bash');
     expect(family('Bash')).toBe('bash');
-    expect(family('mcp__el__bash')).toBe('bash');
+    expect(family('mcp__wick__bash')).toBe('bash');
     expect(family('Read')).toBe('read');
     expect(family('MultiEdit')).toBe('edit');
     expect(family('Glob')).toBe('read');
@@ -67,7 +67,7 @@ describe('primaryArg', () => {
 
 describe('el edit patch', () => {
   it('names an edit by the path in its hashline header', () => {
-    expect(primaryArg('mcp__el__edit', j({ input: '[src/main.rs#AB12]\nPUT 1.=1:\n+x' }))).toBe('src/main.rs');
-    expect(primaryArg('mcp__el__edit', j({ path: 'a.rs' }))).toBe('a.rs');
+    expect(primaryArg('mcp__wick__edit', j({ input: '[src/main.rs#AB12]\nPUT 1.=1:\n+x' }))).toBe('src/main.rs');
+    expect(primaryArg('mcp__wick__edit', j({ path: 'a.rs' }))).toBe('a.rs');
   });
 });

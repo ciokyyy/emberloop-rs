@@ -2,7 +2,7 @@
 
 ## Goal
 
-Web UI copied and cut down from `emberloop-web/web/src`: Projects sidebar, Sessions list, chat feed with flat tool rows and hue glyphs, composer with drag-and-drop images, Settings tab, embedded via rust-embed. Blocked by ticket 04.
+Web UI copied and cut down from `wick-web/web/src`: Projects sidebar, Sessions list, chat feed with flat tool rows and hue glyphs, composer with drag-and-drop images, Settings tab, embedded via rust-embed. Blocked by ticket 04.
 
 ## Status
 

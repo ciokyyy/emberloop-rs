@@ -1,8 +1,6 @@
 use crate::driver::{NoopDriver, SessionDriver};
 use crate::models::ModelCatalogue;
 use crate::providers::ProviderLogin;
-use emberloop_core::events::EventBus;
-use emberloop_core::steer::SteerQueues;
 use prompts::PromptStore;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -13,6 +11,8 @@ use store::{DataRoot, EventLog, ProjectsStore, SessionsStore};
 use tokio::sync::RwLock;
 use tools::mcp_host::McpHost;
 use utoipa::ToSchema;
+use wick_core::events::EventBus;
+use wick_core::steer::SteerQueues;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct Settings {

@@ -8,11 +8,11 @@ use axum::{
     body::{to_bytes, Body},
     http::{Request, StatusCode},
 };
-use emberloop_core::events::{EventBus, EventKind};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use store::{DataRoot, Project, ProjectsStore, SessionMeta, SessionsStore};
 use tower::ServiceExt;
+use wick_core::events::{EventBus, EventKind};
 
 #[derive(Default)]
 struct Driver {
@@ -283,7 +283,7 @@ async fn invalid_submits_do_not_deliver_and_unicode_limits_count_characters() {
     );
     assert_eq!(call(&state, &id, json!({"action":"submit","status":"done","report":"é".repeat(12000),"summary":"🦀".repeat(1000)})).await.0, StatusCode::OK);
     let entry = state.steers.queue("parent").entries().await.pop().unwrap();
-    assert_eq!(entry.state, emberloop_core::steer::SteerState::Delivered);
+    assert_eq!(entry.state, wick_core::steer::SteerState::Delivered);
 }
 
 #[tokio::test]

@@ -7,7 +7,7 @@
 
 EGM is a set of skills plus reviewer personas. The main Session (the elephant) holds project
 context and drafts a design. Reviewers (goldfish) run in fresh contexts and see only the document
-and the code, so they expose assumptions the elephant no longer sees. Emberloop should run EGM
+and the code, so they expose assumptions the elephant no longer sees. Wick should run EGM
 well: the goldfish guarantee must hold in code, not only in a prompt, and EGM must install without
 editing its files.
 
@@ -18,17 +18,17 @@ editing its files.
 2. Personas are plain files with `name` and `description` frontmatter, the format EGM, Claude Code
    and omp already use. Any user can add one.
 3. A goldfish Session carries no history, no instruction files, no style prompts and no skills
-   catalog. This is emberloop's equivalent of Claude's `omitClaudeMd`.
+   catalog. This is wick's equivalent of Claude's `omitClaudeMd`.
 4. EGM installs unmodified as one directory under the global skills root, plus one small
-   emberloop index skill and one `docs/emberloop.md`.
+   wick index skill and one `docs/wick.md`.
 
 ## Non-goals
 
 - Plugin manifests (`plugin.json`, marketplaces, `owner/repo` install). Only EGM is supported.
 - A daemon-run review loop, review "Runs", or a findings UI. The elephant LLM drives the loop
-  through the EGM skills, like every other emberloop skill flow.
+  through the EGM skills, like every other wick skill flow.
 - A persona editor in the web UI.
-- Claude-specific adapters (`.claude-plugin/agents/`). Emberloop does its own isolation.
+- Claude-specific adapters (`.claude-plugin/agents/`). Wick does its own isolation.
 - Nested subagents. `egm-synthesizer` is not used; the elephant dispatches directly, the path
   `docs/harnesses.md` upstream already documents for hosts that cannot nest.
 
@@ -86,7 +86,7 @@ editing its files.
   as `subagent_tiers`, edited in Settings like the other ladders). A goldfish `spawn tier=X` walks
   `goldfish_tiers.X`; an empty goldfish ladder falls back to the matching `subagent_tiers` ladder.
   Purpose: run reviewers on a model family different from the elephant's, so blind spots are not
-  shared. Emberloop cannot enforce "different family"; the Settings help text says so. Goldfish
+  shared. Wick cannot enforce "different family"; the Settings help text says so. Goldfish
   are not forced to differ from each other. Diversity between parallel reviewers comes from the
   tier hint per persona (`top` for design critic and implementation readiness, `mid` for the
   rest), not from rotating models.
@@ -115,7 +115,7 @@ A goldfish request, built in `prepare_request` (`crates/proxy/src/server.rs`):
 - **Instruction files:** the goldfish loads none. Claude Code runs with
   `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`. agy and pi qualify by construction: the working directory is
   the empty `<session>/agent-work`, not the Project; agy runs `enabledTools: []` with
-  `GEMINI_HOME` set to emberloop's own account dir; pi runs under `env -i` with a per-Session
+  `GEMINI_HOME` set to wick's own account dir; pi runs under `env -i` with a per-Session
   `HOME`, `--no-builtin-tools`, and a generated config. No capability gate in code. Each harness
   ships a live-wire isolation probe (see Tests); if a harness fails it, add a refusal gate for
   that harness only.
@@ -133,11 +133,11 @@ A goldfish request, built in `prepare_request` (`crates/proxy/src/server.rs`):
 
 - Copy the upstream repo unmodified to `~/.agents/skills/egm/`: `skills/`, `agents/`,
   `resources/`, `docs/`, `LICENSE`.
-- Add `~/.agents/skills/egm/SKILL.md`, an emberloop index skill (like `superpowers`). It lists the
-  seven `egm-*` skills, tells the elephant to read `docs/emberloop.md`, then the chosen
+- Add `~/.agents/skills/egm/SKILL.md`, an wick index skill (like `superpowers`). It lists the
+  seven `egm-*` skills, tells the elephant to read `docs/wick.md`, then the chosen
   `skills/<name>/SKILL.md`, and to follow it in the same thread. Only the index appears in the
   catalog, so upstream's `disable-model-invocation: true` needs no support.
-- Add `docs/emberloop.md` (ours, new file). It states:
+- Add `docs/wick.md` (ours, new file). It states:
   - the plugin root is the folder holding `SKILL.md`; EGM's `${CLAUDE_PLUGIN_ROOT}`, `agents/`
     and `resources/` all resolve against it, and every path passed to a goldfish is absolute;
   - the mapping: "spawn a subagent with persona X" is `spawn role=goldfish persona=X`;
@@ -154,7 +154,7 @@ A goldfish request, built in `prepare_request` (`crates/proxy/src/server.rs`):
     that doc. `egm-brainstorm` is optional after a grilling session. `implement` runs as a separate
     step after the user approves the doc, since EGM itself never writes production code.
 - A path in an upstream skill that says to read `docs/claude.md` or `docs/codex.md` is overridden
-  by the index skill, which says to read `docs/emberloop.md` instead.
+  by the index skill, which says to read `docs/wick.md` instead.
 - The directory is a repo-vendored copy with a NOTICE line (Apache-2.0, "not an officially
   supported Google product"). Where the copy lives in this repo (a `vendor/` path, a script that
   installs it, or a defaults bundle) is the builder's call; the Session loader needs it only
@@ -174,7 +174,7 @@ A goldfish request, built in `prepare_request` (`crates/proxy/src/server.rs`):
 - Read jail: a goldfish `read` fails for the parent `events.jsonl`, for
   `claude-homes/<parent>/...`, for `pi-homes/<parent>/...` and for `~/.ssh`; it succeeds for the
   Project, a skill-root `resources/` file and its own spill.
-- Per-harness isolation probe (claude, agy, pi; `emberloop-rs-live-wire-testing`): plant a marker
+- Per-harness isolation probe (claude, agy, pi; `wick-loop-live-wire-testing`): plant a marker
   in an `AGENTS.md`/`GEMINI.md` in `agent-work` and in the account or session home, spawn a
   goldfish, ask it to quote any instructions beyond its persona. The marker must not appear.
 - A live-wire check: run `egm-review` on a real design doc and confirm each reviewer reports from
@@ -184,7 +184,7 @@ A goldfish request, built in `prepare_request` (`crates/proxy/src/server.rs`):
 
 `crates/api/AGENTS.md`, `crates/prompts/prompts/tool.spawn.md` (the model-facing description),
 `GLOSSARY.md` (Elephant, Goldfish), `openapi.json`, `web/src/lib/api/schema.d.ts`, and the
-`emberloop-rs-tool-authoring` rules for the changed tool schema.
+`wick-loop-tool-authoring` rules for the changed tool schema.
 
 ## Left to the builder
 

@@ -127,7 +127,7 @@ pub const ALL: [Entry; 21] = [
         name: "read",
         surface: Surface::Mcp,
         prompt: "tool.read.description",
-        schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"File, directory, http(s) URL, el://skills/<name> or el://docs/<topic>. Append :raw to a file or URL path to read it whole; without it the first 300 lines. A goldfish Session reads only the Project, the skill roots and its own Session directory."},"offset":{"type":"integer","description":"First line, 1-based."},"limit":{"type":"integer","description":"Maximum lines."},"plain":{"type":"boolean","description":"Return regular file lines raw, with no tag header and no line numbers, and without recording them for edit anchors."}},"required":["path"]}"#,
+        schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"File, directory, http(s) URL, wick://skills/<name> or wick://docs/<topic>. Append :raw to a file or URL path to read it whole; without it the first 300 lines. A goldfish Session reads only the Project, the skill roots and its own Session directory."},"offset":{"type":"integer","description":"First line, 1-based."},"limit":{"type":"integer","description":"Maximum lines."},"plain":{"type":"boolean","description":"Return regular file lines raw, with no tag header and no line numbers, and without recording them for edit anchors."}},"required":["path"]}"#,
         roles: ALL_ROLES,
         needs: NO_NEED,
         advertise: Advertise::Always,

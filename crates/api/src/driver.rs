@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 
-use emberloop_core::steer::SteerImage;
+use wick_core::steer::SteerImage;
 
 use crate::turn::PromptImageDto;
 
@@ -76,7 +76,7 @@ pub(crate) struct DriverWaker<'a> {
 }
 
 #[async_trait]
-impl emberloop_core::steer::SteerWaker for DriverWaker<'_> {
+impl wick_core::steer::SteerWaker for DriverWaker<'_> {
     async fn wake(&self, text: &str, images: &[SteerImage]) -> Result<(), String> {
         let images = images
             .iter()

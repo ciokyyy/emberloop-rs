@@ -29,10 +29,10 @@ describe('composer', () => {
 
   it('expands a known slash name and leaves unknown or mid-text slashes alone', () => {
     expect(expandSlash('/ember-flow build it', ['ember-flow'])).toBe(
-      'Read `el://skills/ember-flow` and follow it.\n\nbuild it'
+      'Read `wick://skills/ember-flow` and follow it.\n\nbuild it'
     );
     expect(expandSlash('/ember-flow', ['ember-flow'])).toBe(
-      'Read `el://skills/ember-flow` and follow it.'
+      'Read `wick://skills/ember-flow` and follow it.'
     );
     expect(expandSlash('/nope build it', ['ember-flow'])).toBe('/nope build it');
     expect(expandSlash('please /ember-flow', ['ember-flow'])).toBe('please /ember-flow');

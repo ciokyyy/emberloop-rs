@@ -1,4 +1,4 @@
-# emberloop-rs, phase 2
+# wick-loop, phase 2
 
 **Status:** spec only. Starts after phase 1 is accepted **and** the measured phase 1 check meets the budgets of phase 1 decision O.
 
@@ -89,12 +89,12 @@ The CLI is not a stable API and ships often; fixtures pin one version and the li
 
 ## P2-UI: the Go Session surface, taken over
 
-Phase 1 ships the simple SPA of its mock. Phase 2 replaces its feed and input with the Go design, **copied and not redrawn**. The source of truth is the Go UI (`emberloop-web/web/src/lib`) and its FigCraft reference (`designs/exports/tool-feed`).
+Phase 1 ships the simple SPA of its mock. Phase 2 replaces its feed and input with the Go design, **copied and not redrawn**. The source of truth is the Go UI (`wick-web/web/src/lib`) and its FigCraft reference (`designs/exports/tool-feed`).
 
 - **Tool calls and outputs, fully taken over:** `ToolFeed.svelte`, `ToolStrip.svelte`, `ToolBody.svelte`, `ToolImage.svelte`, `ExecuteCode.svelte`, `CompressionCard.svelte`, with `toolfeed.js`, `toolstrip.js`, `compactFeed.js` (counted Explored groups, quiet finished rows), `toolFeedMode.js`, `toolText.js`, `events.js`, `eventStore.svelte.js`, `diff.js`, `highlight.js`, `highlighter.js`, `markdown.js`, `Markdown.svelte`, `MessageActions.svelte` and `images.js`, with their tests. Flat rows, hue glyphs, diff bodies, collapsed groups and the Classic switch behave as in Go.
 - **Input, fully taken over:** `Composer.svelte` and `composer.js` with their tests (multiline, image paste, drop and pick, Stop, drafts), **except the switcher**. The input row carries exactly two indicators: the **context indicator** and the **model and harness indicator**. Both are display only: pressing them does nothing. The mid-Session model, effort and harness picks (`ModelSelect.svelte`, the swap pickers) are not taken over, and no model switcher is implemented in phase 2; its redesign comes later.
 - **Not taken over:** the background-tool indicator and Processes panel, notice cards (Subagent report notices and the other notices), and the git panel.
-- Anything the Go components import that Emberloop-rs lacks (Runs, quota, Ladders, groups) is cut at the import, not stubbed with fake data, and the ticket lists every cut.
+- Anything the Go components import that wick-loop lacks (Runs, quota, Ladders, groups) is cut at the import, not stubbed with fake data, and the ticket lists every cut.
 
 **Tests first:** the copied Go component tests pass unchanged against the new event wire (a fixture feed renders the same rows, groups and diff bodies as Go); compact and Classic modes both render; the composer sends, stops and attaches as in Go; the context and model/harness indicators render and a press changes nothing; no switcher, background-tool indicator, notice card or git panel is in the DOM.
 

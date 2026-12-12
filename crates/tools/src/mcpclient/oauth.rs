@@ -184,7 +184,7 @@ impl Logins {
         });
         let mut state = OAuthState::Unauthorized(manager);
         let request = AuthorizationRequest::new(redirect_uri)
-            .with_client_name("Emberloop")
+            .with_client_name("Wick")
             .with_initial_scope_selection();
         state
             .start_authorization(request)

@@ -3,7 +3,7 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "emberloop-web",
+      "name": "wick-web",
       "dependencies": {
         "@lobehub/icons-static-svg": "^1.107.0",
         "@lucide/svelte": "^1.89.0",

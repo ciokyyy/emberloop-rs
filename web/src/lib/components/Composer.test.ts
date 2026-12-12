@@ -224,7 +224,7 @@ describe('Composer slash commands', () => {
     await fireEvent.input(box, { target: { value: '/ember-flow build it' } });
     await fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() =>
-      expect(onsubmit).toHaveBeenCalledWith('Read `el://skills/ember-flow` and follow it.\n\nbuild it', [])
+      expect(onsubmit).toHaveBeenCalledWith('Read `wick://skills/ember-flow` and follow it.\n\nbuild it', [])
     );
   });
 
@@ -239,7 +239,7 @@ describe('Composer slash commands', () => {
     await fireEvent.keyDown(box, { key: 'Escape' });
     await fireEvent.click(screen.getByRole('button', { name: 'Steer' }));
     await waitFor(() =>
-      expect(onsubmit).toHaveBeenCalledWith('Read `el://skills/ember-flow` and follow it.\n\nkeep going', [])
+      expect(onsubmit).toHaveBeenCalledWith('Read `wick://skills/ember-flow` and follow it.\n\nkeep going', [])
     );
   });
 

@@ -7,10 +7,10 @@ use api::{build_router, AppState};
 use async_trait::async_trait;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use emberloop_core::events::EventBus;
 use store::{DataRoot, ProjectsStore, SessionsStore};
 use tempfile::tempdir;
 use tower::ServiceExt;
+use wick_core::events::EventBus;
 
 struct FakeSource {
     name: &'static str,

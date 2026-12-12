@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-use emberloop_core::events::{EventKind, SessionEvent};
 use store::EventLog;
 use tempfile::tempdir;
+use wick_core::events::{EventKind, SessionEvent};
 
 fn ev(kind: EventKind, data: serde_json::Value) -> SessionEvent {
     SessionEvent::new("ses_1", 0, kind, data)

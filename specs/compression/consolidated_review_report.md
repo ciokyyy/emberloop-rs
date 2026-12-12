@@ -1,6 +1,6 @@
 # Consolidated EGM Review — compression pipeline design
 
-Target: `/root/projects/emberloop-rs/compression-pipeline-design.md`, now revision 7 (239 lines).
+Target: `/root/projects/wick-loop/compression-pipeline-design.md`, now revision 7 (239 lines).
 Flow: uninterrupted full EGM, stages 5 to 9, all reviewers goldfish and independent; stage reports in this directory.
 
 | Stage | Personas | Sessions | Report |

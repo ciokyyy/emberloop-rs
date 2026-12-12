@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-use emberloop_core::events::{EventKind, SessionEvent};
 use serde_json::json;
 use store::archive_db::ArchiveDb;
 use tempfile::tempdir;
+use wick_core::events::{EventKind, SessionEvent};
 
 fn event(seq: u64, kind: EventKind, data: serde_json::Value) -> SessionEvent {
     let mut event = SessionEvent::new("ses_1", seq, kind, data);

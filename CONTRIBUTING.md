@@ -1,6 +1,6 @@
-# Contributing to emberloop-rs
+# Contributing to wick-loop
 
-emberloop-rs runs coding-agent Sessions from a local daemon and proxies their
+wick-loop runs coding-agent Sessions from a local daemon and proxies their
 model traffic. This file covers what a change has to satisfy before it is
 merged; the code-level contract lives in the `AGENTS.md` files.
 
@@ -44,7 +44,7 @@ Two things that catch people out:
 To run the daemon locally:
 
 ```bash
-cargo run -p emberloop-daemon -- --data-root /tmp/emberloop-dev
+cargo run -p wick-daemon -- --data-root /tmp/wick-dev
 ```
 
 It serves <http://127.0.0.1:3000>.
@@ -80,6 +80,6 @@ Screenshots or a short recording help for UI changes.
 
 ## Licensing of contributions
 
-emberloop-rs is dual-licensed under Apache-2.0 and MIT ([README](README.md#license)).
+wick-loop is dual-licensed under Apache-2.0 and MIT ([README](README.md#license)).
 By opening a pull request you license your contribution under the same terms. No
 CLA and no sign-off trailer are required.

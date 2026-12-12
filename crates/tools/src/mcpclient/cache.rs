@@ -202,13 +202,13 @@ mod tests {
         );
 
         let missing = key(
-            &self::entry(json!({"command": "/nonexistent/emberloop-probe"})),
+            &self::entry(json!({"command": "/nonexistent/wick-probe"})),
             &BTreeMap::new(),
         );
         assert_eq!(
             missing,
             key(
-                &self::entry(json!({"command": "/nonexistent/emberloop-probe"})),
+                &self::entry(json!({"command": "/nonexistent/wick-probe"})),
                 &BTreeMap::new()
             ),
             "an executable that does not resolve contributes a fixed 0"

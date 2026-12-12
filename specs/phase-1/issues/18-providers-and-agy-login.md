@@ -2,7 +2,7 @@
 
 ## Goal
 
-Implement spec decision P: the sidebar Providers button and page, and the daemon-side agy login (spawn the pinned server for the Account's `GEMINI_HOME` with `--uid=`, ACP `authenticate` `oauth-personal`, sign-in URL from stderr, pasted loopback address, Account kept only after the server answers with its tier, cleanup on failure). Port the Go flow from `emberloop-web/agy_login.go` and `ProvidersPage.svelte` as reference. Blocked by tickets 03, 04 and 10.
+Implement spec decision P: the sidebar Providers button and page, and the daemon-side agy login (spawn the pinned server for the Account's `GEMINI_HOME` with `--uid=`, ACP `authenticate` `oauth-personal`, sign-in URL from stderr, pasted loopback address, Account kept only after the server answers with its tier, cleanup on failure). Port the Go flow from `wick-web/agy_login.go` and `ProvidersPage.svelte` as reference. Blocked by tickets 03, 04 and 10.
 
 ## Status
 

@@ -24,7 +24,10 @@ pub enum DocsTarget<'a> {
 }
 
 pub fn parse_target(raw: &str) -> Option<DocsTarget<'_>> {
-    let rest = raw.trim().strip_prefix("el://docs")?;
+    let raw = raw.trim();
+    let rest = raw
+        .strip_prefix("wick://docs")
+        .or_else(|| raw.strip_prefix("el://docs"))?;
     if rest.is_empty() {
         return Some(DocsTarget::Index);
     }
@@ -57,7 +60,7 @@ pub fn read(toolbox: &Toolbox, target: DocsTarget<'_>) -> ToolResult<String> {
 
 fn render_index() -> String {
     let mut out = String::from(
-        "# Emberloop Documentation Topics\n\nRead a topic with `read(path=\"el://docs/<topic>\")`:\n\n",
+        "# Wick Documentation Topics\n\nRead a topic with `read(path=\"wick://docs/<topic>\")`:\n\n",
     );
     for (idx, (name, summary, _)) in TOPICS.iter().enumerate() {
         out.push_str(&format!("{}. `{name}` — {summary}\n", idx + 1));
@@ -137,12 +140,12 @@ fn render_config(toolbox: &Toolbox) -> String {
     let project_skills = toolbox.root().join(".agents").join("skills");
 
     format!(
-        r#"# Active Emberloop Configuration
+        r#"# Active Wick Configuration
 
 ## Active paths (non-secret)
 
 - `mcp.json`: `{mcp_file}`
-- Runtime `env`: `{env_file}` (also exported in shells as `$EMBERLOOP_ENV_FILE`)
+- Runtime `env`: `{env_file}` (also exported in shells as `$WICK_ENV_FILE`)
 - `tool_keys` file: `{tool_keys_file}` (path only; contents are never read or exposed here)
 - `prompts` directory: `{prompts_dir}`
 - Global `skills` root: `{global_skills}`
@@ -180,7 +183,7 @@ Skills stay flat, one folder per skill, in each skills root. Grouping lives in a
 
 - A module named in both roots merges: `about` from the project file, members are the union. A skill belongs to at most one module, first one wins.
 - A mapped name with no skill is skipped with a warning. A missing file means no modules; a malformed one means no modules plus a warning. Unmapped skills stay in the always-on catalog, so keep the three to five most used skills unmapped.
-- When you install or create a skill, assign it to an existing module or create one by editing `skill-modules.json` at its disk path; `write` of a new `el://skills/<root>/<name>/SKILL.md` leaves the skill ungrouped.
+- When you install or create a skill, assign it to an existing module or create one by editing `skill-modules.json` at its disk path; `write` of a new `wick://skills/<root>/<name>/SKILL.md` leaves the skill ungrouped.
 - A module `about` must be a sharp "use when" trigger: it is what tells the model when to load the module. List the module's skills with `skill_search "<module>"`.
 - The catalog is frozen per Session, so mapping changes apply to new Sessions only. Mapping is by name, so updating or reinstalling a skill never needs re-mapping.
 "#,

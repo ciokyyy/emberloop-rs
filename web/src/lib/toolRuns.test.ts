@@ -6,7 +6,7 @@ const tool = (id: string, extra: Partial<FeedItem> = {}): FeedItem => ({
   id,
   kind: 'tool',
   tool: 'read',
-  name: 'mcp__el__read',
+  name: 'mcp__wick__read',
   input: '{"path":"a.rs"}',
   output: 'x',
   status: 'completed',

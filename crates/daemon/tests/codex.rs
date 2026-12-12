@@ -8,8 +8,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
-use emberloop_daemon::codex::{CodexEndpoints, CodexLogin};
 use serde_json::json;
+use wick_daemon::codex::{CodexEndpoints, CodexLogin};
 
 #[derive(Clone, Default)]
 struct Counts {

@@ -179,7 +179,7 @@ impl History {
             crate::wire::inject_text_for_wire(wire, request, rules);
         } else {
             match role {
-                Some(role) if emberloop_core::steer::is_reviewer_role(role) => {
+                Some(role) if wick_core::steer::is_reviewer_role(role) => {
                     // Reviewers keep write (non-source reports/notes if needed) and drop edit.
                     crate::wire::remove_edit_tool(request);
                 }
@@ -808,7 +808,7 @@ mod tests {
         let stored = splices(&dir);
         assert_eq!(stored[0]["id"], "call_7");
         assert_eq!(stored[0]["tool_result_id"], "call_7");
-        assert_eq!(stored[0]["marker"], "emberloop-splice:call_7");
+        assert_eq!(stored[0]["marker"], "wick-splice:call_7");
         assert_eq!(stored[0]["after_turn"], "call:call_6");
         assert_eq!(stored[0]["turns"].as_array().unwrap().len(), 2);
     }

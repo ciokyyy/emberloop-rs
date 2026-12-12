@@ -4,11 +4,11 @@
 //!
 //! ```json
 //! { "version": "0.0.4",
-//!   "targets": { "x86_64-unknown-linux-gnu": { "url": "https://…/emberloop-0.0.4-x86_64-unknown-linux-gnu",
+//!   "targets": { "x86_64-unknown-linux-gnu": { "url": "https://…/wick-0.0.4-x86_64-unknown-linux-gnu",
 //!                                              "sha256": "…" } } }
 //! ```
 //!
-//! `emberloop update` reads that file, downloads the artifact for this target, checks its sha256,
+//! `wick update` reads that file, downloads the artifact for this target, checks its sha256,
 //! and keeps it as `releases/<version>/`. `current` is a symlink to one release and is switched
 //! atomically, so the running binary is never overwritten, old releases stay for `--rollback`, and a
 //! bad download never replaces a working build. Nothing is unpacked, so no `tar` or `flate2`.
@@ -24,9 +24,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-/// The version this build reports: `EMBERLOOP_BUILD_VERSION` when the builder set one, otherwise
+/// The version this build reports: `WICK_BUILD_VERSION` when the builder set one, otherwise
 /// the crate version. `build.rs` bakes it in.
-pub const VERSION: &str = env!("EMBERLOOP_BUILD_VERSION");
+pub const VERSION: &str = env!("WICK_BUILD_VERSION");
 
 const DEFAULT_TIMEOUT_SECS: u64 = 120;
 
@@ -88,8 +88,8 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 }
 
 pub fn default_manifest_url() -> String {
-    std::env::var("EMBERLOOP_UPDATE_URL").unwrap_or_else(|_| {
-        "https://github.com/ciokyyy/emberloop-rs/releases/latest/download/latest.json".to_string()
+    std::env::var("WICK_UPDATE_URL").unwrap_or_else(|_| {
+        "https://github.com/ciokyyy/wick-loop/releases/latest/download/latest.json".to_string()
     })
 }
 
@@ -99,7 +99,7 @@ pub async fn fetch(manifest_url: &str) -> anyhow::Result<Latest> {
 }
 
 async fn get_bytes(url: &str) -> anyhow::Result<Vec<u8>> {
-    let gh = std::env::var_os("EMBERLOOP_GH").map_or_else(|| PathBuf::from("gh"), PathBuf::from);
+    let gh = std::env::var_os("WICK_GH").map_or_else(|| PathBuf::from("gh"), PathBuf::from);
     get_bytes_with(url, &gh).await
 }
 
@@ -161,11 +161,11 @@ fn client() -> anyhow::Result<reqwest::Client> {
 pub(crate) fn client_with_timeout(seconds: u64) -> anyhow::Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .timeout(Duration::from_secs(seconds))
-        .user_agent(format!("emberloop/{VERSION}"))
+        .user_agent(format!("wick/{VERSION}"))
         .build()?)
 }
 
-const BINARY: &str = "emberloop-daemon";
+const BINARY: &str = "wick";
 
 /// install downloads `artifact`, checks its sum and keeps it as `releases/<version>/` under
 /// `root`. Nothing running is touched; `activate` switches to it.
@@ -364,7 +364,7 @@ pub fn prune(root: &Path, keep: usize) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The Session an `emberloop update` runs inside, found from the directory the bash tool exports.
+/// The Session an `wick update` runs inside, found from the directory the bash tool exports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InSession {
     pub id: String,
@@ -539,11 +539,11 @@ fn env_path(name: &str, fallback: &str) -> PathBuf {
 }
 
 pub fn install_root() -> PathBuf {
-    env_path("EMBERLOOP_HOME", ".local/share/emberloop-rs")
+    env_path("WICK_HOME", ".local/share/wick-loop")
 }
 
 pub fn launcher_path() -> PathBuf {
-    env_path("EMBERLOOP_LAUNCHER", ".local/bin/emberloop-daemon")
+    env_path("WICK_LAUNCHER", ".local/bin/wick")
 }
 
 pub fn pending_path(data_root: &Path) -> PathBuf {
@@ -595,21 +595,10 @@ mod tests {
     #[test]
     fn a_github_release_url_maps_to_a_gh_download() {
         let args =
-            gh_download_args("https://github.com/o/r/releases/download/v0.0.37/emberloop-daemon-x")
-                .unwrap();
+            gh_download_args("https://github.com/o/r/releases/download/v0.0.37/wick-x").unwrap();
         assert_eq!(
             args,
-            [
-                "release",
-                "download",
-                "v0.0.37",
-                "-R",
-                "o/r",
-                "-p",
-                "emberloop-daemon-x",
-                "-O",
-                "-"
-            ]
+            ["release", "download", "v0.0.37", "-R", "o/r", "-p", "wick-x", "-O", "-"]
         );
         let latest =
             gh_download_args("https://github.com/o/r/releases/latest/download/latest.json")
@@ -776,11 +765,7 @@ mod tests {
     fn script(dir: &Path, name: &str, version: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let path = dir.join(name);
-        std::fs::write(
-            &path,
-            format!("#!/bin/sh\necho \"emberloop-daemon {version}\"\n"),
-        )
-        .unwrap();
+        std::fs::write(&path, format!("#!/bin/sh\necho \"wick {version}\"\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         path
     }

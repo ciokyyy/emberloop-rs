@@ -54,7 +54,7 @@ function fallbackFamily(bare: any) {
 
 export function bareName(name: any = '') {
   const raw = String(name ?? '').trim();
-  return raw.replace(/^mcp__[a-z0-9_-]+__/i, '').replace(/^el_+/i, '') || raw;
+  return raw.replace(/^mcp__[a-z0-9_-]+__/i, '').replace(/^wick_+/i, '') || raw;
 }
 
 

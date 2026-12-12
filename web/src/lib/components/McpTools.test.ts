@@ -16,7 +16,7 @@ vi.mock('$lib/api', () => ({
   }
 }));
 
-const project = { id: 'p1', name: 'emberloop-rs', root: '/project', tools: [] };
+const project = { id: 'p1', name: 'wick-loop', root: '/project', tools: [] };
 
 beforeEach(() => {
   vi.mocked(api.listCraft).mockResolvedValue([]);

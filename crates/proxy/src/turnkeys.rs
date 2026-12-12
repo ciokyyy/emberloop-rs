@@ -17,7 +17,7 @@ pub const NUDGE: &str = "_nudge";
 pub const RAW: &str = "_raw";
 /// The Google wire's signature on a function-call part.
 pub const THOUGHT_SIGNATURE: &str = "thoughtSignature";
-const SPLICE_PREFIX: &str = "emberloop-splice:";
+const SPLICE_PREFIX: &str = "wick-splice:";
 /// Keys that do not take part in turn identity.
 const IGNORED_KEYS: [&str; 2] = [RAW, THOUGHT_SIGNATURE];
 
@@ -213,7 +213,7 @@ mod tests {
             "\"_nudge\"",
             "\"_raw\"",
             "\"thoughtSignature\"",
-            "emberloop-splice:",
+            "wick-splice:",
         ] {
             assert!(
                 !source.contains(key),
@@ -244,7 +244,7 @@ mod tests {
 
     #[test]
     fn splice_marker_carries_the_tool_result_id() {
-        assert_eq!(splice_marker("call_p"), "emberloop-splice:call_p");
+        assert_eq!(splice_marker("call_p"), "wick-splice:call_p");
     }
     #[test]
     fn an_empty_result_is_one_value_on_every_wire() {

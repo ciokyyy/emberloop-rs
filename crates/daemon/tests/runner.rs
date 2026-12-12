@@ -6,11 +6,6 @@ use std::sync::{Arc, Mutex};
 use api::driver::SessionDriver;
 use api::routes::PromptImageDto;
 use async_trait::async_trait;
-use emberloop_core::events::{EventBus, EventKind};
-use emberloop_core::steer::{SteerKind, SteerQueues};
-use emberloop_daemon::idle::{ManualClock, DEFAULT_IDLE_TIMEOUT};
-use emberloop_daemon::runner::SessionRunner;
-use emberloop_daemon::{LaunchParams, SessionLaunch};
 use futures::stream;
 use harness::{
     EventStream, Harness, HarnessError, HarnessEvent, HarnessSession, HarnessWiring, PromptImage,
@@ -19,6 +14,11 @@ use prompts::PromptStore;
 use proxy::{ProxyConfig, ProxyState};
 use store::{DataRoot, EventLog, Project, ProjectsStore, SessionMeta, SessionsStore};
 use tempfile::tempdir;
+use wick_core::events::{EventBus, EventKind};
+use wick_core::steer::{SteerKind, SteerQueues};
+use wick_daemon::idle::{ManualClock, DEFAULT_IDLE_TIMEOUT};
+use wick_daemon::runner::SessionRunner;
+use wick_daemon::{LaunchParams, SessionLaunch};
 
 #[derive(Default)]
 struct FakeHarness {
@@ -393,15 +393,13 @@ async fn reviewer_wiring_carries_its_session_endpoint_and_tool_policy() {
     prompt_once(&fixture).await;
     let wiring = fixture.fake.wirings.lock().unwrap()[0].clone();
     assert!(wiring.env.contains(&(
-        "EMBERLOOP_SESSION_URL".into(),
+        "WICK_SESSION_URL".into(),
         "http://127.0.0.1:1/api/sessions/ses_1".into()
     )));
+    assert!(wiring.env.contains(&("WICK_REVIEWER".into(), "1".into())));
     assert!(wiring
         .env
-        .contains(&("EMBERLOOP_REVIEWER".into(), "1".into())));
-    assert!(wiring
-        .env
-        .contains(&("EMBERLOOP_SUBAGENT_ROLE".into(), "spec".into())));
+        .contains(&("WICK_SUBAGENT_ROLE".into(), "spec".into())));
 
     for (idx, (id, role)) in [("ses_w1", "worker"), ("ses_s1", "scout")]
         .iter()
@@ -433,12 +431,10 @@ async fn reviewer_wiring_carries_its_session_endpoint_and_tool_policy() {
             .await
             .unwrap();
         let wiring = fixture.fake.wirings.lock().unwrap()[idx + 1].clone();
+        assert!(wiring.env.contains(&("WICK_REVIEWER".into(), "0".into())));
         assert!(wiring
             .env
-            .contains(&("EMBERLOOP_REVIEWER".into(), "0".into())));
-        assert!(wiring
-            .env
-            .contains(&("EMBERLOOP_SUBAGENT_ROLE".into(), (*role).into())));
+            .contains(&("WICK_SUBAGENT_ROLE".into(), (*role).into())));
     }
 }
 
@@ -731,14 +727,12 @@ async fn the_runner_numbers_its_events_after_the_proxys_backlog() {
     let fixture = runner_with(vec![HarnessEvent::AssistantChunk("answer".into())]).await;
     // The proxy's thinking is published unnumbered and the persister has not reached it yet.
     fixture.events.persister_started();
-    fixture
-        .events
-        .publish(emberloop_core::events::SessionEvent::new(
-            "ses_1",
-            0,
-            EventKind::ThinkingChunk,
-            serde_json::json!({ "text": "thought" }),
-        ));
+    fixture.events.publish(wick_core::events::SessionEvent::new(
+        "ses_1",
+        0,
+        EventKind::ThinkingChunk,
+        serde_json::json!({ "text": "thought" }),
+    ));
     prompt_once(&fixture).await;
     // Yielding, not sleeping: the gate holds for 250 ms, far longer than these turns take.
     for _ in 0..200 {
@@ -913,7 +907,7 @@ async fn captured_mcp_output_replaces_harness_status_in_tool_finished() {
     let fixture = runner_with(vec![
         HarnessEvent::ToolStarted {
             id: "call-1".into(),
-            name: "el_read".into(),
+            name: "wick_read".into(),
             input: serde_json::json!({
                 "arguments": { "path": "foo.rs" },
                 "path": "foo.rs"
@@ -1014,8 +1008,8 @@ async fn a_configure_model_double_failure_evicts_the_handle_and_returns_error() 
     assert_eq!(fixture.fake.wirings.lock().unwrap().len(), 2);
 }
 
-fn report(child: &str, summary: &str) -> emberloop_core::steer::SubagentReport {
-    emberloop_core::steer::SubagentReport {
+fn report(child: &str, summary: &str) -> wick_core::steer::SubagentReport {
+    wick_core::steer::SubagentReport {
         session_id: child.into(),
         role: "worker".into(),
         ticket_path: String::new(),
@@ -1025,7 +1019,7 @@ fn report(child: &str, summary: &str) -> emberloop_core::steer::SubagentReport {
     }
 }
 
-async fn queued_events(fixture: &HarnessFixture) -> Vec<emberloop_core::events::SessionEvent> {
+async fn queued_events(fixture: &HarnessFixture) -> Vec<wick_core::events::SessionEvent> {
     EventLog::open(&fixture.data_root.session_events_dir("ses_1"))
         .await
         .unwrap()
@@ -1040,16 +1034,12 @@ async fn queued_events(fixture: &HarnessFixture) -> Vec<emberloop_core::events::
 async fn seed_held_batch(
     fixture: &HarnessFixture,
     batch: &str,
-) -> Arc<emberloop_core::steer::SteerQueue> {
+) -> Arc<wick_core::steer::SteerQueue> {
     let queue = fixture.steers.queue("ses_1");
     queue.set_turn_active(true).await;
     for child in ["child1", "child2"] {
         queue
-            .register_batch_member(
-                batch,
-                child,
-                emberloop_core::steer::DEFAULT_BATCH_DEADLINE_MS,
-            )
+            .register_batch_member(batch, child, wick_core::steer::DEFAULT_BATCH_DEADLINE_MS)
             .await
             .unwrap();
         queue.enqueue_report(report(child, child)).await.unwrap();

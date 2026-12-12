@@ -5,7 +5,6 @@ use axum::http::{header, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router as AxumRouter};
-use emberloop_core::events::{EventBus, EventKind};
 use futures::{Stream, StreamExt};
 use prompts::{default_text, PromptStore};
 use serde_json::{json, Value};
@@ -17,6 +16,7 @@ use std::task::{Context, Poll};
 use store::{DataRoot, Project, ProjectsStore, SessionMeta, SessionsStore};
 use tempfile::tempdir;
 use tower::ServiceExt;
+use wick_core::events::{EventBus, EventKind};
 
 use crate::compressor::{latest_user_turn, Compressor, NativeCompressor};
 use crate::history::{Prepare, PrepareOutcome};
@@ -309,7 +309,7 @@ impl Drop for HangStream {
 
 struct Fixture {
     state: ProxyState,
-    steers: emberloop_core::steer::SteerQueues,
+    steers: wick_core::steer::SteerQueues,
     sessions: SessionsStore,
     projects: ProjectsStore,
     models: Arc<api::models::ModelCatalogue>,
@@ -397,7 +397,7 @@ async fn fixture_config(
         }]))],
     ));
     models.refresh().await.unwrap();
-    let steers = emberloop_core::steer::SteerQueues::default();
+    let steers = wick_core::steer::SteerQueues::default();
     let config =
         configure(ProxyConfig::new(b"test-secret").with_upstream(format!("http://{addr}")));
     let data_root_for_projects = data_root.clone();
@@ -518,7 +518,7 @@ async fn injects_tools_prompts_and_meters_usage() {
         .unwrap();
     assert!(system.contains("Ponytail"));
     assert!(system.contains("# Voice"));
-    assert!(system.contains("el://skills/ember-flow/SKILL.md"));
+    assert!(system.contains("wick://skills/ember-flow/SKILL.md"));
     assert!(system.contains("demo"));
 
     let comp_event = events.try_recv().expect("compression event");
@@ -554,7 +554,7 @@ async fn reviewer_prompts_are_pinned_and_edit_is_removed_on_the_model_wire() {
     });
     fixture.sessions.save(&meta).await.unwrap();
     let mut request = body(conversation());
-    request["tools"] = json!([{"functionDeclarations": [{"name":"mcp__el__edit"},{"name":"bash"},{"name":"write"}]}]);
+    request["tools"] = json!([{"functionDeclarations": [{"name":"mcp__wick__edit"},{"name":"bash"},{"name":"write"}]}]);
     let (status, _) = send(
         &fixture.state,
         &fixture.token,
@@ -568,7 +568,7 @@ async fn reviewer_prompts_are_pinned_and_edit_is_removed_on_the_model_wire() {
     assert!(system.contains("# Spec reviewer"));
     assert!(system.contains("do not edit code"));
     let names = upstream["tools"].to_string();
-    assert!(!names.contains("mcp__el__edit"));
+    assert!(!names.contains("mcp__wick__edit"));
     assert!(names.contains("bash"));
     assert!(names.contains("write"));
 }
@@ -587,7 +587,7 @@ async fn worker_subagents_keep_edit_and_do_not_receive_reviewer_prompts() {
     });
     fixture.sessions.save(&meta).await.unwrap();
     let mut request = body(conversation());
-    request["tools"] = json!([{"functionDeclarations": [{"name":"mcp__el__edit"},{"name":"bash"},{"name":"write"}]}]);
+    request["tools"] = json!([{"functionDeclarations": [{"name":"mcp__wick__edit"},{"name":"bash"},{"name":"write"}]}]);
     let (status, _) = send(
         &fixture.state,
         &fixture.token,
@@ -601,7 +601,7 @@ async fn worker_subagents_keep_edit_and_do_not_receive_reviewer_prompts() {
     assert!(!system.contains("# Spec reviewer"));
     assert!(!system.contains("# Standards reviewer"));
     let names = upstream["tools"].to_string();
-    assert!(names.contains("mcp__el__edit"));
+    assert!(names.contains("mcp__wick__edit"));
     assert!(names.contains("bash"));
     assert!(names.contains("write"));
 }
@@ -620,7 +620,7 @@ async fn scout_subagents_drop_edit_and_write_and_do_not_receive_reviewer_prompts
     });
     fixture.sessions.save(&meta).await.unwrap();
     let mut request = body(conversation());
-    request["tools"] = json!([{"functionDeclarations": [{"name":"mcp__el__edit"},{"name":"mcp__el__write"},{"name":"bash"},{"name":"execute"}]}]);
+    request["tools"] = json!([{"functionDeclarations": [{"name":"mcp__wick__edit"},{"name":"mcp__wick__write"},{"name":"bash"},{"name":"execute"}]}]);
     let (status, _) = send(
         &fixture.state,
         &fixture.token,
@@ -634,8 +634,8 @@ async fn scout_subagents_drop_edit_and_write_and_do_not_receive_reviewer_prompts
     assert!(!system.contains("# Spec reviewer"));
     assert!(!system.contains("# Standards reviewer"));
     let names = upstream["tools"].to_string();
-    assert!(!names.contains("mcp__el__edit"));
-    assert!(!names.contains("mcp__el__write"));
+    assert!(!names.contains("mcp__wick__edit"));
+    assert!(!names.contains("mcp__wick__write"));
     assert!(names.contains("bash"));
     assert!(names.contains("execute"));
 }
@@ -1084,10 +1084,7 @@ async fn a_pending_steer_follows_the_tool_result_as_a_user_turn_and_replays_byte
     let fixture = fixture().await;
     let queue = fixture.steers.queue("ses_1");
     queue
-        .enqueue(
-            emberloop_core::steer::SteerKind::Steer,
-            "steer: check the tests",
-        )
+        .enqueue(wick_core::steer::SteerKind::Steer, "steer: check the tests")
         .await;
 
     let (status, _) = send(
@@ -1105,10 +1102,7 @@ async fn a_pending_steer_follows_the_tool_result_as_a_user_turn_and_replays_byte
 
     let entries = queue.entries().await;
     assert_eq!(entries.len(), 1);
-    assert_eq!(
-        entries[0].state,
-        emberloop_core::steer::SteerState::Delivered
-    );
+    assert_eq!(entries[0].state, wick_core::steer::SteerState::Delivered);
     assert_eq!(entries[0].route.as_deref(), Some("injected"));
 
     // The harness drops the injected part next round; the stored splice puts
@@ -1131,7 +1125,7 @@ async fn a_failed_request_requeues_the_steer() {
     let fixture = fixture().await;
     let queue = fixture.steers.queue("ses_1");
     queue
-        .enqueue(emberloop_core::steer::SteerKind::Steer, "steer: retry me")
+        .enqueue(wick_core::steer::SteerKind::Steer, "steer: retry me")
         .await;
 
     let (status, _) = send(
@@ -1143,7 +1137,7 @@ async fn a_failed_request_requeues_the_steer() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let entries = queue.entries().await;
-    assert_eq!(entries[0].state, emberloop_core::steer::SteerState::Pending);
+    assert_eq!(entries[0].state, wick_core::steer::SteerState::Pending);
 }
 
 /// What the fake pi upstream saw: (path, auth header, body).
@@ -1192,7 +1186,7 @@ async fn pi_chat_requests_inject_prompts_tools_and_steers_and_are_metered() {
         .steers
         .queue("ses_1")
         .enqueue(
-            emberloop_core::steer::SteerKind::Steer,
+            wick_core::steer::SteerKind::Steer,
             "steer: use the fast path",
         )
         .await;
@@ -1230,7 +1224,7 @@ async fn pi_chat_requests_inject_prompts_tools_and_steers_and_are_metered() {
     let sent: Value = serde_json::from_str(&seen[0].2).unwrap();
     let sys = sent["messages"][0]["content"].as_str().unwrap();
     assert!(sys.contains("Base system"));
-    assert!(sys.contains("Emberloop proxy policy"));
+    assert!(sys.contains("Wick proxy policy"));
     assert!(sys.contains("Ponytail"));
     let tool_names: Vec<&str> = sent["tools"]
         .as_array()
@@ -1336,7 +1330,7 @@ async fn a_key_provider_route_forwards_to_its_origin_with_the_clients_key() {
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].1.as_deref(), Some("Bearer sk-groq"));
-        assert!(seen[0].2.contains("Emberloop proxy policy"));
+        assert!(seen[0].2.contains("Wick proxy policy"));
     }
 
     let unknown = call("x/nope/v1/chat/completions").await.unwrap();
@@ -1451,7 +1445,7 @@ async fn claude_route_forwards_generation_with_the_clients_auth_and_injects_the_
     assert_eq!(seen[0].auth.as_deref(), Some(CLAUDE_AUTH));
     assert_eq!(seen[0].beta.as_deref(), Some("oauth-2025-04-20"));
     let system = serde_json::to_string(&seen[0].body["system"]).unwrap();
-    assert!(system.contains("Emberloop proxy policy"), "{system}");
+    assert!(system.contains("Wick proxy policy"), "{system}");
 }
 
 #[tokio::test]
@@ -1568,10 +1562,7 @@ async fn claude_route_runs_the_pi_anthropic_pipeline_and_publishes_the_same_even
         fixture
             .steers
             .queue("ses_1")
-            .enqueue(
-                emberloop_core::steer::SteerKind::Steer,
-                "steer: parity note",
-            )
+            .enqueue(wick_core::steer::SteerKind::Steer, "steer: parity note")
             .await;
         let response = router(fixture.state.clone())
             .oneshot(claude_call(&fixture.token, path, &req))
@@ -1613,7 +1604,7 @@ async fn claude_route_runs_the_pi_anthropic_pipeline_and_publishes_the_same_even
     assert_eq!(seen.len(), 2);
     for call in seen.iter() {
         let system = serde_json::to_string(&call.body["system"]).unwrap();
-        assert!(system.contains("Emberloop proxy policy"), "{system}");
+        assert!(system.contains("Wick proxy policy"), "{system}");
         let tools = serde_json::to_string(&call.body["tools"]).unwrap();
         assert!(tools.contains("\"compress\""), "{tools}");
         let messages = serde_json::to_string(&call.body["messages"]).unwrap();
@@ -1678,10 +1669,7 @@ async fn pi_anthropic_and_responses_wires_inject_prompts_tools_steers_and_compre
     fixture
         .steers
         .queue("ses_1")
-        .enqueue(
-            emberloop_core::steer::SteerKind::Steer,
-            "steer: anthropic note",
-        )
+        .enqueue(wick_core::steer::SteerKind::Steer, "steer: anthropic note")
         .await;
 
     let anthropic_req = json!({
@@ -1715,7 +1703,7 @@ async fn pi_anthropic_and_responses_wires_inject_prompts_tools_steers_and_compre
         assert_eq!(captured.len(), 2);
         let first = &captured[0].1;
         let sys_str = serde_json::to_string(&first["system"]).unwrap();
-        assert!(sys_str.contains("Emberloop proxy policy"));
+        assert!(sys_str.contains("Wick proxy policy"));
         let msg_str = serde_json::to_string(&first["messages"]).unwrap();
         assert!(msg_str.contains("steer: anthropic note"));
         let second = &captured[1].1;
@@ -1734,10 +1722,7 @@ async fn pi_anthropic_and_responses_wires_inject_prompts_tools_steers_and_compre
     fixture
         .steers
         .queue("ses_1")
-        .enqueue(
-            emberloop_core::steer::SteerKind::Steer,
-            "steer: responses note",
-        )
+        .enqueue(wick_core::steer::SteerKind::Steer, "steer: responses note")
         .await;
     let responses_req = json!({
         "model": "gpt-5",
@@ -1763,7 +1748,7 @@ async fn pi_anthropic_and_responses_wires_inject_prompts_tools_steers_and_compre
     assert!(third["instructions"]
         .as_str()
         .unwrap()
-        .contains("Emberloop proxy policy"));
+        .contains("Wick proxy policy"));
     let input_str = serde_json::to_string(&third["input"]).unwrap();
     assert!(input_str.contains("steer: responses note"));
 }
@@ -2445,10 +2430,7 @@ async fn a_fold_over_a_spliced_steer_still_applies_to_the_resent_history() {
     fixture
         .steers
         .queue("ses_1")
-        .enqueue(
-            emberloop_core::steer::SteerKind::Steer,
-            "steer: check the tests",
-        )
+        .enqueue(wick_core::steer::SteerKind::Steer, "steer: check the tests")
         .await;
 
     // Turn one: the steer is injected after the tool result, so the model folds the three turns before it;
@@ -3599,7 +3581,7 @@ async fn codex_oauth_responses_publish_context_usage_and_deliver_mid_turn_steeri
         .steers
         .queue("ses_1")
         .enqueue(
-            emberloop_core::steer::SteerKind::Steer,
+            wick_core::steer::SteerKind::Steer,
             "steer: stop editing and explain",
         )
         .await;
@@ -3649,7 +3631,7 @@ async fn codex_oauth_responses_publish_context_usage_and_deliver_mid_turn_steeri
     assert!(captured[0].1["instructions"]
         .as_str()
         .unwrap()
-        .contains("Emberloop proxy policy"));
+        .contains("Wick proxy policy"));
     let mut used = false;
     let mut delivered = false;
     while let Ok(event) = events.try_recv() {
@@ -4731,7 +4713,7 @@ fn submit_conversation(result: &str) -> Value {
                 "id": "call_submit",
                 "name": "call_mcp_tool",
                 "args": {
-                    "ServerName": "el",
+                    "ServerName": "wick",
                     "ToolName": "submit",
                     "status": "done",
                     "report": "r",
@@ -4819,7 +4801,7 @@ async fn an_accepted_submit_closes_the_anthropic_stream_the_harness_parses() {
             { "role": "assistant", "content": [{
                 "type": "tool_use",
                 "id": "toolu_1",
-                "name": "mcp__el__submit",
+                "name": "mcp__wick__submit",
                 "input": { "status": "done", "report": "r", "summary": "s" }
             }]},
             { "role": "user", "content": [{
@@ -4930,7 +4912,7 @@ async fn rules_are_reread_every_turn_global_before_project() {
 
 #[tokio::test]
 async fn the_base_url_line_precedes_global_rules_and_stands_alone_without_them() {
-    const LINE: &str = "Emberloop is served at https://agent.example.com. Use it for every callback, redirect or link the user must open.";
+    const LINE: &str = "Wick is served at https://agent.example.com. Use it for every callback, redirect or link the user must open.";
     let config_dir = tempdir().unwrap();
     let config_root = config_dir.path().to_path_buf();
     let fixture = fixture_config(FakeUpstream::new(), |config| {
@@ -4957,7 +4939,7 @@ async fn the_base_url_line_precedes_global_rules_and_stands_alone_without_them()
     };
     std::fs::write(root.join("RULES.md"), "# Project rules\n\nUse tabs.").unwrap();
 
-    assert!(!turn().await.contains("Emberloop is served at"));
+    assert!(!turn().await.contains("Wick is served at"));
 
     fixture.settings.write().await.base_url = "https://agent.example.com/".into();
     assert!(turn()
@@ -5047,10 +5029,10 @@ async fn a_goldfish_request_carries_the_persona_policy_and_the_exact_tool_allowl
         .filter_map(|d| d["name"].as_str())
         .collect();
     names.sort_unstable();
-    let mut want: Vec<&str> = emberloop_core::toolset::ALL
+    let mut want: Vec<&str> = wick_core::toolset::ALL
         .iter()
-        .filter(|entry| entry.allows(emberloop_core::toolset::Role::Goldfish))
-        .filter(|entry| entry.surface != emberloop_core::toolset::Surface::Internal)
+        .filter(|entry| entry.allows(wick_core::toolset::Role::Goldfish))
+        .filter(|entry| entry.surface != wick_core::toolset::Surface::Internal)
         .map(|entry| entry.name)
         .collect();
     want.sort_unstable();
@@ -5064,7 +5046,7 @@ async fn a_goldfish_request_carries_the_persona_policy_and_the_exact_tool_allowl
         "HARNESS-SYSTEM-MARKER",
         "lazy senior developer",
         "# Voice",
-        "el://skills/ember-flow",
+        "wick://skills/ember-flow",
         "hashline",
         "execute",
     ] {
@@ -5199,13 +5181,17 @@ fn bare_name_request(wire: WireKind, stream: bool) -> (&'static str, Value, &'st
         WireKind::Google => (
             "v1internal:streamGenerateContent",
             json!({"request": {"contents": [{"role": "user", "parts": [{"text": "hi"}]}], "tools": [
-                {"functionDeclarations": [{"name": "mcp_el_read",
+                {"functionDeclarations": [{"name": "mcp_wick_read",
                     "parameters": {"type": "OBJECT", "properties": {}}}]}
             ]}}),
-            "mcp_el_read",
+            "mcp_wick_read",
         ),
         WireKind::OpenAiChat => {
-            let name = if stream { "el_read" } else { "mcp__el__read" };
+            let name = if stream {
+                "wick_read"
+            } else {
+                "mcp__wick__read"
+            };
             (
                 "v1/chat/completions",
                 json!({"model": "glm-5", "stream": stream,
@@ -5217,15 +5203,15 @@ fn bare_name_request(wire: WireKind, stream: bool) -> (&'static str, Value, &'st
         WireKind::OpenAiResponses => (
             "v1/responses",
             json!({"model": "gpt-5", "stream": stream, "input": [{"role": "user", "content": "hi"}],
-                "tools": [{"type": "function", "name": "mcp__el__read"}]}),
-            "mcp__el__read",
+                "tools": [{"type": "function", "name": "mcp__wick__read"}]}),
+            "mcp__wick__read",
         ),
         WireKind::Anthropic => (
             "v1/v1/messages",
             json!({"model": "claude-sonnet", "max_tokens": 64, "stream": stream,
                 "messages": [{"role": "user", "content": "hi"}],
-                "tools": [{"name": "mcp__el__read", "input_schema": {"type": "object"}}]}),
-            "mcp__el__read",
+                "tools": [{"name": "mcp__wick__read", "input_schema": {"type": "object"}}]}),
+            "mcp__wick__read",
         ),
     }
 }
@@ -5336,8 +5322,8 @@ async fn a_bare_name_for_a_tool_the_request_strips_is_never_aliased() {
         "v1internal:generateContent",
         json!({"contents": [{"role": "user", "parts": [{"text": "hi"}]}], "tools": [
             {"functionDeclarations": [
-                {"name": "mcp__el__execute", "parameters": {"type": "OBJECT", "properties": {}}},
-                {"name": "mcp__el__read", "parameters": {"type": "OBJECT", "properties": {}}}
+                {"name": "mcp__wick__execute", "parameters": {"type": "OBJECT", "properties": {}}},
+                {"name": "mcp__wick__read", "parameters": {"type": "OBJECT", "properties": {}}}
             ]}
         ]}),
     )
@@ -5347,7 +5333,7 @@ async fn a_bare_name_for_a_tool_the_request_strips_is_never_aliased() {
     assert!(text.contains("\"name\":\"execute\""), "{text}");
     assert!(text.contains("\"name\":\"write\""), "{text}");
     assert!(text.contains("\"name\":\"edit\""), "{text}");
-    assert!(!text.contains("mcp__el__execute"), "{text}");
+    assert!(!text.contains("mcp__wick__execute"), "{text}");
 }
 
 #[tokio::test]
@@ -5377,8 +5363,8 @@ async fn a_bare_name_for_a_tool_a_scout_strips_is_never_aliased() {
         "v1internal:generateContent",
         json!({"contents": [{"role": "user", "parts": [{"text": "hi"}]}], "tools": [
             {"functionDeclarations": [
-                {"name": "mcp__el__edit", "parameters": {"type": "OBJECT", "properties": {}}},
-                {"name": "mcp__el__read", "parameters": {"type": "OBJECT", "properties": {}}}
+                {"name": "mcp__wick__edit", "parameters": {"type": "OBJECT", "properties": {}}},
+                {"name": "mcp__wick__read", "parameters": {"type": "OBJECT", "properties": {}}}
             ]}
         ]}),
     )
@@ -5386,7 +5372,7 @@ async fn a_bare_name_for_a_tool_a_scout_strips_is_never_aliased() {
     assert_eq!(status, StatusCode::OK);
     let text = String::from_utf8_lossy(&bytes);
     assert!(text.contains("\"name\":\"edit\""), "{text}");
-    assert!(!text.contains("mcp__el__edit"), "{text}");
+    assert!(!text.contains("mcp__wick__edit"), "{text}");
 }
 
 #[test]

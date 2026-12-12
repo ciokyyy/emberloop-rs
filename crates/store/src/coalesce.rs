@@ -46,7 +46,7 @@ impl EventCoalescer {
 
 use crate::event_log::EventLogError;
 use crate::EventLog;
-use emberloop_core::events::{EventKind, SessionEvent};
+use wick_core::events::{EventKind, SessionEvent};
 
 pub struct CoalescedWriter {
     log: EventLog,

@@ -3,12 +3,12 @@ pub mod catalogue;
 use agent_client_protocol::v1::schema::McpServer;
 use agent_client_protocol::AcpAgentConfig;
 use async_trait::async_trait;
-use emberloop_core::providers::{key_provider, KEY_PROVIDERS, OAUTH_PROVIDERS};
 use harness::{Harness, HarnessError, HarnessSession, HarnessWiring};
 use harness_acp::{start, AcpLaunch, AcpSession};
 use std::collections::BTreeMap;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use wick_core::providers::{key_provider, KEY_PROVIDERS, OAUTH_PROVIDERS};
 
 const OPENCODE_GO: &str = "opencode-go";
 
@@ -123,7 +123,7 @@ impl PiHarness {
             meta: None,
             model: wiring.model.filter(|model| !model.is_empty()),
             thought_level: wiring.thought_level.filter(|level| !level.is_empty()),
-            client_name: "emberloop",
+            client_name: "wick",
             label: "pi",
             forward_thoughts: false,
             resume: wiring.resume_token,
@@ -230,7 +230,7 @@ fn mcp_config(wiring: &HarnessWiring) -> serde_json::Value {
         "timeout": TIMEOUT_SECONDS,
         "env": wiring.env.iter().cloned().collect::<BTreeMap<_, _>>(),
     });
-    serde_json::json!({"mcpServers": {"el": server}})
+    serde_json::json!({"mcpServers": {"wick": server}})
 }
 
 fn write_private(path: &Path, contents: &str) -> std::io::Result<()> {

@@ -6,7 +6,7 @@
   {"role": "model", "parts": [{"text": "The charge path needs a lock per account."}], "_raw": {"role": "assistant", "content": "The charge path needs a lock per account."}},
   {"role": "user", "parts": [{"text": "Batch \"indexes\" finished: keep the ledger append-only."}], "_raw": {"role": "user", "content": "Batch \"indexes\" finished: keep the ledger append-only."}},
   {"role": "model", "parts": [{"functionCall": {"id": "call_p", "name": "compress", "args": {}}}]},
-  {"role": "user", "parts": [{"functionResponse": {"id": "call_p", "name": "tool", "response": {"result": "folded\n[emberloop-splice:call_p]"}}}]},
+  {"role": "user", "parts": [{"functionResponse": {"id": "call_p", "name": "tool", "response": {"result": "folded\n[wick-splice:call_p]"}}}]},
   {"role": "model", "parts": [{"text": "Agreed: append-only ledger, lock per account."}], "_raw": {"role": "assistant", "content": "Agreed: append-only ledger, lock per account."}},
   {"role": "user", "parts": [{"text": "Now the indexes."}], "_raw": {"role": "user", "content": "Now the indexes."}},
   {"role": "user", "parts": [{"text": "nudge: first"}], "_nudge": true},

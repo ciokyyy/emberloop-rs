@@ -1,4 +1,4 @@
-//! Real `claude` turns. Ignored: needs a logged-in CLI and the `emberloop-daemon` binary.
+//! Real `claude` turns. Ignored: needs a logged-in CLI and the `wick` binary.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 use harness::{EventStream, Harness, HarnessEvent, HarnessSession, HarnessWiring};
@@ -11,12 +11,12 @@ fn path_env(name: &str) -> PathBuf {
     PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} must be set")))
 }
 
-/// Needs LIVE_WORK, LIVE_SPILL, LIVE_MCP, and LIVE_HOMES (optional LIVE_PROXY_URL, LIVE_CLAUDE_BIN).
+/// Needs LIVE_WORK, LIVE_SPILL, LIVE_MCP, and LIVE_HOMES (optional WICK_LIVE_PROXY_URL, WICK_LIVE_CLAUDE_BIN).
 fn wiring() -> HarnessWiring {
     let work = path_env("LIVE_WORK");
     let spill = path_env("LIVE_SPILL");
     HarnessWiring {
-        proxy_url: std::env::var("LIVE_PROXY_URL")
+        proxy_url: std::env::var("WICK_LIVE_PROXY_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:9/proxy/tok".into()),
         mcp_command: Some(vec![
             path_env("LIVE_MCP").display().to_string(),
@@ -35,7 +35,7 @@ fn wiring() -> HarnessWiring {
 
 async fn live() -> Box<dyn HarnessSession> {
     let harness = ClaudeHarness::new(
-        std::env::var("LIVE_CLAUDE_BIN").unwrap_or_else(|_| "claude".into()),
+        std::env::var("WICK_LIVE_CLAUDE_BIN").unwrap_or_else(|_| "claude".into()),
         path_env("LIVE_HOMES"),
     );
     harness.spawn("live", wiring()).await.unwrap()
@@ -105,11 +105,11 @@ async fn a_message_sent_mid_turn_reaches_the_running_turn() {
 }
 
 #[tokio::test]
-#[ignore = "needs a logged-in claude CLI and emberloop-mcp"]
+#[ignore = "needs a logged-in claude CLI and wick-mcp"]
 async fn an_allowed_mcp_tool_runs_without_a_permission_prompt() {
     let session = live().await;
     let mut events = session.events();
-    session.send("Use the MCP bash tool to run `printf emberloop-live-tool-ok`. Report its output. You must run the tool before answering.", Vec::new()).await.unwrap();
+    session.send("Use the MCP bash tool to run `printf wick-live-tool-ok`. Report its output. You must run the tool before answering.", Vec::new()).await.unwrap();
     let mut ran = false;
     let mut text = String::new();
     loop {
@@ -131,11 +131,11 @@ async fn an_allowed_mcp_tool_runs_without_a_permission_prompt() {
         }
     }
     assert!(ran, "no MCP tool ran: {text}");
-    assert!(text.contains("emberloop-live-tool-ok"), "{text}");
+    assert!(text.contains("wick-live-tool-ok"), "{text}");
 }
 
 #[tokio::test]
-#[ignore = "needs a logged-in claude CLI and emberloop-mcp"]
+#[ignore = "needs a logged-in claude CLI and wick-mcp"]
 async fn a_message_sent_during_a_tool_call_ends_the_turn_once_it_is_answered() {
     let session = live().await;
     let mut events = session.events();

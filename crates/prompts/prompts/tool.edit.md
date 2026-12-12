@@ -16,4 +16,4 @@ Ranges: `PUT N.=M:` replaces every line from N through M with the body, so a sho
 
 After each patch, read the touched range again before the next patch: the returned tag is the new tag. A patch that lands in the wrong block, leaves an orphan or duplicates a line gets one `PUT N.=M:` over the whole enclosing function. Do not chain small corrective patches on a damaged span.
 
-To change a skill, use the root-named path from its read header (`el://skills/global/<name>/...` or `el://skills/project/<name>/...`); only agent-origin skills change.
+To change a skill, use the root-named path from its read header (`wick://skills/global/<name>/...` or `wick://skills/project/<name>/...`); only agent-origin skills change.

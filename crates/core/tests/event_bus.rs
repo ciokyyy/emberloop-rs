@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use std::time::Duration;
 
-use emberloop_core::events::{EventBus, EventKind, SessionEvent};
+use wick_core::events::{EventBus, EventKind, SessionEvent};
 
 fn unnumbered() -> SessionEvent {
     SessionEvent::new("ses_1", 0, EventKind::ThinkingChunk, serde_json::json!({}))

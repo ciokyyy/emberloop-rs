@@ -21,4 +21,4 @@ install -m 755 "figcraft-$version-$platform/bin/figcraft-cli" /usr/local/bin/fig
 install -m 755 "figcraft-server-$version-$platform/figcraft-server" /usr/local/bin/figcraft-server
 install -d /usr/local/share/figcraft
 cp -a "figcraft-web-$version/." /usr/local/share/figcraft/
-printf 'Installed FigCraft %s. Restart Emberloop through its update workflow.\n' "$version"
+printf 'Installed FigCraft %s. Restart Wick through its update workflow.\n' "$version"

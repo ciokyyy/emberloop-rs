@@ -33,7 +33,7 @@ In scope: prompt ids only (model-facing text, including the `tool.*.description`
 
 ## Baseline and ownership
 
-- Implementation starting point: `4057d7978fb6c5e0cd25c0f12ab483853f6f4fc3` plus a heavily dirty shared checkout. The exact tracked diff before this ticket is saved at `/root/.local/share/emberloop-rs/baselines/prompt-proposals.diff` and the untracked list at `/root/.local/share/emberloop-rs/baselines/prompt-proposals.untracked`. Everything in them is unrelated to this ticket except the earlier prompt edits listed next.
+- Implementation starting point: `4057d7978fb6c5e0cd25c0f12ab483853f6f4fc3` plus a heavily dirty shared checkout. The exact tracked diff before this ticket is saved at `/root/.local/share/wick-loop/baselines/prompt-proposals.diff` and the untracked list at `/root/.local/share/wick-loop/baselines/prompt-proposals.untracked`. Everything in them is unrelated to this ticket except the earlier prompt edits listed next.
 - Earlier same-day edits already in that baseline and not part of this ticket: `crates/prompts/prompts/tool.edit.md` (range and re-read rules), `crates/prompts/prompts/compress.prompt.md` (continuity rule), their assertions in `crates/prompts/src/tests.rs`, and the matching line in `crates/prompts/AGENTS.md`.
 - Review the ticket's own changes with `git diff` against the baseline diff; do not flag unrelated dirty files.
 - Do not commit without authorization.

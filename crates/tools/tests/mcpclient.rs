@@ -76,8 +76,8 @@ fn logged_fake(log: &Path, tools: &[(&str, &str)]) -> Value {
         "fake",
         json!({
             "env": {
-                "FAKE_MCP_START_LOG": log.to_string_lossy(),
-                "FAKE_MCP_TOOLS": fake_tools(tools),
+                "WICK_FAKE_MCP_START_LOG": log.to_string_lossy(),
+                "WICK_FAKE_MCP_TOOLS": fake_tools(tools),
             },
         }),
     )
@@ -104,7 +104,7 @@ async fn a_server_starts_in_the_project_root() {
         &fixture,
         fake(
             "fake",
-            json!({"env": {"FAKE_MCP_TOOLS": fake_tools(&[("pwd", "Where am I?")])}}),
+            json!({"env": {"WICK_FAKE_MCP_TOOLS": fake_tools(&[("pwd", "Where am I?")])}}),
         ),
     );
 
@@ -126,7 +126,7 @@ async fn a_dropped_server_takes_its_process_group_with_it() {
         &fixture,
         fake(
             "worker",
-            json!({"env": {"FAKE_MCP_CHILD_PID_FILE": pid_file.to_string_lossy()}}),
+            json!({"env": {"WICK_FAKE_MCP_CHILD_PID_FILE": pid_file.to_string_lossy()}}),
         ),
     );
     toolbox
@@ -171,7 +171,7 @@ async fn mcp_config_exposes_included_tools_only() {
             "fake",
             json!({
                 "include": ["echo"],
-                "env": {"FAKE_MCP_TOOLS": fake_tools(&[("echo", "Echo."), ("secret", "Hide me.")])},
+                "env": {"WICK_FAKE_MCP_TOOLS": fake_tools(&[("echo", "Echo."), ("secret", "Hide me.")])},
             }),
         ),
     );
@@ -299,7 +299,7 @@ async fn a_slow_first_listing_is_unlisted_and_caches_after_the_connect() {
     let log = fixture.root.parent().expect("parent").join("starts.log");
     let fast_log = fixture.root.parent().expect("parent").join("fast.log");
     let mut slow = logged_fake(&log, &[("ping", "Answer.")]);
-    slow["fake"]["env"]["FAKE_MCP_DELAY_MS"] = json!("2500");
+    slow["fake"]["env"]["WICK_FAKE_MCP_DELAY_MS"] = json!("2500");
     slow["fake"]["summary"] = json!("Slow fake.");
     slow["fast"] = logged_fake(&fast_log, &[("pong", "Answer.")])["fake"].clone();
     let toolbox = toolbox_with(&fixture, slow);
@@ -417,7 +417,7 @@ async fn the_connection_test_lists_a_server_tools() {
     let fixture = setup();
     let entry = json!({
         "command": env!("CARGO_BIN_EXE_fake-mcp"),
-        "env": {"FAKE_MCP_TOOLS": fake_tools(&[("search", "Find."), ("fetch", "Get.")])}
+        "env": {"WICK_FAKE_MCP_TOOLS": fake_tools(&[("search", "Find."), ("fetch", "Get.")])}
     });
     let registry = McpRegistry::one(&fixture.root, "fake", entry).expect("registry");
     let tools = registry
@@ -432,7 +432,10 @@ async fn a_killed_server_is_started_again_for_the_next_call() {
     let fixture = setup();
     let toolbox = toolbox_with(
         &fixture,
-        fake("fake", json!({"env": {"FAKE_MCP_EXIT_AFTER": "1"}})),
+        fake(
+            "fake",
+            json!({"env": {"WICK_WICK_FAKE_MCP_EXIT_AFTER": "1"}}),
+        ),
     );
     toolbox
         .call("fake.echo", &json!({"x": 1}))
@@ -454,7 +457,7 @@ async fn a_killed_server_is_started_again_by_call_within() {
     let fixture = setup();
     fs::write(
         &fixture.mcp,
-        json!({ "mcpServers": fake("fake", json!({"env": {"FAKE_MCP_EXIT_AFTER": "1"}})) })
+        json!({ "mcpServers": fake("fake", json!({"env": {"WICK_WICK_FAKE_MCP_EXIT_AFTER": "1"}})) })
             .to_string(),
     )
     .expect("mcp config");
@@ -484,9 +487,9 @@ async fn a_stopped_idle_server_is_gone_and_the_next_call_starts_a_new_one() {
         "fake",
         json!({
             "env": {
-                "FAKE_MCP_START_LOG": log.to_string_lossy(),
-                "FAKE_MCP_CHILD_PID_FILE": pid_file.to_string_lossy(),
-                "FAKE_MCP_TOOLS": fake_tools(&[("echo", "Echo.")]),
+                "WICK_FAKE_MCP_START_LOG": log.to_string_lossy(),
+                "WICK_FAKE_MCP_CHILD_PID_FILE": pid_file.to_string_lossy(),
+                "WICK_FAKE_MCP_TOOLS": fake_tools(&[("echo", "Echo.")]),
             }
         }),
     );
@@ -551,7 +554,7 @@ async fn execute_sees_mcp_tools_and_can_call_them() {
                 "summary": "Code graph.",
                 "include": ["search_graph", "trace_path"],
                 "env": {
-                    "FAKE_MCP_TOOLS": fake_tools(&[("search_graph", "Search the graph."),
+                    "WICK_FAKE_MCP_TOOLS": fake_tools(&[("search_graph", "Search the graph."),
                                                    ("trace_path", "Trace a path."),
                                                    ("detect_changes", "Hidden.")]),
                 },
@@ -581,11 +584,11 @@ async fn execute_gets_fast_server_tools_while_slow_server_starts_in_background()
         json!({
             "slow": {
                 "command": env!("CARGO_BIN_EXE_fake-mcp"),
-                "env": {"FAKE_MCP_DELAY_MS": "2500"},
+                "env": {"WICK_FAKE_MCP_DELAY_MS": "2500"},
             },
             "fast": {
                 "command": env!("CARGO_BIN_EXE_fake-mcp"),
-                "env": {"FAKE_MCP_TOOLS": fake_tools(&[("ping", "Answer fast.")])},
+                "env": {"WICK_FAKE_MCP_TOOLS": fake_tools(&[("ping", "Answer fast.")])},
             },
         }),
     );
@@ -622,7 +625,7 @@ async fn execute_does_not_wait_for_a_slow_server_to_start() {
     let fixture = setup();
     let toolbox = toolbox_with(
         &fixture,
-        fake("slow", json!({"env": {"FAKE_MCP_DELAY_MS": "2500"}})),
+        fake("slow", json!({"env": {"WICK_FAKE_MCP_DELAY_MS": "2500"}})),
     );
 
     let started = std::time::Instant::now();
@@ -675,7 +678,7 @@ async fn project_env_reaches_a_project_scope_server() {
     let registry = McpRegistry::one(&fixture.root, "fake", entry)
         .expect("registry")
         .with_project_env(BTreeMap::from([(
-            "FAKE_MCP_TOOLS".to_string(),
+            "WICK_FAKE_MCP_TOOLS".to_string(),
             fake_tools(&[("from_project", "From the Project env.")]),
         )]));
 
@@ -691,12 +694,12 @@ async fn a_server_entry_env_wins_over_the_project_env() {
     let fixture = setup();
     let entry = json!({
         "command": env!("CARGO_BIN_EXE_fake-mcp"),
-        "env": {"FAKE_MCP_TOOLS": fake_tools(&[("from_entry", "From mcp.json.")])}
+        "env": {"WICK_FAKE_MCP_TOOLS": fake_tools(&[("from_entry", "From mcp.json.")])}
     });
     let registry = McpRegistry::one(&fixture.root, "fake", entry)
         .expect("registry")
         .with_project_env(BTreeMap::from([(
-            "FAKE_MCP_TOOLS".to_string(),
+            "WICK_FAKE_MCP_TOOLS".to_string(),
             fake_tools(&[("from_project", "From the Project env.")]),
         )]));
 

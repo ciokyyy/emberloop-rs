@@ -4778,8 +4778,8 @@
   },
   "tags": [
     {
-      "name": "emberloop",
-      "description": "emberloop-rs REST API"
+      "name": "wick",
+      "description": "wick-loop REST API"
     }
   ]
 }

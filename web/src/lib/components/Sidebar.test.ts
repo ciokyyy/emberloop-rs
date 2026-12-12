@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { expect, it, vi } from 'vitest';
 import Sidebar from './Sidebar.svelte';
 
-const projects = [{ id: 'p1', name: 'emberloop-rs', root: '/root/projects/emberloop-rs', tools: [] }];
+const projects = [{ id: 'p1', name: 'wick-loop', root: '/root/projects/wick-loop', tools: [] }];
 const sessions = [
   { id: 's1', projectId: 'p1', title: 'Fix the feed', model: 'claude/sonnet', updatedAt: Date.now() - 120_000 }
 ];

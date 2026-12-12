@@ -7,12 +7,12 @@ use axum::extract::State;
 use axum::http::{Method, Request, StatusCode};
 use axum::routing::any;
 use axum::{Json, Router};
-use emberloop_daemon::{mcp_tool_config, Config, Daemon};
 use serde_json::{json, Value};
 use store::{ProjectTool, ProjectsStore, SessionsStore};
 use tempfile::TempDir;
 use tools::Toolbox;
 use tower::ServiceExt;
+use wick_daemon::{mcp_tool_config, Config, Daemon};
 
 struct Harness {
     _dir: TempDir,
@@ -29,7 +29,7 @@ async fn harness(upstream: Option<String>) -> Harness {
         global_skills: dir.path().join("home/.agents/skills"),
         upstream,
         allow_remote: false,
-        idle_timeout: emberloop_daemon::idle::DEFAULT_IDLE_TIMEOUT,
+        idle_timeout: wick_daemon::idle::DEFAULT_IDLE_TIMEOUT,
         base_url: None,
     };
     let daemon = Daemon::open(config).await.unwrap();
@@ -592,7 +592,7 @@ async fn pi_sessions_and_catalogue_run_on_the_pi_harness_without_an_agy_account(
         global_skills: dir.path().join("home/.agents/skills"),
         upstream: None,
         allow_remote: false,
-        idle_timeout: emberloop_daemon::idle::DEFAULT_IDLE_TIMEOUT,
+        idle_timeout: wick_daemon::idle::DEFAULT_IDLE_TIMEOUT,
         base_url: None,
     };
     let daemon = Daemon::open(config).await.unwrap();
@@ -719,9 +719,9 @@ done
     )
     .unwrap();
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
-    emberloop_daemon::update::write_pending(
+    wick_daemon::update::write_pending(
         &config.data_root,
-        &emberloop_daemon::update::PendingUpdate {
+        &wick_daemon::update::PendingUpdate {
             from: "0.0.70".into(),
             to: "0.0.71".into(),
             session: Some(requester.clone()),
@@ -781,7 +781,7 @@ async fn the_base_url_flag_seeds_a_setting_once_and_a_stored_value_wins() {
         global_skills: dir.path().join("home/.agents/skills"),
         upstream: None,
         allow_remote: false,
-        idle_timeout: emberloop_daemon::idle::DEFAULT_IDLE_TIMEOUT,
+        idle_timeout: wick_daemon::idle::DEFAULT_IDLE_TIMEOUT,
         base_url: Some("HTTPS://Box.ts.net:443/".into()),
     };
     let daemon = Daemon::open(config.clone()).await.unwrap();

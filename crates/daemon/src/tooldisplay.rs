@@ -164,7 +164,7 @@ fn extract_tool_intent(name: &str, input: &Value, acp_title: Option<&str>) -> Op
         !s.is_empty()
             && *s != name.trim()
             && *s != short
-            && !s.starts_with("el_")
+            && !s.starts_with("wick_")
             && !s.starts_with("mcp_")
     }) {
         return Some(title.to_string());
@@ -268,9 +268,9 @@ fn consume_captured_output(spill_dir: &Path, name: &str, input: &Value) -> Optio
 pub(crate) fn short_tool_name(name: &str) -> &str {
     let base = name.rsplit(['/', ':']).next().unwrap_or(name);
     let stripped = base
-        .strip_prefix("mcp_el_")
-        .or_else(|| base.strip_prefix("mcp__el__"))
-        .or_else(|| base.strip_prefix("el_"))
+        .strip_prefix("mcp_wick_")
+        .or_else(|| base.strip_prefix("mcp__wick__"))
+        .or_else(|| base.strip_prefix("wick_"))
         .unwrap_or(base);
     stripped.trim()
 }
@@ -588,28 +588,28 @@ mod tests {
         let mut tracker = ToolTracker::with_spill_dir(dir.path());
         tracker.on_start(
             "c1",
-            "el_read",
+            "wick_read",
             &json!({"arguments": {"path": "a.rs"}, "path": "a.rs"}),
             None,
             dir.path(),
         );
         tracker.on_start(
             "c2",
-            "el_read",
+            "wick_read",
             &json!({"arguments": {"path": "b.rs"}}),
             None,
             dir.path(),
         );
         tracker.on_start(
             "c3",
-            "el_read",
+            "wick_read",
             &json!({"arguments": {"path": "a.rs"}}),
             None,
             dir.path(),
         );
         tracker.on_start(
             "c4",
-            "el_read",
+            "wick_read",
             &json!({"arguments": {"path": "missing.rs"}}),
             None,
             dir.path(),
@@ -643,7 +643,7 @@ mod tests {
         let d1 = tracker
             .on_start(
                 "e1",
-                "el_execute",
+                "wick_execute",
                 &json!({"arguments": {"code": "print(1)", "toolAction": "Checking main entry"}}),
                 Some("ACP fallback"),
                 dir.path(),
@@ -660,7 +660,7 @@ mod tests {
         let d2 = tracker
             .on_start(
                 "b1",
-                "el_bash",
+                "wick_bash",
                 &json!({"command": "ls"}),
                 Some("Listing files"),
                 dir.path(),

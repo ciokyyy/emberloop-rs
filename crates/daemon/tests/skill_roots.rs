@@ -1,9 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use std::fs;
 
-use emberloop_daemon::mcp_tool_config;
 use serde_json::json;
 use tools::Toolbox;
+use wick_daemon::mcp_tool_config;
 
 #[tokio::test]
 async fn mcp_reads_global_skills_only_when_given_the_global_root() {
@@ -38,7 +38,7 @@ async fn mcp_reads_global_skills_only_when_given_the_global_root() {
     ))
     .unwrap();
     let catalog = without_root
-        .call("read", &json!({ "path": "el://skills" }))
+        .call("read", &json!({ "path": "wick://skills" }))
         .await
         .unwrap();
     assert!(!catalog.contains("foo"), "{catalog}");

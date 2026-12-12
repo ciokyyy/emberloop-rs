@@ -48,10 +48,11 @@ const BACKGROUND: Rule = Rule {
 };
 
 /// blocked names the tool a command belongs to, or `None` when the command may run. The narrowest
-/// shapes come first, so the reply names the closest tool. `EL_BASH_INTERCEPT=off` disables the
+/// shapes come first, so the reply names the closest tool. `WICK_EL_BASH_INTERCEPT=off` disables the
 /// whole gate for one daemon.
 pub fn blocked(command: &str) -> Option<&'static Rule> {
-    if std::env::var("EL_BASH_INTERCEPT").is_ok_and(|value| value.eq_ignore_ascii_case("off")) {
+    if std::env::var("WICK_EL_BASH_INTERCEPT").is_ok_and(|value| value.eq_ignore_ascii_case("off"))
+    {
         return None;
     }
     if whitespace_words(command).is_empty() {

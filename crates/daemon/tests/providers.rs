@@ -5,9 +5,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use api::providers::{LoginError, ProviderLogin};
-use emberloop_daemon::login::AgyLogin;
 use tempfile::tempdir;
 use tokio::sync::oneshot;
+use wick_daemon::login::AgyLogin;
 
 fn fake_agy(path: &Path, sign_in_url: &str, answer_auth: bool) {
     let answer = if answer_auth {
@@ -155,7 +155,7 @@ async fn opencode_key_and_chatgpt_are_stored_privately_and_listed() {
     let providers = login.providers().await;
     assert_eq!(
         providers.len(),
-        4 + emberloop_core::providers::KEY_PROVIDERS.len()
+        4 + wick_core::providers::KEY_PROVIDERS.len()
     );
     let opencode = providers
         .iter()

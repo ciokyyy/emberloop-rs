@@ -65,7 +65,7 @@ pub async fn read_url(
             ..Default::default()
         },
         now_ms: now_ms(),
-        api_user_agent: "emberloop".to_string(),
+        api_user_agent: "wick".to_string(),
         site_credentials: github_credential(toolbox),
         remote: backends(toolbox),
         ..Options::default()
@@ -121,7 +121,7 @@ fn split_url_modifiers(raw: &str) -> (String, bool) {
 }
 
 fn check_host_allowed(url_str: &str) -> ToolResult<()> {
-    if std::env::var("EL_URL_ALLOW_LOOPBACK").as_deref() == Ok("1") {
+    if std::env::var("WICK_EL_URL_ALLOW_LOOPBACK").as_deref() == Ok("1") {
         return Ok(());
     }
     let parsed =
@@ -166,15 +166,19 @@ fn backends(toolbox: &Toolbox) -> Vec<Backend> {
         keyed(
             Kind::Firecrawl,
             "FIRECRAWL_API_KEY",
-            "EL_FIRECRAWL_ENDPOINT",
+            "WICK_EL_FIRECRAWL_ENDPOINT",
         ),
-        keyed(Kind::Parallel, "PARALLEL_API_KEY", "EL_PARALLEL_ENDPOINT"),
+        keyed(
+            Kind::Parallel,
+            "PARALLEL_API_KEY",
+            "WICK_EL_PARALLEL_ENDPOINT",
+        ),
         Some(backend(
             Kind::Jina,
             toolbox
                 .tool_key("JINA_API_KEY")
                 .filter(|k| !k.trim().is_empty()),
-            "EL_JINA_ENDPOINT",
+            "WICK_EL_JINA_ENDPOINT",
         )),
     ]
     .into_iter()

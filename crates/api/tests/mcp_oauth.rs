@@ -4,13 +4,13 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::routing::post;
 use axum::Json;
-use emberloop_core::events::EventBus;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
 use store::{DataRoot, ProjectsStore, SessionsStore};
 use tempfile::tempdir;
 use tower::ServiceExt;
+use wick_core::events::EventBus;
 
 async fn authority() -> String {
     let router = axum::Router::new()

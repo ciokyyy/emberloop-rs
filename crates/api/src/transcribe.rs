@@ -122,11 +122,11 @@ mod tests {
     use axum::http::{Request, StatusCode};
     use axum::routing::post;
     use axum::Router;
-    use emberloop_core::events::EventBus;
     use std::sync::{Arc, Mutex};
     use store::{DataRoot, ProjectsStore, SessionsStore};
     use tempfile::{tempdir, TempDir};
     use tower::ServiceExt;
+    use wick_core::events::EventBus;
 
     /// Fake Groq: answers `status` with `body` and records the Authorization header it saw.
     async fn fake_groq(status: u16, body: &'static str) -> (String, Arc<Mutex<Option<String>>>) {

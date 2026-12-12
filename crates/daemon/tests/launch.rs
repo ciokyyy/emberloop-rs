@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-use emberloop_daemon::{LaunchParams, SessionLaunch};
 use std::path::PathBuf;
 use store::{DataRoot, Project, ProjectTool, SessionMeta};
 use tempfile::TempDir;
+use wick_daemon::{LaunchParams, SessionLaunch};
 
 const SESSION_URL: &str = "http://127.0.0.1:3000/api/sessions/ses_1";
 
@@ -83,11 +83,11 @@ fn one_launch_feeds_the_harness_and_the_toolbox() {
 
 fn assert_wiring(fixture: &Fixture, wiring: &harness::HarnessWiring) {
     let env: Vec<(String, String)> = [
-        ("EMBERLOOP_SESSION_URL", SESSION_URL),
-        ("EMBERLOOP_IMAGE_INPUT", "0"),
-        ("EMBERLOOP_REVIEWER", "0"),
-        ("EMBERLOOP_SUBAGENT_ROLE", ""),
-        ("EMBERLOOP_PROJECT_ENV", r#"{"EL_EXECUTE_ONLY":"1"}"#),
+        ("WICK_SESSION_URL", SESSION_URL),
+        ("WICK_IMAGE_INPUT", "0"),
+        ("WICK_REVIEWER", "0"),
+        ("WICK_SUBAGENT_ROLE", ""),
+        ("WICK_PROJECT_ENV", r#"{"EL_EXECUTE_ONLY":"1"}"#),
     ]
     .map(|(key, value)| (key.to_string(), value.to_string()))
     .to_vec();

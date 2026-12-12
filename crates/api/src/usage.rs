@@ -1,9 +1,9 @@
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use emberloop_core::events::{EventKind, SessionEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
+use wick_core::events::{EventKind, SessionEvent};
 
 use crate::state::AppState;
 
